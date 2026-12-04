@@ -73,12 +73,16 @@ CREATE TABLE pages (
     language     TEXT NOT NULL,
     text         TEXT NOT NULL,
     text_native  TEXT,
-    text_source  TEXT NOT NULL,        -- native | vision | mixed
+    text_source  TEXT NOT NULL,        -- native | vision (the source of `text`)
     identity     TEXT NOT NULL,
     image        TEXT,                 -- relative to the work directory
     image_sha256 TEXT,
     n_chars      INTEGER NOT NULL,
     UNIQUE (doc_id, page, part)
+);
+CREATE TABLE page_vision (             -- transcriptions made but not used: the native text was kept
+    row          INTEGER PRIMARY KEY REFERENCES pages(row),
+    text         TEXT NOT NULL
 );
 CREATE TABLE products (
     key     TEXT PRIMARY KEY,          -- normalised match key

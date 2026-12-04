@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -16,12 +18,14 @@ from sfs_assistant.ingest import parse as parse_step
 from sfs_assistant.ingest import vision as vision_step
 from sfs_assistant.ingest.build_index import (
     IngestError,
+    PageText,
     identity_line,
+    load_documents,
     merge_page_text,
     readable_doc_type,
     run_ingest,
 )
-from sfs_assistant.store import IMAGE_VECS_FILE, Index
+from sfs_assistant.store import DB_FILE, IMAGE_VECS_FILE, Index
 
 SOURCES_YAML = """
 doc_types: [product_sheet, bulletin, other]
@@ -75,21 +79,22 @@ def write_json(path: Path, data: object) -> None:
 
 
 def page(number: int, text: str | None, *, kept: bool = True, language: str | None = "en",
-         image_sha: str | None = None) -> parse_step.ParsedPage:  # fmt: skip
+         image_sha: str | None = None, garbled: bool = False) -> parse_step.ParsedPage:  # fmt: skip
     n_chars = parse_step.content_chars(text or "")
     return parse_step.ParsedPage(
         page=number, kept=kept, language=language, n_chars=n_chars, text=text if kept else None,
         image=f"page_images/x/p{number:04d}.jpg" if image_sha else None, image_sha256=image_sha,
-        drop_reason=None if kept else "language",
+        drop_reason=None if kept else "language", garbled=garbled,
     )  # fmt: skip
 
 
-def add_file(work: Path, sha: str, rel_path: str, hint: str, pages: list[parse_step.ParsedPage]) -> dict:
+def add_file(work: Path, sha: str, rel_path: str, hint: str, pages: list[parse_step.ParsedPage],
+             vision_always: bool = False) -> dict:  # fmt: skip
     parsed = parse_step.ParsedFile(
         sha256=sha, rel_path=rel_path, file_name=Path(rel_path).name, file_type="pdf", folder=rel_path.split("/")[0],
         rule_id=hint, doc_type_hint=hint, priority=100 if hint == "product_sheet" else 50, parse_profile="fast",
         page_count=len(pages), parser=parse_step.ParserInfo(library="test", version="0", profile="fast", seconds=0.0),
-        pages=pages,
+        pages=pages, vision_always=vision_always,
     )  # fmt: skip
     write_json(work / "parsed" / f"{sha}.json", parsed.model_dump(mode="json"))
     return {"rel_path": rel_path, "sha256": sha, "file_type": "pdf", "folder": parsed.folder, "rule_id": hint,
@@ -122,13 +127,13 @@ def setup(isolated_config: Path) -> tuple[Settings, Path]:
     work = Path(settings.paths.work)
     manifest = [
         add_file(work, "s1", "Sheets/AB-6.1_Sheet_EN_V3.pdf", "product_sheet", [
-            page(1, "## AB-6,1\nSelf-drilling fastener for steel. Combine with zetafix®."),
+            page(1, "## AB-6,1\nSelf-drilling fastener for steel decks and purlins. Combine with zetafix®.", image_sha="img1"),
             page(2, RANGE),
             page(3, "AB", image_sha="img3"),
         ]),
         add_file(work, "b1", "Bulletins/Bulletin_2020.pdf", "bulletin", [
             page(1, "Neue Länge für die AB 6.1 Schraube.\nBestellnummer 2156413.\nBrandfast 61 bleibt.", language="de"),
-            page(2, "Native text of a scanned page with enough characters to be substantial here.", image_sha="img5"),
+            page(2, "Scan", image_sha="img5"),
             page(3, None, kept=False, language="pl"),
         ]),
         add_file(work, "u1", "Bulletins/Unlabelled.pdf", "bulletin", [page(1, "Quelle longueur pour l'écrou?", language="fr")]),
@@ -137,6 +142,7 @@ def setup(isolated_config: Path) -> tuple[Settings, Path]:
     add_label(work, "s1", "Sheets/AB-6.1_Sheet_EN_V3.pdf", title="Product Sheet AB-6,1", doc_type="product_sheet",
               products=["AB-6,1"], version="V3.01", doc_date="2025-01-01")  # fmt: skip
     add_label(work, "b1", "Bulletins/Bulletin_2020.pdf", title="Bulletin 2020", doc_type="bulletin", doc_date="2020-05")
+    add_vision(work, "img1", "s1", 1, "## AB-6,1\n| Code | No. |\n|---|---|\n| AB-6,1×999 | 7777777 |")
     add_vision(work, "img3", "s1", 3, "## Drawing\nDrawing:\n- Ø 6.1\n- L\n- AB-6,1 head detail")
     add_vision(work, "img5", "b1", 2, "Dokumentacja techniczna produktu. Instrukcja montażu łącznika w dachu płaskim. "
                "Przed rozpoczęciem prac należy sprawdzić podłoże oraz grubość izolacji termicznej. "
@@ -172,11 +178,52 @@ def test_readable_doc_type() -> None:
 
 
 def test_merge_page_text() -> None:
-    assert merge_page_text("native", 6, None, 60) == ("native", None, "native")
-    assert merge_page_text("native", 6, "   ", 60) == ("native", None, "native")  # an empty transcription is ignored
-    assert merge_page_text("x", 1, "## Table", 60) == ("## Table", "x", "vision")
     long_native = "n" * 100
-    assert merge_page_text(long_native, 100, "## Table", 60) == ("## Table", long_native, "mixed")
+    # Usable native text stays; the transcription is kept aside, never blended in.
+    assert merge_page_text(long_native, 100, False, "## Table", 60) == PageText(long_native, None, "## Table", "native")
+    assert merge_page_text(long_native, 100, False, None, 60) == PageText(long_native, None, None, "native")
+    # Garbled or low native text: the transcription is the page text, the native text kept aside.
+    assert merge_page_text(long_native, 100, True, "## Table", 60) == PageText("## Table", long_native, None, "vision")
+    assert merge_page_text("x", 1, False, "## Table", 60) == PageText("## Table", "x", None, "vision")
+    # An empty transcription is no transcription.
+    assert merge_page_text("x", 1, False, "   ", 60) == PageText("x", None, None, "native")
+    assert merge_page_text("native", 6, False, None, 60) == PageText("native", None, None, "native")
+
+
+TABLE_NATIVE = "| Code | No. |\n|---|---|\n| AB-6,1×35 | 2154925 |\n| AB-6,1×50 | 2154926 |\nNative table text of the page."
+
+
+def test_load_documents_chooses_one_text_per_page(setup: tuple[Settings, Path]) -> None:
+    settings, work = setup
+    manifest = json.loads((work / "manifest.json").read_text(encoding="utf-8"))
+    manifest.append(add_file(work, "v1", "Sheets/Overview_Sheet_EN.pdf", "product_sheet", [
+        page(1, TABLE_NATIVE, image_sha="v-native"),                     # usable native, vision_always file
+        page(2, TABLE_NATIVE, image_sha="v-garbled", garbled=True),      # garbled native
+        page(3, "Fig. 2", image_sha="v-low"),                            # low native text
+        page(4, "", image_sha="v-empty"),                                # no native text, empty transcription
+        page(5, "", image_sha="v-missing"),                              # no native text, no transcription yet
+    ], vision_always=True))  # fmt: skip
+    (work / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    invented = "| Code | No. |\n|---|---|\n| AB-6,1×40 | 1234567 |\nA transcription with invented rows."
+    for image in ("v-native", "v-garbled", "v-low"):
+        add_vision(work, image, "v1", 1, invented)
+    add_vision(work, "v-empty", "v1", 4, "  ")
+
+    stats: Counter[str] = Counter()
+    not_used: Counter[str] = Counter()
+    docs = {d.sha256: d for d in load_documents(work, settings, stats, not_used)}
+    pages = {p.page: p for p in docs["v1"].pages}
+    assert (pages[1].text, pages[1].text_source, pages[1].text_native, pages[1].text_vision) == (
+        TABLE_NATIVE, "native", None, invented)
+    assert (pages[2].text, pages[2].text_source, pages[2].text_native) == (invented, "vision", TABLE_NATIVE)
+    assert (pages[3].text, pages[3].text_source, pages[3].text_native) == (invented, "vision", "Fig. 2")
+    assert 4 not in pages and 5 not in pages  # nothing to index
+    # s1 page 1 also has a transcription that its usable native text wins over.
+    assert not_used == Counter({"Overview_Sheet_EN.pdf": 1, "AB-6.1_Sheet_EN_V3.pdf": 1})
+    assert stats["vision_not_used"] == 2
+    assert stats["vision_empty_no_native"] == 1
+    assert stats["awaiting_vision"] == 1
+    assert stats["text_source_vision"] == 3  # v1 pages 2 and 3 and s1 page 3; the dropped Polish scan does not count
 
 
 # --------------------------------------------------------------------------- full build
@@ -214,6 +261,14 @@ def test_full_build_and_round_trip(setup: tuple[Settings, Path], tmp_path: Path)
     p3 = index.pages[sheet_rows[2]]
     assert p3.text_source == "vision" and p3.text_native == "AB" and p3.text.startswith("## Drawing")
     assert [index.pages[r].page for r in bulletin_rows] == [1]
+    # Usable native text wins over a transcription, which is stored aside for checking.
+    p1 = index.pages[sheet_rows[0]]
+    assert p1.text_source == "native" and p1.text.startswith("## AB-6,1\nSelf-drilling") and p1.text_native is None
+    with sqlite3.connect(out / DB_FILE) as conn:
+        stored = conn.execute("SELECT text FROM page_vision WHERE row = ?", (sheet_rows[0],)).fetchone()[0]
+    assert stored.startswith("## AB-6,1\n| Code")
+    assert "7777777" not in index.article_numbers  # the invented row of the transcription is not read
+    assert report.vision_not_used == {"AB-6.1_Sheet_EN_V3.pdf": 1}
 
     # Registry lookups.
     product = index.product("AB 6.1")

@@ -83,10 +83,11 @@ class MergedPage:
     language: str
     text: str
     text_native: str | None
-    text_source: str  # native | vision | mixed
+    text_source: str  # native | vision
     image: str | None
     image_sha256: str | None
     n_chars: int
+    text_vision: str | None = None  # a transcription that was made but not used, kept for checking
 
 
 @dataclass(frozen=True)
@@ -104,16 +105,35 @@ class DocInput:
     pages: tuple[MergedPage, ...]
 
 
-def merge_page_text(native: str, native_chars: int, vision_text: str | None, vision_min_chars: int) -> tuple[str, str | None, str]:
-    """Final page text, native text kept aside, and `text_source` (PRD 7.2).
+@dataclass(frozen=True)
+class PageText:
+    text: str
+    text_native: str | None  # the native text, when the page text is the transcription
+    text_vision: str | None  # the transcription, when it was made but not used
+    source: str  # native | vision
 
-    A transcription with content replaces the native text: `vision` when the native text was under
-    the vision threshold, `mixed` when it replaces substantial native text. Otherwise `native`.
+
+def native_text_usable(native_chars: int, garbled: bool, vision_min_chars: int) -> bool:
+    """The parser's own test for a page with text: not garbled and at least `ingest.vision_min_chars`
+    characters, the same threshold that sends a page to vision."""
+    return not garbled and native_chars >= vision_min_chars
+
+
+def merge_page_text(
+    native: str, native_chars: int, garbled: bool, vision_text: str | None, vision_min_chars: int
+) -> PageText:
+    """Final page text (PRD 7.2): one source per page, never a blend.
+
+    Usable native text is kept, also for files listed under `vision_always`: transcriptions invent
+    table rows and values, while a native text layer is what the document says. A transcription
+    with content is used only for a page without usable native text.
     """
-    if vision_text is None or not vision_text.strip():
-        return native, None, "native"
-    source = "vision" if native_chars < vision_min_chars else "mixed"
-    return vision_text, native, source
+    transcription = vision_text if vision_text is not None and vision_text.strip() else None
+    if native_text_usable(native_chars, garbled, vision_min_chars):
+        return PageText(native, None, transcription, "native")
+    if transcription is not None:
+        return PageText(transcription, native, None, "vision")
+    return PageText(native, None, None, "native")
 
 
 class _VisionLanguage:
@@ -147,8 +167,14 @@ def _label_info(work_dir: Path, parsed: parse_step.ParsedFile) -> LabelInfo:
     )  # fmt: skip
 
 
-def load_documents(work_dir: Path, settings: Settings, stats: Counter[str]) -> list[DocInput]:
-    """Every parsed document with merged page text, vision language and label. Pages with no text are left out."""
+def load_documents(
+    work_dir: Path, settings: Settings, stats: Counter[str], vision_not_used: Counter[str] | None = None
+) -> list[DocInput]:
+    """Every parsed document with merged page text, vision language and label. Pages with no text are left out.
+
+    `stats` counts page outcomes; `vision_not_used` counts, per file name, pages whose transcription
+    was set aside for their native text.
+    """
     judge = _VisionLanguage(settings)
     keep = set(settings.languages.keep)
     docs: list[DocInput] = []
@@ -160,30 +186,37 @@ def load_documents(work_dir: Path, settings: Settings, stats: Counter[str]) -> l
         pages: list[MergedPage] = []
         for page in sorted((p for p in parsed.pages if p.kept), key=lambda p: (p.page, p.part)):
             native = page.text or ""
-            vision_text = None
-            if page.image_sha256:
-                record = vision_step.load_vision(work_dir, page.image_sha256)
-                vision_text = record.text if record is not None else None
-            text, text_native, source = merge_page_text(native, page.n_chars, vision_text, settings.ingest.vision_min_chars)
+            record = vision_step.load_vision(work_dir, page.image_sha256) if page.image_sha256 else None
+            vision_text = record.text if record is not None else None
+            min_chars = settings.ingest.vision_min_chars
+            merged = merge_page_text(native, page.n_chars, page.garbled, vision_text, min_chars)
+            text, text_native, source = merged.text, merged.text_native, merged.source
+            usable = native_text_usable(page.n_chars, page.garbled, min_chars)
+            if record is not None and merged.source == "native" and not usable:
+                stats["vision_empty_no_native"] += 1
             language = page.language or ""
-            if source != "native":
-                stats[f"text_source_{source}"] += 1
+            if source == "vision":
                 verdict = judge.judge(text)
                 if not verdict.kept or (verdict.language is not None and verdict.language not in keep):
                     stats["dropped_language_after_vision"] += 1
                     continue
                 if verdict.reliable and verdict.language:
                     language = verdict.language
-            elif page.image_sha256 and page.n_chars < settings.ingest.vision_min_chars:
+            elif record is None and page.image_sha256 and not usable:
                 stats["awaiting_vision"] += 1
             if not text.strip():
                 stats["dropped_empty"] += 1
                 continue
+            stats[f"text_source_{source}"] += 1
+            if merged.text_vision is not None:
+                stats["vision_not_used"] += 1
+                if vision_not_used is not None:
+                    vision_not_used[parsed.file_name] += 1
             pages.append(
                 MergedPage(
                     page=page.page, part=page.part, language=language, text=text, text_native=text_native,
                     text_source=source, image=page.image, image_sha256=page.image_sha256,
-                    n_chars=parse_step.content_chars(text),
+                    n_chars=parse_step.content_chars(text), text_vision=merged.text_vision,
                 )  # fmt: skip
             )
         if not pages:
@@ -383,6 +416,10 @@ def write_database(
             ],
         )  # fmt: skip
         conn.executemany(
+            "INSERT INTO page_vision VALUES (?,?)",
+            [(row, p.page.text_vision) for row, p in enumerate(pages) if p.page.text_vision is not None],
+        )
+        conn.executemany(
             "INSERT INTO products VALUES (?,?,?,?)",
             [(e.key, e.display, e.kind, e.source) for e in registry.products.values()],
         )
@@ -483,6 +520,7 @@ class IngestReport:
     article_numbers: int = 0
     unresolved_rows: int = 0
     page_stats: dict[str, int] = field(default_factory=dict)
+    vision_not_used: dict[str, int] = field(default_factory=dict)  # file name -> pages
     embedding: dict[str, int] = field(default_factory=dict)
     file_bytes: dict[str, int] = field(default_factory=dict)
 
@@ -708,8 +746,10 @@ def run_ingest(
 
     started = time.perf_counter()
     stats: Counter[str] = Counter()
-    docs = load_documents(work_dir, settings, stats)
+    vision_not_used: Counter[str] = Counter()
+    docs = load_documents(work_dir, settings, stats, vision_not_used)
     report.page_stats = dict(stats)
+    report.vision_not_used = dict(sorted(vision_not_used.items()))
     report.step_seconds["load"] = time.perf_counter() - started
     progress(
         f"load: {len(docs)} documents, {sum(len(d.pages) for d in docs)} pages "
@@ -730,6 +770,7 @@ def run_ingest(
             "article_numbers": report.article_numbers,
             "unresolved_rows": report.unresolved_rows,
             "page_stats": report.page_stats,
+            "vision_not_used": report.vision_not_used,
             "embedding": report.embedding,
             "file_bytes": report.file_bytes,
         },
