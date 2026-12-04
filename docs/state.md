@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** review and commit the HTTP API (`sfs serve`) when its coder reports, then connect the teammate's UI. The owner still has to say where that UI code is (folder, branch or repository). No fixing before the UI works.
+**Next action:** wait for the report of the HTTP API coder (due by about 23:35), then review its code, repeat its live check and the tests, and commit. After that: connect the teammate's UI. The owner still has to say where that code is and what it calls. No fixing before the UI works.
 
-Written 4 December 2026, 17:45. Updated 21:48: the pipeline is finished; the closing run is recorded below. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 23:03: the pipeline is finished and measured; the HTTP API for the UI is written and under its live check, not yet reviewed or committed. Code freeze is Saturday 5 December, 12:00, about 13 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -10,7 +10,7 @@ This file says where the build stands, so that work can continue after a break o
 
 A search pipeline with one Apertus v1.5 call per question. It answers questions about the SFS documents and must be correct, cited (document and page) and honest (it refuses or asks back when the documents do not hold the answer).
 
-This session builds milestones M0 to M7. Teammates own M8 (UI and API), the technical report, the pitch deck and the video.
+This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP API of M8. A teammate provides the browser page. Teammates own the technical report, the pitch deck and the video.
 
 ## Milestones
 
@@ -24,9 +24,9 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | Moved to the perfecting phase by the owner's order of work | First retrieval-only numbers exist (section "Retrieval measured without LLM calls"). Still to do: judged comparison runs, defaults updated |
-| M8 UI and API | In progress: the HTTP API is being built here; the page comes from a teammate | The code interface is in the README |
+| M8 UI and API | In progress since 22:56 | The HTTP API (`sfs serve`: `POST /ask`, page images, `/health`) is written in the working tree and under its live check; **not reviewed, not committed**. The browser page comes from a teammate; where its code is, is not known yet. The Python interface is in the README |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
-| M10 Report, README run steps | README run steps are ours, after M4. Report is the teammates' | |
+| M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates' | The README gets an "HTTP API" part with M8 |
 
 ## Commits on branch `build`
 
@@ -64,12 +64,26 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `461280e`, `a565134` | `flow.md` and the picture redrawn for the day's additions |
 | `0edbfda` | Answering: the registry line settles which article number is current; size given apart; ask-back rule |
 | `fae7a80` | Search glossary installed: 457 terms from the documents |
+| `0b915b4`, `6974fd5`, `3e3e578` | This file and the decision log: M4 and glossary; the closing run; start of the UI phase |
 
 ## Running now
 
-UI phase, started 22:56. The owner's answer to "who provides the UI": a teammate's UI exists. Its code is not in this folder (no remote, no other branch, no new folder), so its location is still needed.
+Checked at 23:02.
 
-One coder is building what any UI needs (report due about 40 minutes after 22:56): `src/sfs_assistant/api.py` with `POST /ask` (the `AnswerResult` as JSON plus an image address per cited page), `GET /page-image/...` addressed by document id and page, `GET /health`, CORS for local origins; the `serve` command in `cli.py`; a `serve` section in the settings; `tests/test_api.py`; an "HTTP API" part in the README. No Gradio page is built here.
+**One coder is building the HTTP API.** Started about 22:55, report due by about 23:35. At 23:02 the code is written and its server is up for the live check.
+
+- Files in the working tree, **not reviewed and not committed**: `src/sfs_assistant/api.py` (new), `tests/test_api.py` (new), `src/sfs_assistant/cli.py` (the `serve` command), `src/sfs_assistant/config.py` and `config/settings.yaml` (a `serve` section), `README.md` (an "HTTP API" part).
+- `uv run pytest -q` on the working tree at 23:02: 861 passed (835 before).
+- What it builds: `POST /ask` (the `AnswerResult` as JSON plus an image address per cited page), `GET /page-image/...` addressed by document id and page number, `GET /health`, CORS for local origins, `sfs serve` listening on 127.0.0.1. No Gradio page is built here.
+
+**When it reports:** read `git diff` and `src/sfs_assistant/api.py`; check that the image address cannot reach any other file and that no question or answer text is logged; run `uv run pytest -q`; start `uv run sfs serve` and try `/health`, one `/ask` and one page image myself; make sure no server process is left (`ps -eo pid,etime,command | grep "sfs serve"`); then commit.
+
+**Nothing else is running.** No eval, no batch, no other coder.
+
+## Open questions for the owner
+
+1. **Where is the teammate's UI code** (folder, branch or repository link), and what does it call: the HTTP API or the Python function? Asked at 22:56, no answer yet. It is not in this folder: there is no remote, no other branch and no new folder.
+2. **Is the 5 second goal (G5) hard?** The closing run measured a median of 15 to 17 seconds: re-rank 6.6 with the 4B model, answer call 7.4 to 9.6 for about 200 output tokens. The small re-ranker takes about 1.2 seconds instead of 6.6. So at this evening's gateway speed the median would be about 10 to 12 seconds with it; that is my estimate from the stage times, not a measured run. Under 5 seconds needs shorter answers and a faster gateway as well.
 
 ## Closing run: the pipeline's baseline (4 December, 21:30 to 21:48)
 
@@ -150,47 +164,52 @@ Scripts in `/private/tmp/claude-501/s/558536090568/scratchpad/retrieval/` (`retr
 | Same 36: target among the first three pages | 21 | 26 | 29 |
 | Re-rank time per question | 0 | about 1.2 s | about 6.9 s |
 
-Glossary on the 36 questions, no re-ranker: 29 with, 21 without. The candidate file is `/private/tmp/claude-501/s/558536090568/scratchpad/glossary/glossary.candidate.yaml` (457 terms); it is not installed yet.
+Glossary on the 36 questions, no re-ranker: 29 with, 21 without. The glossary (457 terms) was installed at 21:29 (`fae7a80`); a copy of the candidate file is `data/work/glossary.candidate.yaml`.
 
 Training set on the full index with the field order fix (run `20261204-190042-train`, shared gateway): status match 9 of 10, must-have facts 22 of 28, must-not violations 2, expected page cited 4 of 6. Two identical runs differ on 2 questions by 0.25 in the must-have score: that is the noise level.
 
-## Plan after the independent review, in order
+## Plan after the independent review (18:15), and what became of each point
 
-1. Done: native text wins in the index build; full index built at 18:32 (5,320 pages native text, 460 vision text, 259 vision transcriptions not used).
-2. Pin the overview page for every question behind a flag (`pinned_doc_types` in settings), and measure it.
-3. Lookup check as the measuring tool for table reading; rerun after the field order fix.
-4. If the bare article number still fails: add the matching table row in code above the context (header repeated, empty cells filled from the row above).
-5. One prompt pass for statuses and completeness, measured with paired comparisons on train plus extra, each configuration run two or three times.
-6. Response time: measure on an idle gateway; small re-ranker with shorter pages and about 20 candidates; reasoning capped at about 40 words. A realistic result is 5 to 7 seconds; under 5 probably costs correctness. The owner decides.
-7. Mark pages read only by vision as image transcriptions (about 460 pages, about 190 of them with tables): the answer points to the page and does not state a number from such a table as fact. Part of the prompt pass (item 5).
-8. Parked: an OCR table rebuilder. RapidOCR read 8 of 10 test cells right (Apertus vision 1, Docling with OCR 5), but placing numbers into rows and columns needed hand tuning per page. Scratch work in the session folder `ocr/`.
+1. **Done.** Native text wins in the index build; full index built at 18:32 (5,320 pages native text, 460 vision text, 259 vision transcriptions not used).
+2. **Built, off by default** (`1d7b6dc`). Pinning the overview page for every question (`retrieval.pinned_doc_types`). One run each way: the expected page reached the context 6 of 6 times instead of 4 of 6, no training answer changed. Whether it goes on is decided in the perfecting phase.
+3. **Done** (`d0c5447`). The lookup check is the measuring tool for table reading: 59 of 80 at the start, 78 of 80 in the closing run.
+4. **Done** (`74cac27`, `0edbfda`). Table rows for a named article number or sized code are found in code and shown before the context, with the registry's number in a line of its own.
+5. **Done once** (`74cac27`, `0edbfda`). One prompt pass for statuses and completeness, measured on train, extra and lookup. What it did not settle is in "Parked for the perfecting phase", points 1 and 4 to 6.
+6. **Not done, parked.** Response time: reasoning is capped at 40 words; the re-ranker choice and an honest measurement on an idle gateway are open (point 3 of the parked list).
+7. **Done, not exercised** (`74cac27`). Pages read only by vision are marked as image transcriptions in the context and in the result. No real question has used one yet.
+8. **Parked.** An OCR table rebuilder. RapidOCR read 8 of 10 test cells right (Apertus vision 1, Docling with OCR 5), but placing numbers into rows and columns needed hand tuning per page. Scratch work in the session folder `ocr/`.
 
 ## Measured facts
 
 **Apertus gateway** (model id `apertus-v1-5-70b`, thinking off)
 - JSON schema output is enforced. The gateway does not keep the order of JSON fields.
 - Images work. 8 to 16 parallel calls gave no rate limit.
-- An answer call takes about 4.1 seconds at the median (about 35 output tokens per second).
+- An answer call takes about 1.5 seconds plus output tokens divided by 35 on an idle gateway: 4.1 seconds at the median in the afternoon, for short replies. In the closing run in the evening the same call took 7.4 to 9.6 seconds at the median for about 200 output tokens.
 - No free decimal number fields in schemas: one ran on until the token limit.
 
 **GPU model server** (private Hugging Face Space, A10G, sleeps after 30 idle minutes, about 1 USD per running hour)
 - Serves `google/embeddinggemma-2` (768 dimensions) and both re-rankers, `Qwen/Qwen3-Reranker-4B` and `Qwen/Qwen3-Reranker-0.6B`.
 - One query embedding: 0.3 seconds.
 - Re-ranking 30 pages of about 1,000 tokens: 6.1 seconds with the 4B, 1.9 seconds with the 0.6B. With 20 pages of about 660 tokens: 2.9 and 0.9 seconds.
-- So the PRD pool sizes with the 4B model break the 5 second target. This is decided in M7 by measurement, not before.
+- So the PRD pool sizes with the 4B model break the 5 second target. This is decided in M7 by measurement, not before; M7 is in the perfecting phase.
+- Embedding requests carry 4 pages each. 32 long pages per request ran the GPU out of memory.
+- More than two jobs at once make every call slow: with four, a re-rank call took about 17 seconds.
 
 **Parsing**
 - 8,258 PDF pages read. 5,837 pages kept, 2,614 dropped as other languages. Kept pages: English 3,491, German 1,209, Italian 620, French 417.
 - Seconds per page: table model 3.0, model-free reader 0.28.
 - 135 pages have a broken font encoding. They are kept, marked `garbled`, and sent to vision.
 
-**Registry and first index** (built before parsing and labels had finished)
-- 293 products, 488 article numbers, 9 related-product pairs.
-- 625 documents, 3,814 pages. The index opens in 0.2 seconds.
+**Registry and index** (full index, built 18:32; reports in `data/work/`)
+- 463 products (found through file names 102, labels 247, tables 111, system entries 3), 789 article numbers, 9 related-product pairs. 607 table rows could not be tied to a product.
+- 649 documents, 5,780 pages: 5,320 with native text, 460 with vision text. 259 vision transcriptions are not used because the page has usable native text.
+- On disk 40 MB: database 17 MB, vectors 17 MB, BM25 7 MB. Opens in 0.13 seconds. The page images are 885 MB in `data/work/page_images/`.
+- The first index (17:40, before the catalogues and the final labels) had 293 products, 488 article numbers, 625 documents and 3,814 pages.
 
-**Vision and labels, at 17:43, still running**
-- Vision: 473 pages selected, 471 done, 2 failed with HTTP 502 from the gateway, none cut short. About 22 seconds per page.
-- Labels: 648 of 650 documents labelled, 0 failed, 3 provisional, 2 skipped because they have no kept pages. 3 dates and 20 versions were rejected because the source does not show them.
+**Vision and labels** (final reports)
+- Vision: 648 pages selected, 0 failed, 4 cut short at the token limit.
+- Labels: 651 documents, 649 labelled, 2 skipped because they have no kept pages, 0 failed, 0 provisional. 15 dates and 9 versions were rejected because the source does not show them; 116 dates were cut back to the precision the source shows.
+- Document types: warranty 228, fr_info 183, dop 101, product_sheet 61, fm_certificate 26, catalogue 11, eta 10, eight other types 29.
 
 ## Order of work (decided by the owner, 4 December, 20:26)
 
@@ -201,7 +220,7 @@ The owner's words: "after they are done, dont work on any more fixing. finish th
    1. Done (`fae7a80`): the glossary is installed.
    2. Done (21:48, numbers in "Closing run"). It was: one closing run on the committed state, one job at a time: `uv run pytest -q`; `uv run sfs ask` for the three example questions of PRD section 13; `uv run sfs eval --set train`; `uv run sfs eval --set extra`; `uv run sfs eval --set lookup`; `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx --force`. Write the numbers into this file as the pipeline's baseline.
    3. Done (`461280e`, `a565134`): `flow.md` and the picture are redrawn. This file and `decisions.md` are updated when the closing run ends.
-3. **UI integration, with the owner.** `sfs serve`, `POST /ask` and the Gradio page (PRD section 10). The code interface is in the README.
+3. **UI integration, with the owner.** In progress since 22:56. The owner's answer: a teammate's UI exists, so no Gradio page is built here. This repository provides the HTTP API (`sfs serve`, `POST /ask`, page images); see "Running now". Then the teammate's page is connected to it, once the owner says where it is.
 4. **Perfecting.** Everything in the next section.
 
 ## Parked for the perfecting phase
@@ -210,7 +229,7 @@ Not to be worked on before steps 2 and 3 above are done.
 
 1. **Registry conflicts in the answer.** The length question is settled (M4 passes). But when the registry and a catalogue disagree, the answer often names both numbers instead of the registry's number and the document it follows.
 2. **M7 comparison table.** Re-ranker (none, 0.6B, 4B), overview page pinned or not, number of context pages; set the defaults to the best run. First numbers are in "Retrieval measured without LLM calls".
-3. **Response time.** Measured on a quiet gateway at 21:20: median 18.5 seconds per question on the training set (re-rank 6.6 with the 4B model, answer call 10.7 for about 200 output tokens; the gateway was slower in the evening than in the afternoon). Goal G5 says a median under 5 seconds. Needed: one honest measurement on an idle gateway, then the re-ranker choice. The owner still has to say whether 5 seconds is hard or about 6 seconds with correctness first is acceptable.
+3. **Response time.** Closing run, alone on the gateway and the GPU: median 17.2 seconds on the training set and 15.0 on the extra set (re-rank 6.4 to 6.6 with the 4B model, answer call 7.4 to 9.6 for about 200 output tokens; the gateway was slower in the evening than in the afternoon). Goal G5 says a median under 5 seconds. Needed: one honest measurement on an idle gateway, then the re-ranker choice. The owner still has to say whether 5 seconds is hard or about 6 seconds with correctness first is acceptable.
 4. **Ask-back replies** still list product codes from the pages as examples in three questions, although the rule forbids it. Two answers that hold all the facts got a refusal status (FS-009, FS-X02). One answer swapped two materials (FS-006).
 5. **A value for the wrong use.** Training question FS-032 is answered with pull-out values on a substrate the product is not meant for.
 6. **Neighbouring facts** are still missing in some answers (the pack unit, the second condition in the same table).
@@ -234,6 +253,9 @@ Not to be worked on before steps 2 and 3 above are done.
 6. The report must name the development models: Claude Fable 5.2 (orchestration), Claude Opus (code), Claude Sonnet (tool install).
 7. Delete all copies of the SFS documents after the event. Pause or delete the GPU Space then as well.
 8. One commit per finished unit of work, after its check has run for real, on branch `build`.
+9. No new fix or tuning task before the UI works (the owner's order of work, 4 December, 20:26). A defect that shows up goes into "Parked for the perfecting phase".
+10. Every coder gets a deadline and a fixed number of measurement rounds. At most two jobs use the GPU server at once.
+11. The API server listens on 127.0.0.1 unless the owner asks for more, and it never logs questions, answers or page text.
 
 ## Where things live
 
@@ -244,7 +266,12 @@ Not to be worked on before steps 2 and 3 above are done.
 | Documents | `data/raw/SFS_HackApertus_Basel_2026/` (819 files) |
 | Work files, all resumable | `data/work/`: `parsed/`, `page_images/`, `vision/`, `labels/`, `manifest.json`, the reports, `embeddings.sqlite` |
 | Index | `data/index/`: `sfs.db`, `text_vecs.npy`, `bm25/` |
-| Eval runs | `data/eval/<time>-<set>/` |
+| Eval runs | `data/eval/<time>-<set>/`; the baseline is the closing run: `20261204-213050-train`, `20261204-213355-extra`, `20261204-213926-lookup` |
+| Batch output | `data/batch/train_answers.xlsx` and `.jsonl` |
+| Python interface | `sfs_assistant.pipeline`: `default_pipeline()`, `.warm_up()`, `.answer(question)`; README section "Use it from code (UI and API)" |
+| HTTP API | `src/sfs_assistant/api.py`, started with `uv run sfs serve` (in the working tree, not committed at 23:02) |
+| Copy of the glossary candidate | `data/work/glossary.candidate.yaml` |
+| Scratch scripts and logs | `/private/tmp/claude-501/s/558536090568/scratchpad/` (`retrieval/`, `glossary/`, `answerfix/`, `closing/`); may be gone after a reboot |
 | Settings | `config/settings.yaml`, `sources.yaml`, `handoffs.yaml`, `glossary.yaml`, `domain_notes.md` |
 | Space deploy script | `src/model_server/deploy_space.py`; steps in `src/model_server/README.md` |
 
@@ -257,8 +284,9 @@ git log --oneline | head -12           # what is committed
 git status --short                     # what is not
 uv run pytest -q | tail -2             # test suite
 uv run sfs smoke                       # Apertus gateway
+ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 ```
 
-Then read the "Next steps" list above and the top of [decisions.md](decisions.md).
+Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** rebuild the full index on the GPU when the labels are finished. About 30 minutes.
+**Next:** review and commit the HTTP API when its coder reports (due by about 23:35). About 20 minutes.

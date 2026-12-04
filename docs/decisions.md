@@ -1,8 +1,8 @@
 # Decisions
 
-**Next action:** tell me where the teammate's UI code is (folder, branch or repository link). About 1 minute.
+**Next action:** tell me where the teammate's UI code is (folder, branch or repository link) and what it calls: the HTTP API or the Python function. About 1 minute.
 
-**State:** step 6 of 7 done: the pipeline is finished and measured. Next: UI integration, then perfecting. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7 and the response time.
+**State:** step 6 of 7 done, step 7 (UI) started. The pipeline is finished and measured. The HTTP API for the UI is written and under its live check; it is not reviewed and not committed yet. The teammate's page is not located yet. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7 and the response time. Open for the owner: where the UI code is; whether the 5 second goal is hard.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
@@ -11,6 +11,8 @@ Each line is one decision and its reason. Newest group first. Five lines per gro
 1. The browser page comes from a teammate; this repository provides the HTTP API behind `sfs serve`. Reason: the owner's answer when asked who provides the UI.
 2. Page images are addressed by document id and page number, never by a file path from the caller. Reason: the documents are confidential and the address must not reach any other file.
 3. The server listens on 127.0.0.1 unless started with `--host`. Reason: the same.
+4. The API is built before the teammate's code is located. Reason: every page needs it, whatever it is written in, and the wait costs nothing this way.
+5. No Gradio page is built here. Reason: the owner said a teammate's UI exists; a second page would be double work.
 
 ## Pipeline finished (4 Dec, 21:48)
 
@@ -59,7 +61,7 @@ Each line is one decision and its reason. Newest group first. Five lines per gro
 
 ## Scanned table pages (4 Dec, 18:25)
 
-1. About 190 table pages have no native text and are read only by Apertus vision. They will be marked as image transcriptions, and an answer will point to the page instead of stating a number from such a table as fact. Reason: on ten test cells vision was right once; a wrong load value stated as fact is the worst failure this assistant can make.
+1. About 190 table pages have no native text and are read only by Apertus vision. They are marked as image transcriptions (done in `74cac27`), and an answer will point to the page instead of stating a number from such a table as fact. Reason: on ten test cells vision was right once; a wrong load value stated as fact is the worst failure this assistant can make.
 2. No OCR table rebuilder for now. Measured on the same ten cells: an open OCR reader (RapidOCR) reads the numbers right in 8, Docling with OCR in 5. But putting each number into the right row and column needed hand tuning per page. It is parked until the main plan is done.
 3. The largest groups of such pages: two pull-through value documents (57 pages), tool manuals (about 50), the scanned ETA load tables (14).
 
@@ -70,7 +72,7 @@ A second reviewer analysed the build from the evidence and looked up published s
 1. Native page text wins over the vision transcription whenever it is usable. Reason: verified, the overview page has 46 product codes in its native text and the vision text that replaced it keeps none of them. Three of the 10 training questions need that page.
 2. M6 is not passed. Hand check of ten table cells read by Apertus vision: 1 of 10 right, with invented rows. Vision stays for prose pages without native text; scanned table pages get a test with an open OCR reader.
 3. Decisions are taken on a lookup check built from the registry (80 questions, exact match in code) and on paired comparisons over the train and extra sets. Reason: the judge gave 2 wrong verdicts out of about 50, and one verdict moves a 10-question score by 10 points.
-4. On hold: the guarantee for a product's own document, copying table rows into the reasoning, new table formats. Reason: the guarantee cannot reach the overview page; the row-copy variant measured worse (3 of 12 wrong against 1 of 12); the Enterprise RAG Challenge winner tried row-wise tables and dropped them.
+4. On hold (the first point was built later, see "Own data sheet"): the guarantee for a product's own document, copying table rows into the reasoning, new table formats. Reason: the guarantee cannot reach the overview page; the row-copy variant measured worse (3 of 12 wrong against 1 of 12); the Enterprise RAG Challenge winner tried row-wise tables and dropped them.
 5. Response time follows output length: about 1.5 seconds plus output tokens divided by 35. Going from 8,600 to 13,300 prompt tokens added 0.3 seconds. So fewer context pages will not buy speed; the re-ranker and the reasoning length will.
 
 ## Question pipeline and code finding (4 Dec, 17:55)
@@ -144,8 +146,8 @@ A second reviewer analysed the build from the evidence and looked up published s
 
 ## Scope and team split (4 Dec, 15:55)
 
-1. This session builds M0 to M7. Teammates own M8 (UI and API), the technical report, the pitch deck and the video. Reason: the team's choice on 4 Dec.
-2. `sfs serve` fails with a clear message until the teammates build it. Reason: PRD rule 5, no stubs.
+1. This session builds M0 to M7. Teammates own M8 (UI and API), the technical report, the pitch deck and the video. Reason: the team's choice on 4 Dec. Changed at 22:56: the HTTP API is built here, see "UI phase".
+2. `sfs serve` fails with a clear message until the teammates build it. Reason: PRD rule 5, no stubs. Changed at 22:56: `sfs serve` is built here.
 3. A sixth command, `sfs smoke`, runs the M0 gateway check. Reason: M0 asks for a script, and a judge can use it to test their own endpoint.
 4. Coding goes to Opus subagents with separate file lists. The orchestrator reviews, runs each milestone check on real data and the real endpoint, then commits. Reason: the owner asked for this, and parallel coders must not edit the same file.
 
@@ -163,4 +165,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** tell me where the teammate's UI code is. About 1 minute.
+**Next:** tell me where the teammate's UI code is and what it calls. About 1 minute.
