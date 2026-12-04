@@ -203,6 +203,29 @@ result.model_dump()      # everything as a dict, ready for JSON
 
 `citation.image` is the path of the page image relative to `data/work/`, or `None` when the page has no stored image. Settings live in `config/settings.yaml`; SFS wording lives in `config/glossary.yaml`, `config/handoffs.yaml` and `config/domain_notes.md`, not in code.
 
+#### HTTP API
+
+```
+uv run sfs serve                     # http://127.0.0.1:8000; --host, --port and --flags as needed
+```
+
+It loads the index and warms up the services once, then answers over HTTP (`src/sfs_assistant/api.py`):
+
+| Endpoint | Reply |
+|---|---|
+| `POST /ask` with `{"question": "..."}` | the `AnswerResult` as JSON |
+| `GET /page-image/{doc_id}/{page}` | the page image (JPEG), 404 when there is none |
+| `GET /health` | `{"status": "ok", "pipeline_loaded": true, "documents": ..., "pages": ...}`; calls no model |
+
+```bash
+curl -s http://127.0.0.1:8000/ask -H 'Content-Type: application/json' \
+  -d '{"question": "What is the pack size of BS-6,1×300?"}'
+```
+
+The reply has the fields of `result.model_dump()` above (`status`, `answer`, `sources`, `citations`, `confidence`, `response_time_s`, `timings`, `retrieved`, ...). Each entry of `citations` and `retrieved` also has `image_url`, for example `/page-image/12/2`, or `null` when the page has no stored image; prefix it with the server address to show the page. Errors come as `{"detail": "..."}`: 422 for an empty question, 503 when the model server or the Apertus gateway fails, 500 for anything else.
+
+The server listens on 127.0.0.1 only, because the documents are confidential; `--host 0.0.0.0` opens it to the network on purpose. Browser pages on any port of `localhost` or `127.0.0.1` may call it (CORS); the allowed origins are `serve.cors_origin_regex` in `config/settings.yaml`. Questions and answers are never logged.
+
 ## License
 
 All Hack Apertus projects are open-sourced. Please check our Terms & Conditions for specific licensing details (6. What you build is open source): https://hackapertus.ch/terms-and-conditions

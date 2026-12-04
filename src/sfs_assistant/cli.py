@@ -36,11 +36,6 @@ def main(verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Log at D
     logging.basicConfig(level=logging.DEBUG if verbose else logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
 
-def _not_built(command: str, milestone: str) -> None:
-    typer.echo(f"`sfs {command}` is not built yet. It belongs to milestone {milestone} (docs/PRD.md section 12).", err=True)
-    raise typer.Exit(code=2)
-
-
 # --------------------------------------------------------------------------- later milestones
 
 
@@ -342,9 +337,38 @@ def eval_command(
 
 
 @app.command()
-def serve() -> None:
-    """Start the API and the browser UI."""
-    _not_built("serve", "M8, built by teammates")
+def serve(
+    host: Annotated[
+        str | None, typer.Option("--host", help="Address to listen on. Default: serve.host in settings.yaml (127.0.0.1).")
+    ] = None,
+    port: Annotated[int | None, typer.Option("--port", help="Port. Default: serve.port in settings.yaml.")] = None,
+    flags: Annotated[str | None, typer.Option("--flags", help="Overrides, e.g. use_bm25=false,context_pages=6")] = None,
+) -> None:
+    """Start the HTTP API for the browser UI: POST /ask, GET /page-image/{doc_id}/{page}, GET /health."""
+    import uvicorn
+
+    from sfs_assistant.api import create_app
+
+    try:
+        settings = load_settings().with_overrides(flags)
+    except ConfigError as error:
+        typer.echo(f"Configuration error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    pipeline = _load_pipeline(settings)
+    try:
+        started = time.perf_counter()
+        pipeline.warm_up()
+        typer.echo(f"Start-up: {time.perf_counter() - started:.2f} s", err=True)
+    except Exception as error:  # noqa: BLE001 - any failure is one readable line and a non-zero exit
+        typer.echo(f"Error: {type(error).__name__}: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    api_logger = logging.getLogger("sfs_assistant.api")
+    if api_logger.getEffectiveLevel() > logging.INFO:
+        api_logger.setLevel(logging.INFO)  # status, stage timings and response time of each request
+    bind_host = host if host is not None else settings.serve.host
+    bind_port = port if port is not None else settings.serve.port
+    typer.echo(f"Serving on http://{bind_host}:{bind_port} (stop with Ctrl+C)", err=True)
+    uvicorn.run(create_app(pipeline, settings), host=bind_host, port=bind_port, log_level="info")
 
 
 # --------------------------------------------------------------------------- smoke (M0)

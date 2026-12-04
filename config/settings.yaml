@@ -276,3 +276,13 @@ model_server:
   retry_attempts: 8                 # extra attempts on connection errors, timeouts and 5xx
   retry_base_delay_s: 2.0           # first backoff delay; doubles per attempt
   retry_max_delay_s: 30.0           # upper bound for one backoff delay
+
+# HTTP API for the browser UI (PRD section 10, src/sfs_assistant/api.py; started with `sfs serve`).
+serve:
+  # The documents are confidential: listen on this machine only. `sfs serve --host 0.0.0.0` opens it
+  # to the network on purpose.
+  host: 127.0.0.1
+  port: 8000
+  # Browser pages whose origin fully matches this pattern may call the API (CORS). Default: any port
+  # on localhost and 127.0.0.1, so a UI served from another local port works. Never a wildcard.
+  cors_origin_regex: '^https?://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$'

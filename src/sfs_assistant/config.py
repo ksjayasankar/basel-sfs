@@ -416,6 +416,23 @@ class ModelServerClientSettings(_Strict):
     retry_max_delay_s: float = Field(ge=0)
 
 
+class ServeSettings(_Strict):
+    """HTTP API for the browser UI (PRD section 10, src/sfs_assistant/api.py)."""
+
+    host: str = Field(min_length=1)
+    port: int = Field(ge=1, le=65535)
+    cors_origin_regex: str = Field(min_length=1)
+
+    @field_validator("cors_origin_regex")
+    @classmethod
+    def _valid_regex(cls, value: str) -> str:
+        try:
+            re.compile(value)
+        except re.error as error:
+            raise ValueError(f"is not a valid regular expression: {error}") from None
+        return value
+
+
 class Settings(_Strict):
     paths: PathsSettings
     languages: LanguageSettings
@@ -431,6 +448,7 @@ class Settings(_Strict):
     registry: RegistryBuildSettings
     index: IndexSettings
     model_server: ModelServerClientSettings
+    serve: ServeSettings
     env: EnvConfig = Field(default_factory=EnvConfig, exclude=True)
 
     # ---- model ids, resolved against LLM_NAME
