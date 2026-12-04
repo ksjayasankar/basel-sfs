@@ -17,9 +17,10 @@ Endpoints:
   points outside the work directory is refused.
 - `GET /health`: whether the pipeline is loaded, the document and page counts of the index, and
   whether the browser UI is served.
-- `GET /` and `GET /index.html`: the browser UI from `serve.ui_dir`, used unchanged. Without an
-  `api` query parameter they redirect to the same address with `api=<this server>` added, so the UI
-  starts in live mode against this server. Every other file of the folder is a static file; the API
+- `GET /` and `GET /index.html`: the browser UI from `serve.ui_dir` (the built React UI by default;
+  the team's first UI in `src/ui` works the same way). Without an `api` query parameter they
+  redirect to the same address with `api=<this server>` added, so the UI asks this server (the
+  first UI would otherwise start in its mock mode). Every other file of the folder is a static file; the API
   routes are registered first and win. When the folder or its `index.html` is missing, only the API
   is served.
 

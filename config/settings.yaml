@@ -286,10 +286,12 @@ serve:
   # Browser pages whose origin fully matches this pattern may call the API (CORS). Default: any port
   # on localhost and 127.0.0.1, so a UI served from another local port works. Never a wildcard.
   cors_origin_regex: '^https?://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$'
-  # The browser UI (plain HTML/CSS/JS, used unchanged), served at `/` by `sfs serve`. A relative
-  # path is resolved against the repository root. When the folder or its index.html is missing,
-  # only the API is served.
-  ui_dir: src/ui
+  # The browser UI served at `/` by `sfs serve`: the built files of the React UI (source in
+  # src/ui-react, built with `npm run build` there; the built files are committed, so no Node.js is
+  # needed to serve them). The team's first UI, plain HTML/CSS/JS, is kept unchanged in src/ui and
+  # can be served instead with `--flags serve.ui_dir=src/ui`. A relative path is resolved against
+  # the repository root. When the folder or its index.html is missing, only the API is served.
+  ui_dir: src/ui-react/dist
   # Source marks for the UI's citation buttons. When the UI status is `answer` and there is at least
   # one source, the top-level `answer` of the /ask reply gets one space and the marks of all sources
   # in order (`... [1] [2]`). At the end, not per sentence: the pipeline knows which pages the answer

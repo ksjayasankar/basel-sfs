@@ -255,7 +255,14 @@ The server listens on 127.0.0.1 only, because the documents are confidential; `-
 uv run sfs serve                     # then open http://127.0.0.1:8000/
 ```
 
-The UI is the team's frontend in `src/ui/` (plain HTML, CSS and JavaScript), used unchanged. `sfs serve` serves it from the same server: opening `/` redirects to `/?api=http://127.0.0.1:8000`, so the page asks this server. The folder is `serve.ui_dir` in `config/settings.yaml`; when it has no `index.html`, `sfs serve` says so and serves the API only. Opened without the server (for example with `python3 -m http.server` in `src/ui/`), the UI runs in its own mock mode with canned answers, which are not the assistant's answers.
+`sfs serve` serves the UI from the same server as the API: opening `/` redirects to `/?api=http://127.0.0.1:8000`, so the page asks this server. No Node.js is needed for that: the built files are in the repository.
+
+There are two versions of the UI:
+
+- **`src/ui-react/`** is the one that is served: the team's UI ported to React with TypeScript and Vite. Same look, same texts in German, English, French and Italian, same 3D welcome screen, same chat history in the browser. It has no mock mode and no canned answers: without the server it shows an error. A reply it does not understand is shown as an error, never as an answer. Its built files are in `src/ui-react/dist/`; how to change, test and rebuild it is in `src/ui-react/README.md`.
+- **`src/ui/`** is the team's first version (plain HTML, CSS and JavaScript, no build step), kept unchanged. Serve it with `uv run sfs serve --flags serve.ui_dir=src/ui`. Opened without the server (for example with `python3 -m http.server` in `src/ui/`), it runs in its own mock mode with canned answers. Those are a frontend aid; they are not the assistant's answers and were used for no demo and no result.
+
+The folder that is served is `serve.ui_dir` in `config/settings.yaml`; when it has no `index.html`, `sfs serve` says so and serves the API only.
 
 ## License
 

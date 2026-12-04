@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -12,8 +13,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from sfs_assistant.answer.schema import AnswerResult, Citation, RetrievedPage
-from sfs_assistant.api import UI_STATUS, create_app
-from sfs_assistant.config import Settings
+from sfs_assistant.api import UI_STATUS, create_app, ui_index
+from sfs_assistant.config import Settings, load_settings
 from sfs_assistant.model_client import ModelServerUnavailableError
 from sfs_assistant.pipeline import PipelineError, ServiceError
 from sfs_assistant.store import Index
@@ -413,6 +414,27 @@ def test_ui_static_file_is_served(client: TestClient) -> None:
     assert response.status_code == 200 and response.text == UI_SCRIPT
     assert "javascript" in response.headers["content-type"]
     assert client.get("/missing.js").status_code == 404
+
+
+def test_shipped_ui_is_complete() -> None:
+    """The UI that `sfs serve` serves by default is in the repository with every file its page names."""
+    # the shipped settings file itself (tests otherwise work on a copy in a temporary folder), no .env
+    shipped = Path(__file__).resolve().parent.parent / "config" / "settings.yaml"
+    index_html = ui_index(load_settings(shipped, load_env_file=False))
+    assert index_html is not None, "serve.ui_dir has no index.html"
+    page = index_html.read_text(encoding="utf-8")
+    assert '<div id="root">' in page
+    named = re.findall(r'(?:src|href)="\./([^"]+)"', page)
+    scripts = [name for name in named if name.endswith(".js")]
+    assert scripts and any(name.endswith(".css") for name in named)
+    for name in named:
+        assert (index_html.parent / name).is_file(), f"{name} is named by index.html but missing"
+    # the 3D welcome screen is a second script file that the first one loads on demand
+    main_script = (index_html.parent / scripts[0]).read_text(encoding="utf-8")
+    lazy = set(re.findall(r"import\([\"'`]\./(scene3d-[^\"'`]+\.js)[\"'`]\)", main_script))
+    assert lazy, "the main script names no scene file"
+    for name in lazy:
+        assert (index_html.parent / "assets" / name).is_file(), f"{name} is missing"
 
 
 def test_api_routes_win_over_ui_files(pipeline: FakePipeline, ui_dir: Path) -> None:

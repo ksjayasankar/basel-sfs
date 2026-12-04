@@ -423,7 +423,7 @@ class ServeSettings(_Strict):
     port: int = Field(ge=1, le=65535)
     cors_origin_regex: str = Field(min_length=1)
     # Folder of the browser UI served at `/`; a relative path is resolved against the repository root.
-    ui_dir: Path = Path("src/ui")
+    ui_dir: Path = Path("src/ui-react/dist")
     # Append "[1] [2] ..." for all sources to the top-level answer of an `answer` reply (see settings.yaml).
     append_source_marks: bool = True
 
