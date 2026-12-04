@@ -1,14 +1,26 @@
 # Decisions
 
-**Next action:** tell me where the teammate's UI code is (folder, branch or repository link) and what it calls: the HTTP API or the Python function. About 1 minute.
+**Next action:** nothing needed from you right now. When the UI connection is committed: open `http://127.0.0.1:8000/` after `uv run sfs serve` and look at it. About 5 minutes.
 
-**State:** step 6 of 7 done, step 7 (UI) half done. The pipeline is finished and measured. The HTTP API for the UI is built, checked against the real services and committed (`uv run sfs serve`). The teammate's page is not located yet, so it is not connected. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7 and the response time. Open for the owner: where the UI code is; whether the 5 second goal is hard.
+**State:** step 7 of 7 (UI) in progress. The pipeline is finished and measured. The HTTP API is built. The team's UI is copied unchanged into `src/ui/`; the API is being adapted to the reply shape that UI expects, and `sfs serve` will serve the page. After that: fine-tuning with the owner. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Running: the flag comparison runs of M7, measurement only.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## The team's UI (4 Dec, 23:42)
+
+1. The UI is copied byte for byte into `src/ui/` and is not edited. Reason: the owner's words: "copy it exactly as it is, and connect our api to it."
+2. Our API takes the UI's reply shape; the UI is not bent to ours. Our full result stays in the reply under `result`. Reason: the UI shows any status it does not know as a green "answer found", so a refusal sent in our own words would look like an answer.
+3. `not_documented` and `out_of_scope` both become the UI's `not_found`. Reason: the UI has three states; both of ours mean "the documents do not answer this".
+4. The UI's language is used only when the question's own language cannot be detected. Reason: the PRD says the answer follows the question's language; a bare article number has none.
+5. The server redirects `/` to itself with the API address in the URL. Reason: the UI's config file has an empty address, which means mock mode with canned answers; the redirect brings up the real pipeline without editing a UI file.
+
+## Comparison runs while waiting (4 Dec, 23:10)
+
+1. One pass of flag comparison runs was started while the UI's location was unknown. Reason: it is measurement only (no code, no default changed), the PRD asks for the table (M7), and the wait would otherwise have been idle. Nothing is changed from its results without the owner.
+
 ## HTTP API (4 Dec, 23:09)
 
-1. The reply of `POST /ask` is the pipeline's result unchanged, plus one image address per cited page. Reason: the page then needs no second format, and the eval, the batch file and the UI all show the same fields.
+1. The reply of `POST /ask` is the pipeline's result unchanged, plus one image address per cited page. Reason: the page then needs no second format, and the eval, the batch file and the UI all show the same fields. Changed at 23:45: the team's UI has its own format, see "The team's UI".
 2. An error reply never repeats the request body, and the log holds status and timings only. Reason: questions and answers carry document text (PRD section 8).
 3. The built-in documentation pages of the web framework are switched off. Reason: nothing but the three addresses should answer on a server that holds confidential documents.
 4. A page on another machine may call the API only when the owner starts it with `--host` and adds that origin to the settings. Reason: the default keeps the documents on this machine.
@@ -172,4 +184,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** tell me where the teammate's UI code is and what it calls. About 1 minute.
+**Next:** open the page after the UI connection is committed. About 5 minutes.

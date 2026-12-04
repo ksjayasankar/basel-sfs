@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** connect the teammate's browser page to the HTTP API. This waits for the owner: where is that code, and what does it call. The API is ready (`uv run sfs serve`, commit `3dc863c`). No fixing before the UI works.
+**Next action:** when the coder that connects the API to the team's UI reports (due by about 00:25), review, repeat its live check, look at the page in a real browser, commit. Then the read-out of the flag comparison runs. Then, with the owner: fine-tuning.
 
-Written 4 December 2026, 17:45. Updated 23:09: the pipeline is finished and measured; the HTTP API for the UI is built, checked and committed. Code freeze is Saturday 5 December, 12:00, about 13 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 23:42: the team's UI is copied unchanged into `src/ui/`; the API is being adapted to the contract that UI expects. Code freeze is Saturday 5 December, 12:00, about 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -24,7 +24,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | Moved to the perfecting phase by the owner's order of work | First retrieval-only numbers exist (section "Retrieval measured without LLM calls"). Still to do: judged comparison runs, defaults updated |
-| M8 UI and API | **API done 23:07** (`3dc863c`). Page: waiting for the teammate's code | `uv run sfs serve`, checked by me against the real services: `/health` gives 649 documents and 5,780 pages; the length question of the PRD came back over `POST /ask` in 13.5 s with article number 2156413 and the product sheet page as source; the cited page image was fetched (JPEG, 115,741 bytes); addresses that try to leave the image folder get 404 |
+| M8 UI and API | API built 23:07 (`3dc863c`). UI copied 23:44 (`7410d66`). **Connecting them: in progress** | The team's UI is in `src/ui/`, byte for byte (checksums compared). It expects its own reply shape from `POST /ask`; a coder is changing our API to that shape and making `sfs serve` serve the page. Not yet seen running in a browser |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
 | M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates' | The README gets an "HTTP API" part with M8 |
 
@@ -66,10 +66,16 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `fae7a80` | Search glossary installed: 457 terms from the documents |
 | `0b915b4`, `6974fd5`, `3e3e578`, `6db2afe` | This file and the decision log: M4 and glossary; the closing run; start of the UI phase |
 | `3dc863c` | HTTP API for the UI: `sfs serve` with `POST /ask`, page images, `/health` |
+| `793f2c8`, `414121b` | This file, the decision log and `flow.md` for the API; the comparison runs |
+| `7410d66` | The team's chat UI, copied unchanged into `src/ui/` |
 
 ## Running now
 
-Started 23:09: **one pass of flag comparison runs** (PRD section 11, the table of milestone M7), while the UI connection waits for the owner. Measurement only: no code and no default is changed, and no fix follows from it without the owner. One job at a time; about 50 minutes.
+Checked at 23:42. Two things run.
+
+**1. A coder connects the API to the team's UI.** Started 23:45, report due by about 00:25. It may edit `src/sfs_assistant/api.py`, `cli.py` (the `serve` command), `config.py`, `config/settings.yaml`, `answer/cite.py`, `pipeline.py` and `retrieval/search.py` (only an optional language hint), their tests and `README.md`. It must not touch `src/ui/`. What it builds is in the next section.
+
+**2. The flag comparison runs** (PRD section 11, the table of milestone M7), started 23:10. Measurement only: no code and no default is changed. At 23:40, 10 of 15 runs were done, all without error. Script, logs and the list of run folders: `/private/tmp/claude-501/s/558536090568/scratchpad/m7/` (`run_m7.sh`, `runs.tsv`). To stop: `pkill -f run_m7.sh; pkill -f "sfs eval"`.
 
 | Name | Flags | Sets |
 |---|---|---|
@@ -81,11 +87,33 @@ Started 23:09: **one pass of flag comparison runs** (PRD section 11, the table o
 | pinned | `retrieval.pinned_doc_types=system_overview` | train, extra |
 | translate | `translate_query=true` | train, extra |
 
-Script, logs and the list of run folders: `/private/tmp/claude-501/s/558536090568/scratchpad/m7/` (`run_m7.sh`, `runs.tsv`, one log per run). The run folders themselves are under `data/eval/`. To stop it: `pkill -f run_m7.sh; pkill -f "sfs eval"`. If the owner wants to try the UI meanwhile, stop it first: a second job makes every answer slower.
+The response times of the last runs (pinned, translate) may be too high: the coder's live check uses the model server at the same time.
 
-No coder and no server is running. The working tree is clean. `uv run pytest -q` gives 861 passed.
+## The team's UI and how it is connected (in progress)
+
+The owner's words (4 December, 23:38): "this is the ui, copy it exactly as it is, and connect our api to it. then we finetune everything after".
+
+**The UI** (`src/ui/`, commit `7410d66`): plain HTML, CSS and JavaScript, no build step. Chat with source cards, four UI languages, a batch run with CSV and JSON export, a 3D welcome screen. It came from the team's UI repository at its commit `51c8186`; the address is in the session memory, not in this file. Its own description is `src/ui/README.md`.
+
+What the UI does, read from its code:
+
+- It calls `POST {api}/ask` with `{"question": "...", "language": "de"}`. `language` is the UI's language switch.
+- The API address is the URL parameter `api`, else `apiBase` in `src/ui/config.js`, which is empty. Empty means **mock mode: canned answers, marked as mock, not the assistant's answers.**
+- From the reply it reads `status` (`answer`, `clarify` or `not_found`; any other value is shown as a green "answer found"), `answer`, `sources` (objects with `id`, `file`, `page` and optional `section`, `snippet`, `url`), `response_time_ms` and `llm_used`.
+- `[n]` marks in the answer become buttons that open source card n. Our answers carry no such marks yet.
+- It loads three.js from `vendor/three.min.js`, else from a public CDN. No other outside address is used.
+
+**What our side changes** (the coder's task; the UI files stay untouched):
+
+- `POST /ask` answers in the UI's shape: `not_documented` and `out_of_scope` become `not_found`; each citation becomes a source object with the document as `file`, the page, and the address of the page image as `url`. Our full result moves under `result`.
+- The UI's `language` is used only when the question's own language cannot be detected (a bare article number, for example).
+- `sfs serve` also serves the UI. `http://127.0.0.1:8000/` redirects to itself with `api=` set, so the unchanged page comes up in live mode.
+
+**Not done in this step, for the fine-tuning with the owner:** `[n]` marks in the answer text; a `snippet` (quote) and a `section` per source; a local copy of three.js for a demo without internet; a warning in the page when an answer rests on an image transcription or holds a number that is on no cited page (the UI has no place for it).
 
 ## The HTTP API (commit `3dc863c`, 4 December, 23:07)
+
+This describes the API as committed. The reply shape of `POST /ask` is being changed to the UI's contract (previous section); the page-image and health addresses stay.
 
 Start it with `uv run sfs serve` (127.0.0.1, port 8000; `--host`, `--port`, `--flags`). It loads the pipeline once and warms up the services. When the GPU Space is asleep, the start takes up to about 5 minutes; otherwise about 1 second.
 
@@ -103,8 +131,9 @@ Start it with `uv run sfs serve` (127.0.0.1, port 8000; `--host`, `--port`, `--f
 
 ## Open questions for the owner
 
-1. **Where is the teammate's UI code** (folder, branch or repository link), and what does it call: the HTTP API or the Python function? Asked at 22:56, no answer yet. It is not in this folder: there is no remote, no other branch and no new folder.
-2. **Is the 5 second goal (G5) hard?** The closing run measured a median of 15 to 17 seconds: re-rank 6.6 with the 4B model, answer call 7.4 to 9.6 for about 200 output tokens. The small re-ranker takes about 1.2 seconds instead of 6.6. So at this evening's gateway speed the median would be about 10 to 12 seconds with it; that is my estimate from the stage times, not a measured run. Under 5 seconds needs shorter answers and a faster gateway as well.
+1. **Is the 5 second goal (G5) hard?** The closing run measured a median of 15 to 17 seconds: re-rank 6.6 with the 4B model, answer call 7.4 to 9.6 for about 200 output tokens. The comparison runs will show what the small re-ranker costs in accuracy.
+2. **Mock mode.** The copied UI holds canned answers for its mock mode (`src/ui/mock.js`, not read by me). They are shown only when the page runs without our server, and they are marked as mock. The PRD forbids hardcoded answers in the assistant; these are not in the assistant, but a judge reading the repository will see them. Keep, or remove before submission?
+3. **Demo without internet.** The 3D welcome screen needs three.js from a public CDN unless a copy is put into `src/ui/vendor/`. Add the copy?
 
 ## Closing run: the pipeline's baseline (4 December, 21:30 to 21:48)
 
@@ -241,8 +270,8 @@ The owner's words: "after they are done, dont work on any more fixing. finish th
    1. Done (`fae7a80`): the glossary is installed.
    2. Done (21:48, numbers in "Closing run"). It was: one closing run on the committed state, one job at a time: `uv run pytest -q`; `uv run sfs ask` for the three example questions of PRD section 13; `uv run sfs eval --set train`; `uv run sfs eval --set extra`; `uv run sfs eval --set lookup`; `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx --force`. Write the numbers into this file as the pipeline's baseline.
    3. Done (`461280e`, `a565134`): `flow.md` and the picture are redrawn. This file and `decisions.md` are updated when the closing run ends.
-3. **UI integration, with the owner.** In progress since 22:56. The owner's answer: a teammate's UI exists, so no Gradio page is built here. This repository's part is done: the HTTP API (`3dc863c`), see "The HTTP API". Open: connect the teammate's page to it, once the owner says where it is.
-4. **Perfecting.** Everything in the next section.
+3. **UI integration, with the owner.** In progress since 22:56. The owner named the UI at 23:38 and said: copy it exactly as it is and connect our API to it. Copied (`7410d66`); the connection is being built, see "The team's UI and how it is connected".
+4. **Perfecting** (the owner at 23:38: "then we finetune everything after"). Everything in the next section, together with the owner.
 
 ## Parked for the perfecting phase
 
@@ -290,6 +319,7 @@ Not to be worked on before steps 2 and 3 above are done.
 | Eval runs | `data/eval/<time>-<set>/`; the baseline is the closing run: `20261204-213050-train`, `20261204-213355-extra`, `20261204-213926-lookup` |
 | Batch output | `data/batch/train_answers.xlsx` and `.jsonl` |
 | Python interface | `sfs_assistant.pipeline`: `default_pipeline()`, `.warm_up()`, `.answer(question)`; README section "Use it from code (UI and API)" |
+| Browser UI | `src/ui/` (the team's frontend, unchanged); its description is `src/ui/README.md` |
 | HTTP API | `src/sfs_assistant/api.py`, started with `uv run sfs serve`; settings under `serve:` in `config/settings.yaml`; README part "HTTP API" |
 | Copy of the glossary candidate | `data/work/glossary.candidate.yaml` |
 | Scratch scripts and logs | `/private/tmp/claude-501/s/558536090568/scratchpad/` (`retrieval/`, `glossary/`, `answerfix/`, `closing/`); may be gone after a reboot |
@@ -310,4 +340,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** connect the teammate's page to the API, once the owner says where its code is. Time depends on that code.
+**Next:** review and commit the UI connection when its coder reports (due by about 00:25). About 20 minutes.
