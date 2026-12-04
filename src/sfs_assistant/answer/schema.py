@@ -54,23 +54,58 @@ def _all_properties_required(schema: dict[str, Any]) -> None:
     schema["required"] = list(schema.get("properties", {}))
 
 
+# Names of the ModelAnswer fields in the JSON the model writes ("wire names"), in the order the
+# model must write them. The Apertus gateway writes the keys of a `json_schema` reply in
+# alphabetical order, whatever order the schema or the prompt gives (measured 4 December 2026:
+# with the plain names the model wrote `answer` first and `reasoning` fourth, so the reasoning
+# came after the answer and could not inform it). The letter prefix makes the alphabetical order
+# the intended order; the rest of each name says what the field holds. In the `json_object` and
+# `prompt` modes the model follows the declared order, which is the same. Letters, not digits:
+# with "1_reasoning" or "step1_reasoning", Apertus in `prompt` mode opened a free-text thinking
+# trace instead of JSON and ran to max_tokens (2 of 2 calls each); with "a_reasoning" it wrote
+# the JSON object directly, like with the plain names (measured 4 December 2026).
+WIRE_NAMES: dict[str, str] = {
+    "reasoning": "a_reasoning",
+    "status": "b_status",
+    "handoff": "c_handoff",
+    "answer": "d_answer",
+    "used_pages": "e_used_pages",
+    "confidence": "f_confidence",
+}
+
+
 class ModelAnswer(BaseModel):
     """The JSON the model writes, in the PRD 9.4 field order plus `handoff`.
 
-    `reasoning` comes first so the model thinks before it commits to a status. `handoff` (added
-    after the PRD) names the handoffs.yaml entry for a `not_documented` or `out_of_scope` reply;
-    the code adds that entry's pointer after the answer. It sits before `answer` because Apertus
-    picks the entry reliably there (measured 4 December 2026).
+    `reasoning` comes first so the model reads the pages before it commits to a status and an
+    answer. `handoff` (added after the PRD) names the handoffs.yaml entry for a `not_documented`
+    or `out_of_scope` reply; the code adds that entry's pointer after the answer. It sits before
+    `answer` because Apertus picks the entry reliably there (measured 4 December 2026).
+
+    On the wire the fields carry the names in `WIRE_NAMES` (pydantic aliases); the schema sent to
+    the gateway and the prompt use those names. Python code reads the plain attribute names, and
+    validation also accepts the plain names, so a reply that drops the letter prefix still parses.
     """
 
-    model_config = ConfigDict(json_schema_extra=_all_properties_required)
+    model_config = ConfigDict(json_schema_extra=_all_properties_required, validate_by_name=True, validate_by_alias=True)
 
-    reasoning: str = Field(description="At most 80 words: which pages hold the answer, or why none does.")
-    status: Status
-    handoff: str = Field(default="", description="Handoff entry id for not_documented or out_of_scope, else empty.")
-    answer: str = Field(description="The reply to the user, in the language of the question.")
-    used_pages: list[UsedPage] = Field(description="Only pages that directly support the answer.")
-    confidence: Confidence
+    reasoning: str = Field(
+        alias=WIRE_NAMES["reasoning"],
+        description="At most 80 words: which pages hold the answer, or why none does.",
+    )
+    status: Status = Field(alias=WIRE_NAMES["status"])
+    handoff: str = Field(
+        default="",
+        alias=WIRE_NAMES["handoff"],
+        description="Handoff entry id for not_documented or out_of_scope, else empty.",
+    )
+    answer: str = Field(
+        alias=WIRE_NAMES["answer"], description="The reply to the user, in the language of the question."
+    )
+    used_pages: list[UsedPage] = Field(
+        alias=WIRE_NAMES["used_pages"], description="Only pages that directly support the answer."
+    )
+    confidence: Confidence = Field(alias=WIRE_NAMES["confidence"])
 
 
 class Citation(BaseModel):
@@ -138,4 +173,5 @@ __all__ = [
     "RetrievedPage",
     "Status",
     "UsedPage",
+    "WIRE_NAMES",
 ]

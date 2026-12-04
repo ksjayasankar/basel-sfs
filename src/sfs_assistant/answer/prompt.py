@@ -15,7 +15,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from sfs_assistant.answer.schema import ContextDocument, ContextPage
+from sfs_assistant.answer.schema import WIRE_NAMES, ContextDocument, ContextPage
 from sfs_assistant.config import Handoff
 
 # Names for the language codes the assistant is likely to see. A code not listed here is given to
@@ -37,31 +37,38 @@ _STRUCTURE_TAG = re.compile(r"<(?=\s*/?\s*(?:page|document)\b)", re.IGNORECASE)
 
 SHORT_ID_PREFIX = "D"
 
-RULES = """\
+# Field names as the model sees them (see `WIRE_NAMES` in schema.py). The prompt names every field
+# by its wire name, so the instructions match the keys the model writes in all three JSON modes.
+_W = WIRE_NAMES
+REASONING, STATUS, HANDOFF, ANSWER, USED_PAGES, CONFIDENCE = (
+    _W["reasoning"], _W["status"], _W["handoff"], _W["answer"], _W["used_pages"], _W["confidence"]
+)
+
+RULES = f"""\
 Rules:
 1. Use only the pages provided in <context>. Never use outside knowledge for facts.
-2. If the pages do not contain the answer, set status "not_documented", say what information is missing, and set "handoff" to the matching entry under "Handoff pointers".
-3. If the question is outside the documented product range, set status "out_of_scope", say what the documents cover, and set "handoff" to the matching entry under "Handoff pointers".
-4. If the question cannot be answered without knowing which product, substrate or thickness is meant, set status "clarify" and ask for exactly the missing information; the answer is then only a short question back that names each missing item, with no product facts. Check this before rule 2: a question too vague to look up gets "clarify", also when no pages were found. Pages about some product do not show that it is the product the user means: if the question does not name the product it is about, do not assume one from the pages.
+2. If the pages do not contain the answer, set "{STATUS}" to "not_documented", say what information is missing, and set "{HANDOFF}" to the matching entry under "Handoff pointers".
+3. If the question is outside the documented product range, set "{STATUS}" to "out_of_scope", say what the documents cover, and set "{HANDOFF}" to the matching entry under "Handoff pointers".
+4. If the question cannot be answered without knowing which product, substrate or thickness is meant, set "{STATUS}" to "clarify" and ask for exactly the missing information; the answer is then only a short question back that names each missing item, with no product facts. Check this before rule 2: a question too vague to look up gets "clarify", also when no pages were found. Pages about some product do not show that it is the product the user means: if the question does not name the product it is about, do not assume one from the pages.
 5. If a product is not documented for the use asked about, say so, and list documented alternatives only if the pages show them.
 6. Copy numbers and units exactly as written on the page. Never estimate, convert or invent a value, a file name or a link.
 7. When two sources disagree, prefer the one with the newest date and say which edition the answer comes from.
-8. "used_pages" lists only pages that directly support the answer, as the document id (for example "D1") and the page number from <page num="...">.
+8. "{USED_PAGES}" lists only pages that directly support the answer, as the document id (for example "D1") and the page number from <page num="...">.
 
 Read tables with the reading conventions given at the end of these instructions. Before you call a table value missing, check whether a convention says how to read an empty cell.
-Status "answer" is only for replies whose facts come from the pages. Any status may still state facts the pages show (for example an identifier); whenever the answer states a fact from a page, cite that page in "used_pages"."""
+Status "answer" is only for replies whose facts come from the pages. Any status may still state facts the pages show (for example an identifier); whenever the answer states a fact from a page, cite that page in "{USED_PAGES}"."""
 
-OUTPUT = """\
+OUTPUT = f"""\
 Output fields:
-- "reasoning": at most 80 words. First, which product, substrate or thickness the question itself names ("none named" if it names none). Then which pages hold the answer, or why none does.
-- "status": one of "answer", "not_documented", "out_of_scope", "clarify".
-- "handoff": for "not_documented" and "out_of_scope", the id of the matching handoff entry; otherwise an empty string.
-- "answer": the reply to the user, short and direct, in the answer language named in the user message. Product codes, document titles and quoted terms stay exactly as written in the pages. Do not list sources or page numbers in it; they are added from "used_pages". Do not write the handoff pointer; it is added after the answer. For "clarify", the answer is only the question back.
-- "used_pages": every page whose facts the answer states, for any status; an empty list only when the answer states no fact from the pages.
-- "confidence": "high", "medium" or "low"."""
+- "{REASONING}": at most 80 words. First, which product, substrate or thickness the question itself names ("none named" if it names none). Then which pages hold the answer, or why none does.
+- "{STATUS}": one of "answer", "not_documented", "out_of_scope", "clarify".
+- "{HANDOFF}": for "not_documented" and "out_of_scope", the id of the matching handoff entry; otherwise an empty string.
+- "{ANSWER}": the reply to the user, short and direct, in the answer language named in the user message. Product codes, document titles and quoted terms stay exactly as written in the pages. Do not list sources or page numbers in it; they are added from "{USED_PAGES}". Do not write the handoff pointer; it is added after the answer. For "clarify", the answer is only the question back.
+- "{USED_PAGES}": every page whose facts the answer states, for any status; an empty list only when the answer states no fact from the pages.
+- "{CONFIDENCE}": "high", "medium" or "low"."""
 
-CITATION_REQUIRED_NOTE = """\
-Note: a reply with status "answer" must cite at least one page from <context> in "used_pages", using the document id (for example "D1") and the page number shown in <page num="...">. If no page in <context> supports the answer, do not use status "answer": use status "not_documented" and say, in the answer language, that the answer could not be tied to a source page in the documents."""
+CITATION_REQUIRED_NOTE = f"""\
+Note: a reply with "{STATUS}" "answer" must cite at least one page from <context> in "{USED_PAGES}", using the document id (for example "D1") and the page number shown in <page num="...">. If no page in <context> supports the answer, do not use status "answer": set "{STATUS}" to "not_documented" and say, in the answer language, that the answer could not be tied to a source page in the documents."""
 
 
 def language_name(code: str) -> str:

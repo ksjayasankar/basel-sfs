@@ -8,12 +8,14 @@ import pytest
 
 from sfs_assistant.answer.prompt import (
     CITATION_REQUIRED_NOTE,
+    OUTPUT,
+    RULES,
     build_messages,
     build_system_prompt,
     language_name,
     render_context,
 )
-from sfs_assistant.answer.schema import ContextDocument, ContextPage
+from sfs_assistant.answer.schema import WIRE_NAMES, ContextDocument, ContextPage, ModelAnswer
 from sfs_assistant.config import Handoff, load_handoffs, load_settings
 
 HANDOFFS = [
@@ -175,3 +177,19 @@ def test_user_message_has_context_language_question_and_optional_note() -> None:
 @pytest.mark.parametrize(("code", "expected"), [("de", "German (de)"), ("IT", "Italian (it)"), ("xx", "xx")])
 def test_language_name(code: str, expected: str) -> None:
     assert language_name(code) == expected
+
+
+def test_prompt_names_fields_by_their_wire_names() -> None:
+    # The model sees the schema's wire names (letter-prefixed); the instructions must use the same
+    # names, or the model is told about keys it never writes.
+    for name, wire in WIRE_NAMES.items():
+        assert f'"{wire}"' in OUTPUT
+        if name == "answer":
+            continue  # "answer" is also a status value, quoted as such in the prompt
+        for text in (OUTPUT, RULES, CITATION_REQUIRED_NOTE):
+            assert f'"{name}"' not in text
+    assert f'"{WIRE_NAMES["status"]}"' in RULES and f'"{WIRE_NAMES["handoff"]}"' in RULES
+    assert f'"{WIRE_NAMES["used_pages"]}"' in RULES and f'"{WIRE_NAMES["used_pages"]}"' in CITATION_REQUIRED_NOTE
+    # The output fields are listed in the order the model writes them.
+    listed = re.findall(r'^- "([^"]+)":', OUTPUT, flags=re.MULTILINE)
+    assert listed == list(ModelAnswer.model_json_schema()["properties"])

@@ -160,7 +160,9 @@ def _without_titles(node: Any) -> Any:
 def _schema_instruction(schema: type[BaseModel]) -> str:
     # Measured on 4 December 2026: with only "match this schema", Apertus echoed the schema itself or
     # wrapped the object in the schema's name. Naming the top-level keys prevents both.
-    keys = ", ".join(schema.model_fields)
+    # The keys come from the JSON schema, not from the Python field names, so a model with field
+    # aliases is described by the names the reply must use.
+    keys = ", ".join(schema.model_json_schema().get("properties", {}))
     return (
         "Reply with one JSON object only, with no other text and no code fence. "
         f"Its top-level keys are exactly: {keys}. "

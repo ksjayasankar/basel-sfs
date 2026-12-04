@@ -11,7 +11,7 @@ from typing import Any, Literal
 import httpx2
 import openai
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from sfs_assistant.config import Settings, load_settings
 from sfs_assistant.llm import (
@@ -265,6 +265,21 @@ def test_chat_json_prompt_mode_describes_schema_in_system_message(settings: Sett
     assert system.startswith("Be brief.")
     assert "top-level keys are exactly: status, pages" in system
     assert messages[0]["content"] == "Be brief."  # the caller's messages are not mutated
+
+
+class AliasedFacts(BaseModel):
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
+
+    status: Literal["answer", "clarify"] = Field(alias="1_status")
+    pages: list[int] = Field(alias="2_pages")
+
+
+def test_chat_json_prompt_mode_names_the_aliases_the_reply_must_use(settings: Settings) -> None:
+    client, sdk, _ = make_client(settings, [completion('{"1_status": "clarify", "2_pages": [4]}')])
+    parsed, _ = client.chat_json([{"role": "user", "content": "q"}], schema=AliasedFacts, max_tokens=100, json_mode="prompt")
+
+    assert (parsed.status, parsed.pages) == ("clarify", [4])
+    assert "top-level keys are exactly: 1_status, 2_pages" in sdk.calls[0]["messages"][0]["content"]
 
 
 def test_chat_json_retries_once_with_the_error_and_sums_usage(settings: Settings) -> None:
