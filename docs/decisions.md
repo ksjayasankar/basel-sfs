@@ -6,6 +6,12 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Scanned table pages (4 Dec, 18:25)
+
+1. About 190 table pages have no native text and are read only by Apertus vision. They will be marked as image transcriptions, and an answer will point to the page instead of stating a number from such a table as fact. Reason: on ten test cells vision was right once; a wrong load value stated as fact is the worst failure this assistant can make.
+2. No OCR table rebuilder for now. Measured on the same ten cells: an open OCR reader (RapidOCR) reads the numbers right in 8, Docling with OCR in 5. But putting each number into the right row and column needed hand tuning per page. It is parked until the main plan is done.
+3. The largest groups of such pages: two pull-through value documents (57 pages), tool manuals (about 50), the scanned ETA load tables (14).
+
 ## Independent review (4 Dec, 18:15)
 
 A second reviewer analysed the build from the evidence and looked up published solutions. These lines are what changed.

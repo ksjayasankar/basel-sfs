@@ -84,7 +84,8 @@ Run folder `data/eval/20261204-175153-train/`. The index had no catalogues and e
 4. If the bare article number still fails: add the matching table row in code above the context (header repeated, empty cells filled from the row above).
 5. One prompt pass for statuses and completeness, measured with paired comparisons on train plus extra, each configuration run two or three times.
 6. Response time: measure on an idle gateway; small re-ranker with shorter pages and about 20 candidates; reasoning capped at about 40 words. A realistic result is 5 to 7 seconds; under 5 probably costs correctness. The owner decides.
-7. Sample ten vision pages that have no native text against their images.
+7. Mark pages read only by vision as image transcriptions (about 460 pages, about 190 of them with tables): the answer points to the page and does not state a number from such a table as fact. Part of the prompt pass (item 5).
+8. Parked: an OCR table rebuilder. RapidOCR read 8 of 10 test cells right (Apertus vision 1, Docling with OCR 5), but placing numbers into rows and columns needed hand tuning per page. Scratch work in the session folder `ocr/`.
 
 ## Measured facts
 
