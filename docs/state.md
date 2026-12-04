@@ -69,7 +69,21 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 23:09: nothing. No coder, no eval, no batch, no server. The working tree is clean. `uv run pytest -q` gives 861 passed.
+Started 23:09: **one pass of flag comparison runs** (PRD section 11, the table of milestone M7), while the UI connection waits for the owner. Measurement only: no code and no default is changed, and no fix follows from it without the owner. One job at a time; about 50 minutes.
+
+| Name | Flags | Sets |
+|---|---|---|
+| (baseline) | defaults: 4B re-ranker, BM25 on, 8 pages | the closing run |
+| small | `reranker=Qwen/Qwen3-Reranker-0.6B` | train, extra, lookup |
+| norerank | `use_rerank=false` | train, extra, lookup |
+| nobm25 | `use_bm25=false` | train, extra, lookup |
+| small512 | small re-ranker and `retrieval.rerank_max_tokens=512` | train, extra |
+| pinned | `retrieval.pinned_doc_types=system_overview` | train, extra |
+| translate | `translate_query=true` | train, extra |
+
+Script, logs and the list of run folders: `/private/tmp/claude-501/s/558536090568/scratchpad/m7/` (`run_m7.sh`, `runs.tsv`, one log per run). The run folders themselves are under `data/eval/`. To stop it: `pkill -f run_m7.sh; pkill -f "sfs eval"`. If the owner wants to try the UI meanwhile, stop it first: a second job makes every answer slower.
+
+No coder and no server is running. The working tree is clean. `uv run pytest -q` gives 861 passed.
 
 ## The HTTP API (commit `3dc863c`, 4 December, 23:07)
 
