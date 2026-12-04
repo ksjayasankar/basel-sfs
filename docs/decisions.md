@@ -2,9 +2,17 @@
 
 **Next action:** put a Hugging Face Write token in `.env` as `HF_TOKEN=hf_...`. About 2 minutes. The GPU server cannot be created without it.
 
-**State:** step 3 of 6 running. Done: M0 (gateway), M2 on the laptop (model server), product sheets parsed (213 pages). Running: rest of the parse, labels, registry, index, search, answering, eval. About 90 minutes until the first real answer. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
+**State:** step 3 of 6 running. Done and committed: M0 (gateway), M2 on the laptop (model server), the answering step, the eval harness and batch runner, [flow.md](flow.md). Running: parse (648 of 651 files done), labels, registry, index, search. About 60 minutes until the first real answer. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Eval scoring and batch behaviour (4 Dec, 16:55)
+
+1. A question that fails counts as wrong in every score and stays in the totals. Reason: dropping failed rows would make the numbers look better than they are.
+2. The judge schema asks for the reason first, then the yes or no. Reason: measured, the gateway does not keep the order of JSON fields; with the yes or no first, 3 of 16 verdicts ended as invalid JSON.
+3. A `Source of truth` the parser cannot read is counted as "not parsed" and listed. It is never a match. All 10 training rows parse.
+4. The batch runner answers failed rows again on resume, and treats an edited question as new. Reason: PRD section 10 says a stored result is skipped; an error is not a result.
+5. A test-set run prints numbers and pass or fail marks only. Reason: PRD rule 6; question text in a terminal would reach people and agents who tune the system.
 
 ## Search and eval (4 Dec, 16:33)
 
