@@ -209,6 +209,8 @@ class Pipeline:
                 settings=settings,
                 handoffs=self._handoffs,
                 domain_notes=self._domain_notes,
+                numbers=info.numbers,
+                products=[(product.key, product.variant, product.surface) for product in info.products],
             ),
         )
         trace = build_trace(info, pools, selection, index, timings)

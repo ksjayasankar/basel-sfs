@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from sfs_assistant.answer.cite import build_citations, citation_for, format_citation
+from sfs_assistant.answer.cite import build_citations, citation_for, format_citation, transcribed_sources
 from sfs_assistant.answer.schema import ContextDocument, ContextPage
 
 
@@ -64,3 +64,12 @@ def test_same_text_from_two_copies_listed_once() -> None:
     copy = make_doc(9, title="A")
     citations, sources = build_citations([(a, 2), (copy, 2)])
     assert sources == ["A | EN | V1, p. 2"] and len(citations) == 1
+
+
+def test_transcribed_sources_lists_cited_image_transcriptions_once() -> None:
+    document = ContextDocument(
+        doc_id=4, title="Old Sheet", doc_type="product_sheet", version="V1", language="de",
+        pages=[ContextPage(page=1, text="a"), ContextPage(page=3, text="b", text_source="vision")],
+    )
+    assert transcribed_sources([(document, 1), (document, 3), (document, 3)]) == ["Old Sheet | DE | V1, p. 3"]
+    assert transcribed_sources([(document, 1)]) == []

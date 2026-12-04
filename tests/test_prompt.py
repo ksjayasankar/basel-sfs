@@ -127,7 +127,7 @@ def test_system_prompt_states_all_eight_rules() -> None:
         "newest date",
         "which edition",
         "directly support",
-        "at most 80 words",
+        "at most 40 words",
     ]:
         assert phrase in prompt, phrase
 
@@ -193,3 +193,43 @@ def test_prompt_names_fields_by_their_wire_names() -> None:
     # The output fields are listed in the order the model writes them.
     listed = re.findall(r'^- "([^"]+)":', OUTPUT, flags=re.MULTILINE)
     assert listed == list(ModelAnswer.model_json_schema()["properties"])
+
+
+def test_rules_explain_the_evidence_block_in_general_words() -> None:
+    assert "<evidence>" in RULES and "(from the row above)" in RULES
+    assert "stays the authority" in RULES
+
+
+def test_transcribed_page_is_marked_native_page_is_not() -> None:
+    document = doc(pages=[ContextPage(page=1, text="alpha"), ContextPage(page=2, text="beta", text_source="vision")])
+    xml, _ = render_context([document])
+    assert '<page num="1">alpha</page>' in xml
+    assert '<page num="2" source="image transcription">beta</page>' in xml
+
+
+def test_status_rules_in_general_words() -> None:
+    # Clarify only when the documents would answer once the item is known; ask for codes, list no examples.
+    assert "the documents would answer it once that is known" in RULES
+    assert "product code or exact designation of each item" in RULES
+    assert "does not list product codes or names from the pages as examples" in RULES
+    # Kinds of question the documents never answer get a refusal status with a handoff, also when vague.
+    assert "also when the question is vague" in RULES
+    # Saying the maker does not supply something is never status "answer".
+    assert 'does not supply, offer or document something is never status "answer"' in RULES
+
+
+def test_answer_adds_at_most_two_sentences_from_the_same_table_or_section() -> None:
+    assert "at most two short sentences" in OUTPUT and "never facts from another product's page" in OUTPUT
+
+
+def test_reasoning_names_document_page_and_row_without_summary() -> None:
+    assert "at most 40 words" in OUTPUT and "Do not summarise the table" in OUTPUT
+
+
+def test_rule_for_pages_read_from_images() -> None:
+    assert 'marked source="image transcription"' in RULES
+    assert "Do not state a number or code from a table on such a page as fact" in RULES
+
+
+def test_answer_length_is_bounded_for_long_lists() -> None:
+    assert "name at most five items that answer it, say how many there are in total" in OUTPUT

@@ -27,6 +27,9 @@ class ContextPage(BaseModel):
     language: str | None = None  # ISO 639-1, lower case
     text: str  # page text given to the model (without the identity line)
     text_native: str | None = None  # native text kept beside a vision transcription; used by the number check
+    # "vision": `text` was transcribed from the page image by Apertus because the page has no usable
+    # native text. A hand check found table values on such pages often misread, prose mostly right.
+    text_source: Literal["native", "vision"] = "native"
     image: str | None = None  # page image path relative to data/work
 
 
@@ -91,7 +94,7 @@ class ModelAnswer(BaseModel):
 
     reasoning: str = Field(
         alias=WIRE_NAMES["reasoning"],
-        description="At most 80 words: which pages hold the answer, or why none does.",
+        description="At most 40 words: what the question names, then the document, page and row the answer relies on.",
     )
     status: Status = Field(alias=WIRE_NAMES["status"])
     handoff: str = Field(
@@ -150,6 +153,8 @@ class AnswerResult(BaseModel):
     sources: list[str]  # the formatted citation texts, in order, without duplicates
     confidence: Confidence
     unsupported_numbers: list[str] = []
+    # Cited pages whose text is an image transcription, as citation texts: "check against the page image".
+    transcribed_sources: list[str] = []
     handoff: str | None = None  # handoffs.yaml id whose pointer was added to the answer
     reasoning: str = ""
     timings: dict[str, float] = {}  # seconds per stage; answering adds "generate" and "verify"

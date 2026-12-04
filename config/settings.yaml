@@ -65,6 +65,9 @@ ingest:
 llm:
   temperature: 0.0
   answer_max_tokens: 700            # PRD 9.4
+  # A JSON reply cut off at answer_max_tokens never closes; its one retry gets this limit and is asked to be
+  # brief (measured 4 December 2026: one question needed 380 to 638 tokens for the same prompt).
+  answer_retry_max_tokens: 1200
   timeout_s: 60.0                   # per HTTP call
   # Measured on 4 December 2026 (sfs smoke): 8 and 16 parallel calls, no HTTP 429, no rate-limit headers.
   max_parallel_calls: 8             # process-wide cap on concurrent gateway calls
@@ -144,6 +147,14 @@ answer:
   # pointer's words (of at least pointer_word_min_chars letters) already appear in the answer.
   pointer_overlap_skip: 0.6
   pointer_word_min_chars: 4
+  # Evidence rows (answer/evidence.py): table rows on the context pages whose cell is an article number
+  # or a sized product code named in the question, found in code and put before the context. At most
+  # this many rows, in context order.
+  evidence_max_rows: 6
+  # In product tables an empty pack unit cell takes the value of the nearest filled cell above (reading
+  # convention in domain_notes.md). Only columns whose header contains one of these words are filled;
+  # other empty cells (a thread length, for example) stay empty.
+  evidence_fill_headers: [PU, Q.tà]    # the pack unit headers found in the product tables of the index
 
 # Feature flags (PRD section 11). Override per eval run: sfs eval --flags use_bm25=false,context_pages=6
 features:

@@ -30,9 +30,11 @@ PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 # --------------------------------------------------------------------------- fake SDK
 
 
-def completion(text: str, *, prompt_tokens: int = 10, completion_tokens: int = 5) -> SimpleNamespace:
+def completion(
+    text: str, *, prompt_tokens: int = 10, completion_tokens: int = 5, finish_reason: str = "stop"
+) -> SimpleNamespace:
     return SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason="stop")],
+        choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=finish_reason)],
         usage=SimpleNamespace(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens),
         model="apertus-test",
     )
@@ -297,6 +299,42 @@ def test_chat_json_retries_once_with_the_error_and_sums_usage(settings: Settings
     assert retry_messages[-2] == {"role": "assistant", "content": '{"status": "maybe", "pages": [2]}'}
     assert "status" in retry_messages[-1]["content"]
     assert "not valid" in retry_messages[-1]["content"]
+
+
+def test_chat_json_retry_after_cut_off_reply_gets_larger_limit_and_asks_for_brevity(settings: Settings) -> None:
+    script = [
+        completion('{"status": "answer", "pages": [1, 2', completion_tokens=100, finish_reason="length"),
+        completion('{"status": "answer", "pages": [1]}', completion_tokens=20),
+    ]
+    client, sdk, _ = make_client(settings, script)
+    parsed, result = client.chat_json(
+        [{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, retry_max_tokens=300, json_mode="json_schema"
+    )
+    assert parsed.pages == [1] and result.attempts == 2
+    assert sdk.calls[0]["max_tokens"] == 100 and sdk.calls[1]["max_tokens"] == 300
+    retry_messages = sdk.calls[1]["messages"]
+    # The cut-off text is not sent back; the model is told why and asked to be brief.
+    assert all(message["role"] != "assistant" for message in retry_messages)
+    assert "cut off at the length limit" in retry_messages[-1]["content"]
+    assert "brief" in retry_messages[-1]["content"]
+
+
+def test_chat_json_retry_after_invalid_but_complete_reply_keeps_the_limit(settings: Settings) -> None:
+    script = [completion('{"status": "maybe", "pages": [2]}'), completion('{"status": "answer", "pages": [2]}')]
+    client, sdk, _ = make_client(settings, script)
+    client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, retry_max_tokens=300)
+    assert sdk.calls[1]["max_tokens"] == 100
+
+
+def test_chat_json_failure_names_truncation(settings: Settings) -> None:
+    script = [
+        completion('{"status": "answer", "pages": [1', finish_reason="length"),
+        completion('{"status": "answer", "pa', finish_reason="length"),
+    ]
+    client, _, _ = make_client(settings, script)
+    with pytest.raises(InvalidJSONError) as info:
+        client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, retry_max_tokens=300)
+    assert "cut off at the token limit: first, retry" in str(info.value)
 
 
 def test_chat_json_raises_typed_error_after_second_failure(settings: Settings) -> None:

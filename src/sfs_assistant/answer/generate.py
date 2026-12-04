@@ -20,7 +20,8 @@ import re
 import time
 from collections.abc import Sequence
 
-from sfs_assistant.answer.cite import build_citations
+from sfs_assistant.answer.cite import build_citations, transcribed_sources
+from sfs_assistant.answer.evidence import EvidenceRow, NamedProduct, find_evidence
 from sfs_assistant.answer.prompt import build_messages
 from sfs_assistant.answer.schema import AnswerResult, Confidence, ContextDocument, ModelAnswer, Status
 from sfs_assistant.answer.verify import resolve_used_pages, unsupported_numbers
@@ -75,6 +76,25 @@ def _check_features(settings: Settings) -> None:
         )
 
 
+def evidence_rows(
+    documents: Sequence[ContextDocument],
+    settings: Settings,
+    *,
+    numbers: Sequence[str] = (),
+    products: Sequence[NamedProduct] = (),
+) -> list[EvidenceRow]:
+    """Table rows that hold the article numbers or sized product codes the question names."""
+    return find_evidence(
+        documents,
+        numbers=numbers,
+        products=products,
+        code_headers=settings.registry.product_table_code_headers,
+        number_headers=settings.registry.product_table_number_headers,
+        fill_headers=settings.answer.evidence_fill_headers,
+        max_rows=settings.answer.evidence_max_rows,
+    )
+
+
 def generate(
     question: str,
     language: str,
@@ -85,6 +105,7 @@ def generate(
     handoffs: Sequence[Handoff] | None = None,
     domain_notes: str | None = None,
     citation_required_note: bool = False,
+    evidence: Sequence[EvidenceRow] = (),
 ) -> tuple[ModelAnswer, dict[str, int], LLMResult]:
     """One answering call. Returns the model's reply, the short id map and the call's metrics.
 
@@ -100,11 +121,13 @@ def generate(
         domain_notes=domain_notes if domain_notes is not None else load_domain_notes(),
         collection_description=settings.answer.collection_description,
         citation_required_note=citation_required_note,
+        evidence=evidence,
     )
     reply, result = client.chat_json(
         messages,
         schema=ModelAnswer,
         max_tokens=settings.llm.answer_max_tokens,
+        retry_max_tokens=settings.llm.answer_retry_max_tokens,
         temperature=settings.llm.temperature,
         model=settings.answer_model(),
     )
@@ -126,8 +149,13 @@ def answer_question(
     settings: Settings,
     handoffs: Sequence[Handoff] | None = None,
     domain_notes: str | None = None,
+    numbers: Sequence[str] = (),
+    products: Sequence[NamedProduct] = (),
 ) -> AnswerResult:
     """Generate, check citations and numbers, and build citations. Fills timings and token counts.
+
+    `numbers` (article numbers as strings) and `products` (registry key, size, spelling in the
+    question) are what the question names; they select the evidence rows (answer/evidence.py).
 
     `timings["generate"]` covers the model calls (both, when the citation retry runs);
     `timings["verify"]` covers the checks and citation building. `llm_calls` counts gateway
@@ -136,6 +164,7 @@ def answer_question(
     _check_features(settings)
     handoffs = handoffs if handoffs is not None else load_handoffs()
     domain_notes = domain_notes if domain_notes is not None else load_domain_notes()
+    evidence = evidence_rows(documents, settings, numbers=numbers, products=products)
 
     llm_calls = 0
     prompt_tokens: int | None = None
@@ -157,6 +186,7 @@ def answer_question(
             handoffs=handoffs,
             domain_notes=domain_notes,
             citation_required_note=note,
+            evidence=evidence,
         )
         record(result)
         return reply
@@ -235,6 +265,7 @@ def answer_question(
         sources=sources,
         confidence=confidence,
         unsupported_numbers=missing,
+        transcribed_sources=transcribed_sources(valid),
         handoff=handoff.id if handoff is not None else None,
         reasoning=reply.reasoning.strip(),
         timings={"generate": generate_s, "verify": verify_s},

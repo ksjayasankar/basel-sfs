@@ -224,6 +224,7 @@ class IngestSettings(_Strict):
 class LLMSettings(_Strict):
     temperature: float = Field(ge=0)
     answer_max_tokens: int = Field(gt=0)
+    answer_retry_max_tokens: int = Field(gt=0)  # limit of the one retry after a reply cut off at answer_max_tokens
     timeout_s: float = Field(gt=0)
     max_parallel_calls: int = Field(ge=1)
     json_mode: JsonMode
@@ -299,6 +300,8 @@ class AnswerSettings(_Strict):
 
     pointer_overlap_skip: float = Field(gt=0, le=1)
     pointer_word_min_chars: int = Field(ge=1)
+    evidence_max_rows: int = Field(ge=0)  # rows in the <evidence> block (answer/evidence.py); 0 turns it off
+    evidence_fill_headers: list[str]  # column headers whose empty cells are filled from above in evidence rows
 
 
 

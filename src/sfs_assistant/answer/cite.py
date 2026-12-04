@@ -59,4 +59,15 @@ def build_citations(used: Sequence[tuple[ContextDocument, int]]) -> tuple[list[C
     return citations, sources
 
 
-__all__ = ["build_citations", "citation_for", "format_citation"]
+def transcribed_sources(used: Sequence[tuple[ContextDocument, int]]) -> list[str]:
+    """Citation texts of the cited pages whose text was transcribed from the page image, once each."""
+    sources: list[str] = []
+    for document, page in used:
+        if any(part.page == page and part.text_source == "vision" for part in document.pages):
+            text = citation_for(document, page).text
+            if text not in sources:
+                sources.append(text)
+    return sources
+
+
+__all__ = ["build_citations", "citation_for", "format_citation", "transcribed_sources"]

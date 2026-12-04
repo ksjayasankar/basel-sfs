@@ -189,6 +189,7 @@ def build_documents(selection: Selection, index: Index) -> list[ContextDocument]
                         language=p.language,
                         text=p.text,
                         text_native=p.text_native,
+                        text_source="vision" if p.text_source == "vision" else "native",
                         image=p.image,
                     )
                     for p in pages

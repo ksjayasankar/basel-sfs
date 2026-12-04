@@ -393,6 +393,7 @@ class ApertusClient:
         model: str | None = None,
         timeout_s: float | None = None,
         json_mode: JsonMode | None = None,
+        retry_max_tokens: int | None = None,
     ) -> tuple[SchemaT, LLMResult]:
         """Chat call whose reply is validated against `schema` (PRD 9.4).
 
@@ -400,6 +401,11 @@ class ApertusClient:
         mode the gateway enforces the schema; in `json_object` and `prompt` modes the schema is
         described in the system message. On a validation failure the call is retried exactly once,
         telling the model what was wrong. The returned LLMResult covers both attempts.
+
+        A reply cut off at the token limit cannot be valid JSON, and a retry with the same limit is cut
+        off again. So when the first reply stopped at the limit (`finish_reason` "length"), the retry
+        uses `retry_max_tokens` (when given and larger) and asks for a briefer reply, and a second
+        failure names the truncation.
         """
         mode: JsonMode = json_mode or self.settings.llm.json_mode
         response_format = _response_format(mode, schema)
@@ -418,17 +424,31 @@ class ApertusClient:
         except ValueError as error:
             reason = str(error)
 
-        correction = [
-            *conversation,
-            {"role": "assistant", "content": first.text},
-            {
-                "role": "user",
-                "content": f"Your reply was not valid: {reason}. Reply again with only the corrected JSON object.",
-            },
-        ]
+        truncated = _cut_off(first)
+        if truncated:
+            logger.debug("JSON reply cut off at %d tokens; retrying with a larger limit", max_tokens)
+            correction = [
+                *conversation,
+                {
+                    "role": "user",
+                    "content": "Your previous reply was cut off at the length limit before the JSON object was complete. "
+                    "Reply again with only the JSON object, and keep every field brief.",
+                },
+            ]
+            retry_tokens = max(max_tokens, retry_max_tokens or max_tokens)
+        else:
+            correction = [
+                *conversation,
+                {"role": "assistant", "content": first.text},
+                {
+                    "role": "user",
+                    "content": f"Your reply was not valid: {reason}. Reply again with only the corrected JSON object.",
+                },
+            ]
+            retry_tokens = max_tokens
         second = self._complete(
             correction,
-            max_tokens=max_tokens,
+            max_tokens=retry_tokens,
             temperature=temperature,
             model=model,
             timeout_s=timeout_s,
@@ -438,9 +458,16 @@ class ApertusClient:
         try:
             return _parse_into(schema, second.text), combined
         except ValueError as error:
+            cut = [label for label, result in (("first", first), ("retry", second)) if _cut_off(result)]
+            note = f" (reply cut off at the token limit: {', '.join(cut)})" if cut else ""
             raise InvalidJSONError(
-                f"Model output failed schema {schema.__name__} twice: {error}", raw_text=second.text, result=combined
+                f"Model output failed schema {schema.__name__} twice{note}: {error}", raw_text=second.text, result=combined
             ) from None
+
+
+def _cut_off(result: LLMResult) -> bool:
+    """The reply stopped because it reached max_tokens."""
+    return result.finish_reason == "length"
 
 
 def _add(a: int | None, b: int | None) -> int | None:

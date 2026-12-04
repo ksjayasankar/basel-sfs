@@ -84,6 +84,7 @@ def test_generate_call_parameters(settings: Settings, documents: list[ContextDoc
     call = client.calls[0]
     assert call["schema"] is ModelAnswer
     assert call["max_tokens"] == settings.llm.answer_max_tokens
+    assert call["retry_max_tokens"] == settings.llm.answer_retry_max_tokens > settings.llm.answer_max_tokens
     assert call["temperature"] == settings.llm.temperature
     assert call["model"] == "apertus-test"
     assert id_map == {"D1": 31} and answer.status == "answer" and result.prompt_tokens == 1000
@@ -260,3 +261,44 @@ def test_pointer_in_own_words_not_doubled() -> None:
     unrelated = "The sheet lists lengths only."
     assert with_pointer(unrelated, pointer, overlap_skip=0.6, word_min_chars=4) == f"{unrelated}\n\n{pointer}"
     assert with_pointer("", pointer, overlap_skip=0.6, word_min_chars=4) == pointer
+
+
+EVIDENCE_PAGE = "| Product code | PU | Material no. |\n|---|---|---|\n| QX-3×10 | 50 | 2100011 |\n| QX-3×20 |  | 2100012 |\n"
+
+
+def test_evidence_rows_go_before_the_context_in_every_call(settings: Settings) -> None:
+    documents = [ContextDocument(doc_id=5, title="Sheet Q", doc_type="product_sheet", pages=[ContextPage(page=2, text=EVIDENCE_PAGE)])]
+    client = FakeClient([(reply(used=[]), metrics()), (reply(used=[("D1", 2)]), metrics())])
+    answer_question("QX-3×20?", "en", documents, client=client, settings=settings,  # type: ignore[arg-type]
+                    handoffs=HANDOFFS, domain_notes=NOTES, products=[("QX3", "20", "QX-3×20")])
+    # The citation retry sees the same evidence as the first call.
+    for call in client.calls:
+        user = call["messages"][1]["content"]
+        assert user.index("<evidence>") < user.index("<context>")
+        assert '<row doc="D1" page="2">' in user and "| QX-3×20 | 50 (from the row above) | 2100012 |" in user
+
+
+def test_no_evidence_block_without_a_match(settings: Settings) -> None:
+    documents = [ContextDocument(doc_id=5, title="Sheet Q", doc_type="product_sheet", pages=[ContextPage(page=2, text=EVIDENCE_PAGE)])]
+    client = FakeClient([(reply(used=[("D1", 2)]), metrics())])
+    answer_question("2109999?", "en", documents, client=client, settings=settings,  # type: ignore[arg-type]
+                    handoffs=HANDOFFS, domain_notes=NOTES, numbers=["2109999"])
+    assert "<evidence>" not in client.calls[0]["messages"][1]["content"]
+
+
+def test_evidence_can_be_switched_off(settings: Settings) -> None:
+    documents = [ContextDocument(doc_id=5, title="Sheet Q", doc_type="product_sheet", pages=[ContextPage(page=2, text=EVIDENCE_PAGE)])]
+    client = FakeClient([(reply(used=[("D1", 2)]), metrics())])
+    off = settings.with_overrides("answer.evidence_max_rows=0")
+    answer_question("2100012?", "en", documents, client=client, settings=off,  # type: ignore[arg-type]
+                    handoffs=HANDOFFS, domain_notes=NOTES, numbers=["2100012"])
+    assert "<evidence>" not in client.calls[0]["messages"][1]["content"]
+
+
+def test_result_lists_cited_pages_that_are_image_transcriptions(settings: Settings) -> None:
+    documents = [ContextDocument(doc_id=8, title="Scan", doc_type="fr_info", version="V1", language="en",
+                                 pages=[ContextPage(page=1, text="a"), ContextPage(page=2, text="b", text_source="vision")])]
+    client = FakeClient([(reply(answer="See the table.", used=[("D1", 1), ("D1", 2)]), metrics())])
+    result = run(client, settings, documents)
+    assert result.transcribed_sources == ["Scan | EN | V1, p. 2"]
+    assert 'source="image transcription"' in client.calls[0]["messages"][1]["content"]
