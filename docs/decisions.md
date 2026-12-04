@@ -6,28 +6,28 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
-## Search and eval (4 Dec, 18:10)
+## Search and eval (4 Dec, 16:33)
 
 1. The unique pages of all pools go to the re-ranker in one request; each pool is then ranked by its own pages' scores. Reason: the re-ranker scores each question and page pair on its own, so the result equals separate calls (PRD 9.3) and costs one round trip.
 2. The code adds the handoff pointer after a refusal; the model only picks which entry applies. Reason: measured, Apertus picked the right entry but left the sentence out in about half the replies. Pointer text and its translations live in `config/handoffs.yaml`.
 3. Every answer records the pages given to Apertus (`retrieved`). The eval reports a "retrieval hit" beside the source match. Reason: it shows whether a wrong answer is a search miss or an answering miss.
 4. `sfs ask` has `--flags`, `--json` and `--trace`. Reason: M4 and M7 need to see which pages reached the context.
 
-## Machine limits (4 Dec, 17:50)
+## Machine limits (4 Dec, 16:30)
 
 1. Until the GPU server exists, the model server runs on the laptop with the small re-ranker only. Reason: the index build and M3 and M4 must not wait for the token. Local runs pass `--flags reranker=Qwen/Qwen3-Reranker-0.6B`.
 2. Table parsing uses 2 workers at most and stops starting files below 1.5 GB free disk (`ingest.tables_workers`, `ingest.min_free_disk_mb`). Reason: each worker holds about 2.5 GB, and swap filled the disk to 0.7 GB free.
 3. The dataset zip was deleted after unpacking (sha256 `9cbd9344…e733` recorded in the session log). Reason: 1 GB of disk; the README link gives it back.
 4. Page images are JPEG quality 80, about 115 KB each, about 0.6 GB for all kept pages.
 
-## Answering and checking (4 Dec, 17:15)
+## Answering and checking (4 Dec, 16:12)
 
 1. A number that already appears in the question is exempt from the number check. Reason: the model repeats the question there, it does not invent a value. PRD 9.5 would otherwise flag "100 Stück" in a price refusal.
 2. A document date keeps only the precision the source shows (`2025`, `2025-04` or `2025-04-14`), and each part must be found in the file name or the text. Otherwise it is null. Reason: PRD 7.3 says never guess a date; filling in a day or month would be a guess.
 3. Citations are allowed on every status. Reason: a refusal may still cite the page for a fact it gives, such as an article number next to "no price in the documents".
 4. `vision_at_answer` and `use_image_vectors` fail with a message naming M9 when switched on. Reason: both are P2 and PRD rule 5 forbids silent stubs.
 
-## Index and registry (4 Dec, 17:10)
+## Index and registry (4 Dec, 16:10)
 
 1. Article numbers are read from product sheets and from catalogues (`registry.article_number_doc_types`). Reason: the catalogues list numbers for the whole range, and accessories have no product sheet. The rule is the PRD's: a row with a product code and a 6 to 8 digit number.
 2. A size written before the generation letter resolves to the newer product: `FI-R-20×70n` is `FI-R-20n`, length 70. Reason: found in review; the first version dropped `×70n` and matched the old product.
@@ -35,7 +35,7 @@ Each line is one decision and its reason. Newest group first. Five lines per gro
 4. Each step caches by hash under `data/work/`: parse by file, vision by image, labels by file, embeddings by text. Reason: PRD section 7 asks for resumable steps; a label change must not re-embed 5,000 pages.
 5. The model server accepts its token in `X-Model-Server-Token` as well as `Authorization`. Reason: a private Hugging Face Space needs `Authorization` for Hugging Face's own check. On-premise use is unchanged.
 
-## Gateway facts, measured (4 Dec, 16:55)
+## Gateway facts, measured (4 Dec, 16:05)
 
 1. JSON schema output works and is enforced. `llm.json_mode: json_schema`. Reason: `sfs smoke` on both models; the two fallback modes also work.
 2. Images work. A rendered 3x3 number table came back 9 of 9. So M6 uses Apertus vision, not OCR.
