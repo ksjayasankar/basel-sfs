@@ -19,6 +19,8 @@ venv/
 # Node
 node_modules/
 dist/
+# The built browser UI is committed, so that `sfs serve` works without Node.js.
+!src/ui-react/dist/
 build/
 
 # OS and editor
@@ -46,3 +48,8 @@ data/
 # Local agent and diagram tooling
 .claude/
 .archify/
+
+# React UI (src/ui-react): tool caches
+*.tsbuildinfo
+src/ui-react/coverage/
+src/ui-react/.vite/
