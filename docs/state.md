@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** the session stopped at 20:45 because the usage limit was reached. First look at the uncommitted files (`git status`): they are the unfinished, unreviewed last task of the prompt coder (see "Stopped, not committed" below). Finish or discard that task, then go through "Finish the pipeline" in the section "Order of work".
+**Next action:** read the closing run (logs in `/private/tmp/claude-501/s/558536090568/scratchpad/closing/`, run folders under `data/eval/` from 21:30 on) and write its numbers into the section "Closing run" below. Then the pipeline is finished and the UI phase starts.
 
-Written 4 December 2026, 17:45. Updated 20:45: session stopped at the usage limit; the own-sheet retrieval change is committed, the prompt coder's last task is not. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 21:35: all coder work is committed, the glossary is installed, M4 passes, the closing run is going. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -20,7 +20,7 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | M1 Read every page | Done, commit `cd2f601` | 819 files, 651 parsed, 167 skipped by rule, 1 duplicate, 0 failed. Page counts match PRD section 5 for every folder |
 | M2 Model server on the GPU | Done, commits `7bb22cd`, `7a8ceae` | All checks of `src/model_server/check_server.py` pass on the A10G. A German question ranks the matching English passage first |
 | M3 Labels, registry, index | Done on the full index (built 18:32) | Article number 2156413 resolves to BS-6,1×300, page 2 of "Product Sheet BS-6,1". 649 documents, 5,780 pages, 463 products, 789 article numbers. Opens in 0.13 s |
-| M4 Question pipeline and `sfs ask` | Code committed (`cbc410d`, `74cac27`). **Not passed yet** | Checked 20:20: price question gives `not_documented` with the sales pointer; the vague sleeve question gives `clarify`; the bare article number 2156413 gives BS-6,1×300 with page 2 of its product sheet. The length question gives the right range (35 to 300 mm) but takes the article number of the 300 mm length from the 2017 catalogue (1747789) instead of the product sheet (2156413). A fix is in flight (registry line in the evidence block) |
+| M4 Question pipeline and `sfs ask` | **Passed 21:28** (`cbc410d`, `74cac27`, `0edbfda`) | All three example questions of PRD section 13, asked by me: the length question gives 35 to 300 mm and article number 2156413 from page 2 of the product sheet (the coder got the same three times of three); the price question gives `not_documented` with the sales pointer; the vague sleeve question gives a question back |
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | Moved to the perfecting phase by the owner's order of work | First retrieval-only numbers exist (section "Retrieval measured without LLM calls"). Still to do: judged comparison runs, defaults updated |
@@ -61,18 +61,30 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `1d7b6dc` | Retrieval: the registry's own page first; pinned documents behind a setting (off) |
 | `74cac27` | Answering: table rows found in code, column names, 40-word reasoning, retry for cut-off replies |
 | `1af3441` | Retrieval: a product's own data sheet always reaches the context |
+| `461280e`, `a565134` | `flow.md` and the picture redrawn for the day's additions |
+| `0edbfda` | Answering: the registry line settles which article number is current; size given apart; ask-back rule |
+| `fae7a80` | Search glossary installed: 457 terms from the documents |
 
-## Stopped, not committed
+## Running now
 
-No coder is running. The retrieval coder finished all its tasks; they are committed.
+No coder is running and nothing is uncommitted. The working tree is clean at `fae7a80`; `uv run pytest -q` gives 835 passed.
 
-The prompt coder was stopped by me at 20:45 in the middle of its last task, when the usage limit was reached. Its edits are in the working tree, **unfinished and unreviewed**: `src/sfs_assistant/answer/evidence.py`, `generate.py`, `prompt.py`, their tests, and one line (`index=index`) in the `answer_question` call of `src/sfs_assistant/pipeline.py`. The task was:
+The closing run started at 21:30: the three example questions, `sfs eval --set train`, `--set extra`, `sfs batch` on the training file, `sfs eval --set lookup`, one after the other with nothing else on the gateway or the GPU.
 
-1. Rule 4 (ask back) returns to its wording before commit `74cac27`, plus the sentence that a question back lists no product codes as examples.
-2. The evidence block states the registry's article number for a code and size with its page, and names documents in the context that show a different number; a size given apart from the product ("die 300 mm") is matched to the registry's sizes. This is the fix for the length question of M4.
-3. One measurement round (lookup 80, train, extra) against the round of `74cac27`. It was not run.
+## Closing run (to be filled in when it ends)
 
-To continue: run `uv run pytest -q`, read `git diff`, finish the task or discard it with `git checkout -- <files>` after looking at them. The committed state (`1af3441`) is complete and tested without these edits.
+The last measured round before the glossary was installed (commit `0edbfda`, quiet gateway, 21:06 to 21:27):
+
+| Check | Result |
+|---|---|
+| Lookup check, 80 table lookups | 79 right |
+| Training set: status match | 8 of 10 |
+| Training set: must-have facts | 23 of 28 |
+| Training set: must-not violations | 2 |
+| Training set: expected source cited | 3 of 6 |
+| Training set: expected page in context | 5 of 6 |
+| Extra set: agrees, partly, disagrees | 3, 5, 2 |
+| Median response time, training set, run alone | 18.5 s (re-rank 6.6 s, answer call 10.7 s), 95th percentile 23.0 s |
 
 ## First real eval (10 training questions, first index, 17:52)
 
@@ -174,9 +186,9 @@ The owner's words: "after they are done, dont work on any more fixing. finish th
 
 1. **Let the two running coders finish.** Review, run their checks again, commit. Nothing new is started.
 2. **Finish the pipeline.** My reading: everything built is committed, installed and proven end to end on the final state. No new fixes.
-   1. Install the glossary: `cp data/work/glossary.candidate.yaml config/glossary.yaml`, run `uv run pytest -q`, commit.
+   1. Done (`fae7a80`): the glossary is installed.
    2. One closing run on the committed state, one job at a time: `uv run pytest -q`; `uv run sfs ask` for the three example questions of PRD section 13; `uv run sfs eval --set train`; `uv run sfs eval --set extra`; `uv run sfs eval --set lookup`; `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx --force`. Write the numbers into this file as the pipeline's baseline.
-   3. Redraw `flow.md` for what was added today (registry page first, evidence rows, pinned pages, lookup check). Update this file and `decisions.md`.
+   3. Done (`461280e`, `a565134`): `flow.md` and the picture are redrawn. This file and `decisions.md` are updated when the closing run ends.
 3. **UI integration, with the owner.** `sfs serve`, `POST /ask` and the Gradio page (PRD section 10). The code interface is in the README.
 4. **Perfecting.** Everything in the next section.
 
@@ -184,10 +196,10 @@ The owner's words: "after they are done, dont work on any more fixing. finish th
 
 Not to be worked on before steps 2 and 3 above are done.
 
-1. **M4, the length question**, if the fix in flight does not settle it: the article number of a size is taken from an old catalogue instead of the product sheet.
+1. **Registry conflicts in the answer.** The length question is settled (M4 passes). But when the registry and a catalogue disagree, the answer often names both numbers instead of the registry's number and the document it follows.
 2. **M7 comparison table.** Re-ranker (none, 0.6B, 4B), overview page pinned or not, number of context pages; set the defaults to the best run. First numbers are in "Retrieval measured without LLM calls".
-3. **Response time.** Measured today only on a shared gateway and GPU: 9 to 13 seconds per question when quiet (re-rank 6 to 7 with the 4B model, answer call 3 to 5), far more when shared. Goal G5 says a median under 5 seconds. Needed: one honest measurement on an idle gateway, then the re-ranker choice. The owner still has to say whether 5 seconds is hard or about 6 seconds with correctness first is acceptable.
-4. **Ask-back replies** list product codes from the pages as examples, and the rule fires on plain comparison and list questions (in flight).
+3. **Response time.** Measured on a quiet gateway at 21:20: median 18.5 seconds per question on the training set (re-rank 6.6 with the 4B model, answer call 10.7 for about 200 output tokens; the gateway was slower in the evening than in the afternoon). Goal G5 says a median under 5 seconds. Needed: one honest measurement on an idle gateway, then the re-ranker choice. The owner still has to say whether 5 seconds is hard or about 6 seconds with correctness first is acceptable.
+4. **Ask-back replies** still list product codes from the pages as examples in three questions, although the rule forbids it. Two answers that hold all the facts got a refusal status (FS-009, FS-X02). One answer swapped two materials (FS-006).
 5. **A value for the wrong use.** Training question FS-032 is answered with pull-out values on a substrate the product is not meant for.
 6. **Neighbouring facts** are still missing in some answers (the pack unit, the second condition in the same table).
 7. **Sizes written as a range** (460-560) are not read as a size by the code finder: 2 of 80 lookups.

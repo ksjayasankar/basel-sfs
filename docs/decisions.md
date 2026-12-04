@@ -2,14 +2,20 @@
 
 **Next action:** tell me where the UI code is: a teammate's branch to connect, or shall we build the Gradio page here. About 1 minute.
 
-**State:** step 5 of 7. Order of work: finish the two running fixes, finish the pipeline, UI integration, perfecting. Done and committed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), the question pipeline and `sfs ask`, vision and labels, M5 (eval harness, lookup check, batch runner), README run steps. Lookup check 76 of 80, training set status 9 of 10. Not passed: M4 (the length question takes an article number from an old catalogue) and M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7.
+**State:** step 6 of 7: the pipeline is built and committed, its closing run is going. Then UI integration, then perfecting. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Lookup check 79 of 80, training set status 8 of 10 and facts 23 of 28. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
-## Own data sheet, and the stop (4 Dec, 20:45)
+## Registry line and glossary (4 Dec, 21:35)
+
+1. When documents show different article numbers for the same product and size, the answer follows the registry, where the product sheet wins. The evidence block says so in a line of its own and names the documents that differ. Reason: the length question took its number from the 2017 catalogue; with the line it is right three times of three and M4 passes.
+2. A size given apart from the product ("die 300 mm") counts only when it is a registered size of the product named in the question. Reason: it avoids reading a thickness or another quantity as a size.
+3. The glossary is installed with 457 terms. Reason: 29 against 21 target pages found on 36 meaning-based questions; no change on the 86 training and lookup questions.
+4. The session stopped once at 20:38 at a usage limit and the prompt coder was stopped in the middle of its task. It was resumed at 21:03 and finished the same task; nothing was lost.
+
+## Own data sheet (4 Dec, 20:40)
 
 1. For each product named in the question, the best page of its own top-priority document is always in the context. Reason: measured, the re-ranker moved the product sheet down to rank 13 and approval pages took its place; expected page in context on the training set went from 4 to 5 of 6 with no question lost.
-2. The session stopped at 20:45 at the usage limit. The prompt coder's last task (registry line in the evidence block, ask-back rule) is in the working tree, unfinished and not committed. Reason for not committing: it was not reviewed and not measured.
 
 ## Order of work (4 Dec, 20:26)
 
