@@ -52,9 +52,13 @@ _DECIMAL_GAP = re.compile(r"[,._]")
 _TIMES_SIGNS = frozenset("×*∗")
 
 # The size marker before a trailing number, as written: a multiplication sign, or
-# a letter x that does not follow a letter directly. In 'SP-70-DX 100' the X is
-# part of the code, so it must not be read as a size marker after 'SP-70-D'.
+# a letter x that does not follow a letter directly ('R50-LN×100', 'R50-LN x100').
 _WRITTEN_SIZE_MARKER = re.compile(r"(?:[×*∗]|(?<![^\W\d_])[xX])\s*\d+(?:[,._]\d+)?$")
+
+# A letter x glued to the letter before it, then a trailing number: 'R50-LNx100'.
+# Such an x may be the size marker or the last letter of a code ('SP-70-DX100');
+# the registry decides (see `_resolve_span`). The group holds any space after the x.
+_GLUED_X_BEFORE_NUMBER = re.compile(r"(?<=[^\W\d_])[xX](\s*)\d+(?:[,._]\d+)?$")
 
 # Longest code we try to assemble, counted in atoms ('IF/IG-C-82×40×100' has 6).
 _MAX_ATOMS_PER_SPAN = 8
@@ -95,9 +99,16 @@ def _resolve_span(span_text: str, keys: Collection[str], last_cut: int | None = 
        the generation letter is kept and two generations are never merged.
     5. A size follows a code that ends in a letter ('R50LNX100') and that code
        is known: 'R50LN' with variant '100'. Last, because the letter 'X' is
-       also an ordinary letter in codes; steps 1 to 4 always win, and the
-       size marker must be written as a sign or as an 'x' that does not
-       follow a letter directly ('R50-LN x100', not 'R50-LNx100').
+       also an ordinary letter in codes, so steps 1 to 4 always win. When the
+       x is written as a sign or apart from the letters ('R50-LN×100',
+       'R50-LN x100'), a known code before it is enough. When the x is glued
+       to a letter ('R50-LNx100'), it may be the last letter of a code, so the
+       registry decides: if code plus 'X' is not a known key, the x is the
+       size marker; if it is a known key ('SP-70-DX100' with 'SP70D' and
+       'SP70DX' both known), the longer known key wins, without a size,
+       because no marker was written. With a space after a glued x
+       ('SP-70-DX 100') the number is not read at all, so the shorter span
+       ('SP-70-DX') gives the product.
 
     `last_cut` is the length of the key up to the last gap in the span that
     separates two numbers (see `_separates_numbers`), or None when there is
@@ -124,13 +135,18 @@ def _resolve_span(span_text: str, keys: Collection[str], last_cut: int | None = 
         if infix_base in keys:
             return infix_base, size + letter
     after_letter = split_size_after_letter(key)
-    if (
-        after_letter is not None
-        and after_letter[0] in keys
-        and base_covers_cut(after_letter[0])
-        and _WRITTEN_SIZE_MARKER.search(span_text)
-    ):
+    if after_letter is None or after_letter[0] not in keys or not base_covers_cut(after_letter[0]):
+        return None
+    letter_base = after_letter[0]
+    if _WRITTEN_SIZE_MARKER.search(span_text):
         return after_letter
+    glued = _GLUED_X_BEFORE_NUMBER.search(span_text)
+    if glued is None:
+        return None
+    if letter_base + "X" not in keys:
+        return after_letter
+    if not glued.group(1):
+        return letter_base + "X", None
     return None
 
 

@@ -360,10 +360,85 @@ def test_known_key_ending_in_x_and_digits_wins() -> None:
 def test_letter_x_inside_a_code_is_not_a_size_marker() -> None:
     # 'SP-70-DX' is a key; its X is not the sign before a size of 'SP-70-D'.
     assert keys_and_variants(find_products("SP-70-DX 100", LETTER_KEYS)) == [("SP70DX", None)]
-    assert find_products("SP-70-DX100", LETTER_KEYS) == []
+    # Glued: 'SP70DX' is known, so the X belongs to the code and no size marker was written.
+    assert keys_and_variants(find_products("SP-70-DX100", LETTER_KEYS)) == [("SP70DX", None)]
     assert keys_and_variants(find_products("SP-70-DX×100", LETTER_KEYS)) == [("SP70DX", "100")]
     assert keys_and_variants(find_products("SP-70-DX x 100", LETTER_KEYS)) == [("SP70DX", "100")]
     assert keys_and_variants(find_products("SP-70-D x 100", LETTER_KEYS)) == [("SP70D", "100")]
+
+
+@pytest.mark.parametrize("written", ["R50-LNx100", "r50lnx100", "R50LNx100", "R50-LN-x100", "R50-LNX100"])
+def test_x_glued_to_a_letter_code_is_a_size_marker(written: str) -> None:
+    # 'R50' is another product; the longer known key 'R50LN' must win, with the size.
+    mentions = find_products(f"Info {written} bitte", LETTER_KEYS)
+    assert keys_and_variants(mentions) == [("R50LN", "100")]
+    assert mentions[0].surface == written
+
+
+def test_x_glued_to_a_letter_code_in_german_question() -> None:
+    question = "Welche Bohrtiefe braucht der R50-LNx100 im Vergleich zum R50?"
+    assert keys_and_variants(find_products(question, LETTER_KEYS)) == [("R50LN", "100"), ("R50", None)]
+
+
+def test_x_glued_to_a_letter_code_in_english_question() -> None:
+    question = "What is the article number of r50lnx100 in a box of 100 pieces?"
+    mentions = find_products(question, LETTER_KEYS)
+    assert keys_and_variants(mentions) == [("R50LN", "100")]
+    assert mentions[0].surface == "r50lnx100"
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("SP-70-DX", [("SP70DX", None)]),
+        ("SP70DX", [("SP70DX", None)]),
+        ("SP-70-D", [("SP70D", None)]),
+        ("SP-70-DX100", [("SP70DX", None)]),
+        ("SP70DX100", [("SP70DX", None)]),
+        ("SP-70-DX 100", [("SP70DX", None)]),
+        ("SP-70-DX×100", [("SP70DX", "100")]),
+        ("SP-70-DX x 100", [("SP70DX", "100")]),
+        ("SP-70-DX x100", [("SP70DX", "100")]),
+        ("SP-70-D×100", [("SP70D", "100")]),
+        ("SP-70-D x 100", [("SP70D", "100")]),
+        ("SP-70-D x100", [("SP70D", "100")]),
+        # Glued x after 'D': the longer known key 'SP70DX' wins, and no size was marked.
+        ("SP-70-Dx100", [("SP70DX", None)]),
+    ],
+)
+def test_code_and_the_same_code_with_x_both_known(written: str, expected: list[tuple[str, str | None]]) -> None:
+    assert keys_and_variants(find_products(f"Gibt es {written}?", LETTER_KEYS)) == expected
+
+
+def test_known_keys_with_x_and_digits_stay_whole_with_glued_x() -> None:
+    assert keys_and_variants(find_products("HEX9x80 und HEX9×80", LETTER_KEYS)) == [("HEX9X80", None)]
+    assert keys_and_variants(find_products("SX14", LETTER_KEYS)) == [("SX14", None)]
+
+
+AB_KEYS = frozenset({"AB", "ABX"})
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("ABx100", [("ABX", None)]),  # glued x: 'ABX' is a known key, so it wins
+        ("ABX", [("ABX", None)]),
+        ("AB", [("AB", None)]),
+        ("ABX×100", [("ABX", "100")]),
+        ("ABX x 100", [("ABX", "100")]),
+        ("AB×100", [("AB", "100")]),
+        ("AB x 100", [("AB", "100")]),  # an x apart from the letters is a size marker
+        ("AB-x100", [("AB", "100")]),
+        ("ABX 100", [("ABX", None)]),
+    ],
+)
+def test_made_up_keys_ab_and_abx(written: str, expected: list[tuple[str, str | None]]) -> None:
+    assert keys_and_variants(find_products(f"Typ {written} bitte", AB_KEYS)) == expected
+
+
+def test_x_glued_to_a_letter_needs_a_known_code_before_it() -> None:
+    # Neither 'XY' nor 'XYX' is known.
+    assert find_products("XYx100", LETTER_KEYS | AB_KEYS) == []
 
 
 def test_unknown_code_with_x_does_not_split_into_known_shorter_key() -> None:
