@@ -70,7 +70,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `7410d66` | The team's chat UI, copied unchanged into `src/ui/` |
 | `03a2a48` | Local copy of three.js r149 beside the UI, with its licence |
 | `6863f2c` | The server speaks the UI's contract and serves the UI: reply shape, source marks, language fallback, redirect into live mode |
-| the commit after `bbe00c5` | Server log: no query strings, so no question from the UI's deep link |
+| `8763490` | Server log: no query strings, so no question from the UI's deep link |
 
 ## Running now
 
