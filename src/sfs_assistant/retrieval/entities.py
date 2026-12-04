@@ -1,0 +1,264 @@
+"""Read a question without a model call (PRD section 9.1).
+
+Finds product codes, article numbers and glossary terms in a question and
+detects its language. All product knowledge (registry keys, article numbers,
+glossary) is passed in by the caller; this module holds only general rules.
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from sfs_assistant.retrieval.normalize import normalize_code, split_variant
+
+if TYPE_CHECKING:
+    from lingua import LanguageDetector
+
+
+@dataclass(frozen=True)
+class ProductMention:
+    key: str  # the registry key that matched
+    variant: str | None  # trailing size if one was written, e.g. '300'
+    surface: str  # the text as written in the question
+    start: int  # character offsets in the question
+    end: int
+
+
+# --- products -----------------------------------------------------------------
+
+# An atom is a maximal run of letters and digits. Codes are built from atoms
+# joined by short connectors, so a span of consecutive atoms is a candidate.
+_ATOM = re.compile(r"[^\W_]+")
+
+# Connectors that may join two atoms inside one code: spaces (not line breaks),
+# slashes, multiplication signs and the dash family (hyphen-minus, hyphen,
+# non-breaking hyphen, figure dash, en dash, em dash, minus sign). At most three
+# characters, so ' × ' and ' / ' are allowed but longer gaps break the span.
+_CONNECTOR_GAP = re.compile(r"[ \t   /×*∗\-‐‑‒–—−]{1,3}")
+
+# A decimal separator joins two atoms only when it sits directly between digits.
+_DECIMAL_GAP = re.compile(r"[,._]")
+
+# Longest code we try to assemble, counted in atoms ('IF/IG-C-82×40×100' has 6).
+_MAX_ATOMS_PER_SPAN = 8
+
+
+def _atoms_can_join(text: str, left: re.Match[str], right: re.Match[str]) -> bool:
+    """True when the gap between two neighbouring atoms can be inside a code."""
+    gap = text[left.end() : right.start()]
+    if _CONNECTOR_GAP.fullmatch(gap):
+        return True
+    return bool(_DECIMAL_GAP.fullmatch(gap)) and left.group()[-1].isdigit() and right.group()[0].isdigit()
+
+
+def _resolve_span(span_text: str, keys: Collection[str]) -> tuple[str, str | None] | None:
+    """Registry key and variant for a span, or None when the span is not a known product.
+
+    The full key is tried first so that a registered code that ends in a size
+    (for example 'IFIGC82X40') stays whole. Only when the full key is unknown
+    is a trailing size split off and the base looked up.
+    """
+    key = normalize_code(span_text)
+    if not key:
+        return None
+    if key in keys:
+        return key, None
+    base, variant = split_variant(key)
+    if variant is not None and base in keys:
+        return base, variant
+    return None
+
+
+def find_products(text: str, known_keys: Collection[str], *, max_products: int = 4) -> list[ProductMention]:
+    """Products named in the question, in order of position, at most `max_products`.
+
+    Every span of one to eight consecutive atoms joined by code connectors is
+    normalised and must equal a known key exactly (or a known key plus a
+    trailing size). There is no substring or fuzzy matching, so ordinary words
+    match only when they are a registry key. Where matches overlap, the longest
+    span wins (the earlier one on a tie). The same (key, variant) pair is
+    returned once; the same product with two different sizes gives two
+    mentions, because the size matters for table lookups.
+
+    The surface excludes punctuation around the code, so in 'RP48N.' or
+    '(isofast®)' the surface is 'RP48N' or 'isofast'.
+    """
+    if max_products <= 0 or not text.strip():
+        return []
+    keys = known_keys if isinstance(known_keys, (set, frozenset)) else frozenset(known_keys)
+    atoms = list(_ATOM.finditer(text))
+
+    candidates: list[ProductMention] = []
+    for i, first in enumerate(atoms):
+        last_index = i
+        while True:
+            last = atoms[last_index]
+            resolved = _resolve_span(text[first.start() : last.end()], keys)
+            if resolved is not None:
+                key, variant = resolved
+                candidates.append(
+                    ProductMention(key, variant, text[first.start() : last.end()], first.start(), last.end())
+                )
+            next_index = last_index + 1
+            if next_index >= len(atoms) or next_index - i >= _MAX_ATOMS_PER_SPAN:
+                break
+            if not _atoms_can_join(text, last, atoms[next_index]):
+                break
+            last_index = next_index
+
+    # Longest first, then earliest; keep spans that do not overlap a kept one.
+    candidates.sort(key=lambda m: (-(m.end - m.start), m.start))
+    kept: list[ProductMention] = []
+    for mention in candidates:
+        if all(mention.end <= other.start or mention.start >= other.end for other in kept):
+            kept.append(mention)
+    kept.sort(key=lambda m: m.start)
+
+    result: list[ProductMention] = []
+    seen: set[tuple[str, str | None]] = set()
+    for mention in kept:
+        identity = (mention.key, mention.variant)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        result.append(mention)
+        if len(result) == max_products:
+            break
+    return result
+
+
+# --- article numbers ----------------------------------------------------------
+
+# A run of exactly 6 to 8 digits that is not part of a longer digit run, of a
+# decimal number ('12.345678', '1234567,5') or of a code with letters ('AB123456').
+_ARTICLE_NUMBER = re.compile(
+    r"(?<![\d])(?<!\d[.,])(?<![^\W\d_])"
+    r"(\d{6,8})"
+    r"(?![\d])(?![.,]\d)(?![^\W\d_])"
+)
+
+
+def find_article_numbers(text: str, known_numbers: Collection[str]) -> list[str]:
+    """Every 6 to 8 digit number in the text that exists in `known_numbers`, in order, without duplicates."""
+    numbers = known_numbers if isinstance(known_numbers, (set, frozenset)) else frozenset(known_numbers)
+    result: list[str] = []
+    for match in _ARTICLE_NUMBER.finditer(text):
+        number = match.group(1)
+        if number in numbers and number not in result:
+            result.append(number)
+    return result
+
+
+# --- glossary -----------------------------------------------------------------
+
+# German forms compounds, so a glossary term is often only part of a word
+# ('Tülle' in 'Tüllensystem', 'befestiger' in 'Flachdachbefestiger'). The
+# length of the term decides how freely it may match:
+#   - up to 3 letters: whole word only ('rp' must not hit 'Gruppe');
+#   - 4 letters: at the start of a word ('dach' hits 'Dachrand', not 'Flachdach');
+#   - 5 letters or more: anywhere in a word ('länge' hits 'Tüllenlänge').
+# Matching is case-insensitive (casefold, so 'ß' and 'ss' are equal).
+_WHOLE_WORD_MAX_LEN = 3
+_WORD_START_LEN = 4
+_NOT_LETTER_BEFORE = r"(?<![^\W\d_])"
+_NOT_LETTER_AFTER = r"(?![^\W\d_])"
+
+
+def _glossary_pattern(term: str) -> re.Pattern[str]:
+    """Regex for one casefolded glossary term following the length rule above."""
+    words = term.split()
+    body = r"\s+".join(re.escape(word) for word in words)
+    length = len(term.replace(" ", ""))
+    if length <= _WHOLE_WORD_MAX_LEN:
+        return re.compile(_NOT_LETTER_BEFORE + body + _NOT_LETTER_AFTER)
+    if length == _WORD_START_LEN:
+        return re.compile(_NOT_LETTER_BEFORE + body)
+    return re.compile(body)
+
+
+def expand_with_glossary(text: str, terms: Mapping[str, Sequence[str]]) -> str:
+    """The question followed by the English terms for every glossary term found, each added once.
+
+    English terms are added in the order their source terms first appear in
+    the question. The question itself is returned unchanged at the start; when
+    no term is found, the question is returned as it is.
+    """
+    folded = text.casefold()
+    found: list[tuple[int, int, Sequence[str]]] = []
+    for order, (term, english) in enumerate(terms.items()):
+        folded_term = " ".join(term.casefold().split())
+        if not folded_term:
+            continue
+        match = _glossary_pattern(folded_term).search(folded)
+        if match is not None:
+            found.append((match.start(), order, english))
+    found.sort(key=lambda item: (item[0], item[1]))
+
+    additions: list[str] = []
+    added: set[str] = set()
+    for _, _, english in found:
+        for word in english:
+            word = word.strip()
+            if word and word.casefold() not in added:
+                added.add(word.casefold())
+                additions.append(word)
+    if not additions:
+        return text
+    return text + " " + " ".join(additions)
+
+
+# --- language -----------------------------------------------------------------
+
+# Below this many letters (after dropping tokens that contain digits) the text
+# carries too little language signal, so the default is returned.
+_MIN_LETTERS_FOR_DETECTION = 3
+# With four candidate languages an even split is 0.25 each. Below 0.5 the top
+# language is not clearly ahead, so the default is safer.
+_MIN_CONFIDENCE = 0.5
+
+_TOKEN_WITH_DIGIT = re.compile(r"\S*\d\S*")
+
+_detectors: dict[tuple[str, ...], LanguageDetector] = {}
+_detectors_lock = threading.Lock()
+
+
+def _detector(allowed: tuple[str, ...]) -> LanguageDetector:
+    """One lingua detector per set of allowed languages, built on first use."""
+    detector = _detectors.get(allowed)
+    if detector is not None:
+        return detector
+    with _detectors_lock:
+        detector = _detectors.get(allowed)
+        if detector is None:
+            from lingua import IsoCode639_1, LanguageDetectorBuilder
+
+            codes = [IsoCode639_1.from_str(code) for code in allowed]
+            detector = LanguageDetectorBuilder.from_iso_codes_639_1(*codes).with_preloaded_language_models().build()
+            _detectors[allowed] = detector
+        return detector
+
+
+def detect_language(text: str, allowed: Sequence[str] = ("en", "de", "fr", "it"), default: str = "en") -> str:
+    """Language of the question as a lower-case ISO 639-1 code, limited to `allowed`.
+
+    Tokens that contain a digit (product codes, sizes, article numbers) are
+    ignored, because they say nothing about the language. When fewer than
+    three letters remain, or lingua's top confidence is below 0.5, `default`
+    is returned, so short and code-only inputs give a fixed answer.
+    """
+    codes = tuple(sorted({code.strip().lower() for code in allowed if code.strip()}))
+    if not codes:
+        return default
+    if len(codes) == 1:
+        return codes[0]
+    words = _TOKEN_WITH_DIGIT.sub(" ", text)
+    if sum(ch.isalpha() for ch in words) < _MIN_LETTERS_FOR_DETECTION:
+        return default
+    confidences = _detector(codes).compute_language_confidence_values(words)
+    if not confidences or confidences[0].value < _MIN_CONFIDENCE:
+        return default
+    return confidences[0].language.iso_code_639_1.name.lower()
