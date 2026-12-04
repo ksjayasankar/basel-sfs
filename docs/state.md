@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the React port is done and is what `sfs serve` serves. The owner restarts their own server (it still runs the code from before the switch) and looks at it: stop it with Ctrl+C, `uv run sfs serve`, open `http://127.0.0.1:8000/`. Then, with the owner: edge cases in the React UI (first candidates are listed under "React port of the UI"), then fine-tuning from the parked list.
+**Next action:** when the coder reports edge-case round 1 (due by about 01:30): type check, tests, build, then `shots.mjs` (must still match v1 where nothing was meant to change) and `edge.mjs` in modes `nowebgl`, `cycle` and `long`, then commit. Meanwhile the owner can restart their own server to see the React port (Ctrl+C, `uv run sfs serve`, `http://127.0.0.1:8000/`) and answer the five open points under "Running now".
 
 Written 4 December 2026, 17:45. Updated 5 December, 00:40: the UI is ported to React, verified against v1 in a browser and served by default. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -78,7 +78,13 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 00:40 on 5 December. Nothing of mine runs: no coder, no eval, no server. Working tree clean, 915 Python tests and 69 UI tests pass.
+Checked at 00:42 on 5 December. One coder runs: **edge-case round 1 for the React UI** (started 00:42, report due by about 01:30). It works only inside `src/ui-react/` (not `src/scene/`). Until it reports, the working copy of `src/ui-react/` differs from the last commit; the committed build is `3089b00`. No eval, no server of mine.
+
+Round 1 covers what needs no product decision: (E1) a turn left pending by a closed page becomes an "interrupted" error instead of endless typing dots; (E2) a retry button on error turns; (E3) one sentence per kind of failure in four languages; (E4) the "Error" and "Question" labels translated; (E5) an empty answer text is an error; (E6) batch: stop aborts at once, average over real replies, failed count, exports match the table; (E7) question files: byte order mark, quoted CSV fields, semicolon and tab separators; (E8) very long content; (E9) copy fallback without the clipboard interface; (E10) replies announced to screen readers; (E11) favicon; (E12) storage quota.
+
+Baseline measured before the round (script `edge.mjs ... long`, committed build and v1): a 3,000-character question, long unbroken tokens, a 300-character file name and 40 sources overflow nothing on desktop or at 390 px, in both versions. So E8 needs to keep that, not repair it.
+
+**Waiting for the owner's decision (not built):** (1) what a reply to a clarifying question sends: today it goes out alone, without the question it belongs to, so the pipeline cannot know what is meant; (2) whether a click on an example may replace typed text; (3) sending from a second chat while a question runs; (4) two browser tabs writing the same history; (5) a seconds counter while waiting.
 
 The owner has their own `uv run sfs serve` on port 8000, started before the switch, so it still serves v1. It must never be stopped by me or a coder: test servers are stopped by their own port only (`pkill -f "sfs serve --port 8790"`), and "is it gone" is checked with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
 
