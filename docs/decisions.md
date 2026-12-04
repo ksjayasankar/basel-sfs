@@ -6,6 +6,11 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Own data sheet, and the stop (4 Dec, 20:45)
+
+1. For each product named in the question, the best page of its own top-priority document is always in the context. Reason: measured, the re-ranker moved the product sheet down to rank 13 and approval pages took its place; expected page in context on the training set went from 4 to 5 of 6 with no question lost.
+2. The session stopped at 20:45 at the usage limit. The prompt coder's last task (registry line in the evidence block, ask-back rule) is in the working tree, unfinished and not committed. Reason for not committing: it was not reviewed and not measured.
+
 ## Order of work (4 Dec, 20:26)
 
 1. After the two running coders finish, no new fixes are started. Reason: the owner's instruction: "after they are done, dont work on any more fixing. finish the entire pipeline, then we will work on integrating with the ui, then we will work on perfecting everything."

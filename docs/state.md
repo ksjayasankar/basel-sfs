@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** two coders finish their last tasks (due 20:45 and 21:20). Review and commit them. After that no new fixes: go through "Finish the pipeline" in the section "Order of work" below, starting with `cp data/work/glossary.candidate.yaml config/glossary.yaml`.
+**Next action:** the session stopped at 20:45 because the usage limit was reached. First look at the uncommitted files (`git status`): they are the unfinished, unreviewed last task of the prompt coder (see "Stopped, not committed" below). Finish or discard that task, then go through "Finish the pipeline" in the section "Order of work".
 
-Written 4 December 2026, 17:45. Updated 20:30: the owner set the order of work (finish the pipeline, then the UI, then perfecting); the prompt pass is committed. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 20:45: session stopped at the usage limit; the own-sheet retrieval change is committed, the prompt coder's last task is not. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -60,17 +60,19 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `e8fa1a7` | Eval: second lookup count; per-question view in `sfs eval --compare` |
 | `1d7b6dc` | Retrieval: the registry's own page first; pinned documents behind a setting (off) |
 | `74cac27` | Answering: table rows found in code, column names, 40-word reasoning, retry for cut-off replies |
+| `1af3441` | Retrieval: a product's own data sheet always reaches the context |
 
-## Running now, not yet committed
+## Stopped, not committed
 
-Two coders work in the same folder with separate file lists. Each has a deadline and a fixed number of measurement rounds; at most two jobs use the GPU server at once. Each one's work is reviewed, its checks are run again, and only then committed.
+No coder is running. The retrieval coder finished all its tasks; they are committed.
 
-1. **A product's own data sheet missing from the context** (report due 20:45; last task of this coder). Files: `src/sfs_assistant/retrieval/search.py`, `context.py`, their tests, the `retrieval` settings, one trace mark in `pipeline.py`. For training question FS-032 page 1 of the named product's own sheet does not reach the context. New settings `retrieval.own_document_pages` and `own_pool_pages` are in the working tree, not committed.
-2. **Registry line in the evidence block and the ask-back rule** (report due 21:20; last task of this coder, one measurement round). Files: `src/sfs_assistant/answer/`, one line in the `answer_question` call of `pipeline.py`. The evidence block states the registry's article number for a code and size with its page and names documents that show a different number; a size given apart from the product ("die 300 mm") is matched; rule 4 goes back to its earlier wording.
+The prompt coder was stopped by me at 20:45 in the middle of its last task, when the usage limit was reached. Its edits are in the working tree, **unfinished and unreviewed**: `src/sfs_assistant/answer/evidence.py`, `generate.py`, `prompt.py`, their tests, and one line (`index=index`) in the `answer_question` call of `src/sfs_assistant/pipeline.py`. The task was:
 
-Nothing else is started after these two (owner's order of work, 20:26).
+1. Rule 4 (ask back) returns to its wording before commit `74cac27`, plus the sentence that a question back lists no product codes as examples.
+2. The evidence block states the registry's article number for a code and size with its page, and names documents in the context that show a different number; a size given apart from the product ("die 300 mm") is matched to the registry's sizes. This is the fix for the length question of M4.
+3. One measurement round (lookup 80, train, extra) against the round of `74cac27`. It was not run.
 
-The last clean full test run: 819 passed, 1 skipped, on the state of commit `74cac27` (20:22).
+To continue: run `uv run pytest -q`, read `git diff`, finish the task or discard it with `git checkout -- <files>` after looking at them. The committed state (`1af3441`) is complete and tested without these edits.
 
 ## First real eval (10 training questions, first index, 17:52)
 
