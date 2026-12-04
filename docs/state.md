@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** when the index build keeps native text, rebuild the full index on the GPU, then run `uv run sfs eval --set train` and the lookup check. About 40 minutes.
+**Next action:** when the answer field order fix is committed, run the lookup check and the train set on the full index (`uv run sfs eval --set lookup`, `uv run sfs eval --set train`). About 20 minutes.
 
-Written 4 December 2026, 17:45. Updated 18:15, after an independent review. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 18:35: the full index is built. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -19,7 +19,7 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | M0 Gateway check | Done, commit `c5ca8ce` | `uv run sfs smoke`: text, JSON schema and image calls work |
 | M1 Read every page | Done, commit `cd2f601` | 819 files, 651 parsed, 167 skipped by rule, 1 duplicate, 0 failed. Page counts match PRD section 5 for every folder |
 | M2 Model server on the GPU | Done, commits `7bb22cd`, `7a8ceae` | All checks of `src/model_server/check_server.py` pass on the A10G. A German question ranks the matching English passage first |
-| M3 Labels, registry, index | Passed on a first index, commit `66d1b9f`. Full rebuild still to do | Article number 2156413 resolves to BS-6,1×300, page 2 of the product sheet |
+| M3 Labels, registry, index | Done on the full index (built 18:32) | Article number 2156413 resolves to BS-6,1×300, page 2 of "Product Sheet BS-6,1". 649 documents, 5,780 pages, 463 products, 789 article numbers. Opens in 0.13 s |
 | M4 Question pipeline and `sfs ask` | Code committed (`cbc410d`). **Not passed yet** | Price question: `not_documented` with the sales pointer. Vague sleeve question: `clarify`. Length question: right page and article number, but in one of my runs Apertus named 280 mm as the longest length (the table says 300 mm) |
 | M5 Eval and batch | Eval half done on the real pipeline (`8f3e488`). Batch still to run | `uv run sfs eval --set train` prints the metric table (first run 17:52). Waiting: `uv run sfs batch` on a practice file |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
@@ -52,15 +52,15 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `3df1abc` | Registry: catalogue combinations and side-by-side rows |
 | `8f3e488` | Eval: sources match on file names; `sfs eval --rescore` |
 | `6aadadf` | Vision transcription and document labels |
+| `b5e0737` | Index build: native page text wins over vision text |
+| `d0c5447` | Lookup check: `sfs eval --set lookup` |
 
 ## Running now, not yet committed
 
-Four coders work in the same folder with separate file lists. Each one's work is reviewed, its checks are run again, and only then committed.
+Two coders work in the same folder with separate file lists. Each one's work is reviewed, its checks are run again, and only then committed.
 
-1. **Index build: native text wins.** Files: `src/sfs_assistant/ingest/build_index.py`, its tests. A page with usable native text keeps it; vision text is used only where there is none.
+1. **Pinned documents and paired comparison.** Files: `src/sfs_assistant/retrieval/context.py`, `pipeline.py`, `eval/`. A setting `retrieval.pinned_doc_types` puts the overview page first in every context; measured off and on before it becomes a default. `sfs eval --compare` gets a per-question view for judged runs.
 2. **Answer field order.** Files: `src/sfs_assistant/answer/schema.py`, `prompt.py`, `generate.py`, `llm.py`, their tests. The gateway writes JSON keys in alphabetical order, so the model wrote `answer` before `reasoning` and `status`. The fields get wire names that sort in the intended order. Scope: rename and measure only, no prompt tuning.
-3. **Lookup check.** Files: `src/sfs_assistant/eval/`, the eval command in `cli.py`. 80 questions generated from the registry (article number to product and back, four languages), scored by exact match, no judge.
-4. **OCR test for scanned table pages.** No code change yet: 45 minutes to compare an open OCR reader with Apertus vision on ten cells.
 
 On hold after the review: the guarantee for a product's own document (built, then reverted), prompt tuning for statuses and completeness, any new table format.
 
@@ -76,9 +76,18 @@ Run folder `data/eval/20261204-175153-train/`. The index had no catalogues and e
 - The three source misses (FS-004, FS-030, FS-032) all need page 1 of the system overview, whose indexed text was an invented vision transcription.
 - Four of the eight missing facts were in the context: the answers are too short. Two statuses are wrong because of prompt rules (a load calculation question became `clarify`; "do you supply X" became `answer`).
 
+## Lookup check, baseline (first index, 18:19)
+
+Run folder `data/eval/20261204-181944-lookup/`. 59 of 80 correct. The right page was in the context for all 80, so every miss is a reading or wording failure:
+
+- 9 gave the product code back where the article number was asked. The table column is called "Material no."; the model does not connect it with "article number". To fix in `config/domain_notes.md`.
+- 6 named a neighbouring row of the table.
+- 3 gave code and length apart (counted wrong by the strict rule).
+- 3 answered `not_documented`.
+
 ## Plan after the independent review, in order
 
-1. Native text wins in the index build, then the full rebuild with catalogues, final labels and vision only where needed.
+1. Done: native text wins in the index build; full index built at 18:32 (5,320 pages native text, 460 vision text, 259 vision transcriptions not used).
 2. Pin the overview page for every question behind a flag (`pinned_doc_types` in settings), and measure it.
 3. Lookup check as the measuring tool for table reading; rerun after the field order fix.
 4. If the bare article number still fails: add the matching table row in code above the context (header repeated, empty cells filled from the row above).
@@ -125,6 +134,7 @@ Run folder `data/eval/20261204-175153-train/`. The index had no catalogues and e
 4. **Clarify replies** sometimes list product facts and do not name what is missing. `not_documented` replies cite nothing.
 5. **Label types differ from folder types in 41 documents.** Checked: the changes are right (ETA files, catalogue chapters and operating instructions attached to FR Infos). PRD 7.3 allows it. The 2017 catalogue chapters now count as catalogues, so their article numbers enter the registry: watch the conflict count at the rebuild.
 6. **Label dates.** 49 labels are dated 2026 and 144 have no date. The label coder is checking whether the 2026 dates are printed in the documents or guessed.
+6a. **Model server memory.** The first full rebuild failed at 5,184 of 5,778 pages: with 32 pages per embedding request the longest pages ran the A10G out of memory (the server answers 503 and recovers). With 4 per request it finished; the setting is now 4. Still to do in the server: pack embedding batches by token count as the re-ranker does.
 7. **Laptop.** 16 GB memory, heavy swap. Disk had 0.12 GB free once today; now about 22 GB. Do not run `uv cache prune` while `uv run` jobs are active.
 
 ## Next steps, in order

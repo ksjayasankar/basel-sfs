@@ -6,6 +6,12 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Full index (4 Dec, 18:35)
+
+1. `model_server.embed_batch_size` is 4, not 32. Reason: measured, the longest pages ran the GPU out of memory at 32 per request and the first full rebuild failed at 5,184 of 5,778 pages. The cache kept the finished vectors, so the second run took 97 seconds.
+2. The full index is built from one server: 649 documents, 5,780 pages, 463 products, 789 article numbers. The laptop's vectors are kept aside as `data/work/embeddings.laptop.sqlite.bak` and are not used.
+3. The lookup check counts an answer as right only when the expected code or number is stated whole and no neighbouring row is stated. A second count shows answers that give code and length apart. Reason: the strict count is the safe one; the second shows how much is wording.
+
 ## Scanned table pages (4 Dec, 18:25)
 
 1. About 190 table pages have no native text and are read only by Apertus vision. They will be marked as image transcriptions, and an answer will point to the page instead of stating a number from such a table as fact. Reason: on ten test cells vision was right once; a wrong load value stated as fact is the worst failure this assistant can make.

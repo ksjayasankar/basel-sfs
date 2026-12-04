@@ -241,7 +241,10 @@ index:
 model_server:
   timeout_s: 120.0                  # per request; a waking Space may take long for the first one
   connect_timeout_s: 10.0
-  embed_batch_size: 32              # texts per /embed request (server limit EMBED_MAX_ITEMS, default 256)
+  # Measured on 4 December 2026 (A10G, 24 GB, both re-rankers loaded): with 32 texts per request the
+  # longest pages ran the GPU out of memory (HTTP 503) at 5,184 of 5,778 pages; with 4 the build
+  # finished. 5,780 pages take about 4 minutes either way.
+  embed_batch_size: 4               # texts per /embed request (server limit EMBED_MAX_ITEMS, default 256)
   image_batch_size: 8               # images per /embed request (server limit EMBED_MAX_IMAGES, default 32)
   rerank_batch_size: 128            # documents per /rerank request (server limit RERANK_MAX_DOCUMENTS, default 256)
   max_connections: 8                # HTTP connection pool size, shared by all threads
