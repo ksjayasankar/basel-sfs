@@ -48,6 +48,7 @@ class EvalSet(str, Enum):
     train = "train"
     extra = "extra"
     test = "test"
+    lookup = "lookup"  # made at run time from the index's article numbers (eval/lookup.py)
 
 
 @app.command()
@@ -205,7 +206,10 @@ def batch(
 
 @app.command("eval")
 def eval_command(
-    set_: Annotated[EvalSet | None, typer.Option("--set", help="Practice set to evaluate.")] = None,
+    set_: Annotated[
+        EvalSet | None,
+        typer.Option("--set", help="Practice set to evaluate, or `lookup`: table lookup questions made from the index."),
+    ] = None,
     flags: Annotated[str | None, typer.Option("--flags", help="Overrides, e.g. use_bm25=false,context_pages=6")] = None,
     compare: Annotated[
         bool, typer.Option("--compare", help="Compare saved runs side by side: sfs eval --compare RUN [RUN ...]. No RUN: all.")
@@ -270,8 +274,30 @@ def eval_command(
         typer.echo("Run names are only used with --compare.", err=True)
         raise typer.Exit(code=2)
     if set_ is None:
-        typer.echo("Give --set train, extra or test; or --list; or --compare RUN [RUN ...].", err=True)
+        typer.echo("Give --set train, extra, test or lookup; or --list; or --compare RUN [RUN ...].", err=True)
         raise typer.Exit(code=2)
+    if set_ is EvalSet.lookup:
+        from sfs_assistant.eval.lookup import run_lookup
+
+        try:
+            settings = settings.with_overrides(flags)
+        except ConfigError as error:
+            typer.echo(f"Configuration error: {error}", err=True)
+            raise typer.Exit(code=1) from None
+        pipeline = _load_pipeline(settings)
+        try:
+            pipeline.warm_up()  # also loads the index the questions are made from
+            run_lookup(
+                index=pipeline.index, answer_fn=pipeline.answer, settings=settings, flags=flags,
+                out_root=eval_root, echo=typer.echo,
+            )  # fmt: skip
+        except KeyboardInterrupt:
+            typer.echo("Stopped. Answers finished so far are in the run directory's answers.jsonl.", err=True)
+            raise typer.Exit(code=130) from None
+        except Exception as error:  # noqa: BLE001 - one readable line for a start-up failure
+            typer.echo(f"Lookup check failed: {type(error).__name__}: {error}", err=True)
+            raise typer.Exit(code=1) from None
+        return
 
     try:
         settings = settings.with_overrides(flags)

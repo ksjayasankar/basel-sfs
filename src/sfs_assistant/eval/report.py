@@ -494,6 +494,10 @@ def _comparison_rows(run: RunInfo) -> dict[str, str]:
     }
     if s is None:
         return {**base, "questions": "incomplete run"}
+    if s.get("set_kind") == "lookup":
+        from sfs_assistant.eval.lookup import comparison_rows  # lookup.py imports this module
+
+        return {**base, **comparison_rows(s)}
     tm = s["time"]
     values = {
         **base,
@@ -526,7 +530,13 @@ def compare_runs(paths: Sequence[Path]) -> str:
     for column in columns:
         metrics.extend(key for key in column if key not in metrics)
     body = [[metric, *(column.get(metric, NA) for column in columns)] for metric in metrics]
-    return _table(["metric", *(run.name for run in runs)], body)
+    table = _table(["metric", *(run.name for run in runs)], body)
+    lookups = [run for run in runs if run.summary is not None and run.summary.get("set_kind") == "lookup"]
+    if len(lookups) >= 2:
+        from sfs_assistant.eval.lookup import format_paired
+
+        table += "\n\n" + format_paired([run.name for run in lookups], [run.path for run in lookups])
+    return table
 
 
 def format_run_list(runs: Sequence[RunInfo]) -> str:

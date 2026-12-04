@@ -307,6 +307,7 @@ class SmokeSettings(_Strict):
 
 
 EvalSetName = Literal["train", "extra", "test"]
+LookupShape = Literal["product_of_number", "number_of_product"]  # see eval/lookup.py
 
 
 class EvalSettings(_Strict):
@@ -320,6 +321,27 @@ class EvalSettings(_Strict):
     judge_workers: int = Field(ge=1)
     judge_cache_file: str = Field(min_length=1)
     time_percentile: float = Field(gt=0, lt=100)
+    lookup_count: int = Field(ge=1)
+    lookup_seed: int
+    lookup_max_per_product: int = Field(ge=1)
+    lookup_doc_types: list[str] = Field(min_length=1)
+    lookup_workers: int = Field(ge=1)
+    lookup_questions: dict[LookupShape, dict[str, str]]
+
+    @field_validator("lookup_questions")
+    @classmethod
+    def _lookup_wordings(cls, value: dict[LookupShape, dict[str, str]]) -> dict[LookupShape, dict[str, str]]:
+        placeholder = {"product_of_number": "{number}", "number_of_product": "{code}"}
+        missing = [shape for shape in placeholder if not value.get(shape)]
+        if missing:
+            raise ValueError(f"needs wordings for {', '.join(missing)}")
+        if set(value["product_of_number"]) != set(value["number_of_product"]):
+            raise ValueError("both shapes need the same languages")
+        for shape, wordings in value.items():
+            for language, text in wordings.items():
+                if placeholder[shape] not in text:
+                    raise ValueError(f"{shape}.{language} must contain {placeholder[shape]}")
+        return value
 
     def set_path(self, name: EvalSetName) -> Path:
         """Practice file for a set name; a relative practice_dir is resolved against the repository root."""

@@ -167,6 +167,26 @@ eval:
   judge_workers: 4                  # parallel judge calls (also capped by llm.max_parallel_calls)
   judge_cache_file: judge_cache.jsonl  # inside paths.eval; verdicts keyed by model, prompt version and texts
   time_percentile: 95               # reported next to the median response time
+  # Table lookup check (`sfs eval --set lookup`, src/sfs_assistant/eval/lookup.py): questions made at run
+  # time from the article numbers of the index, scored in code by exact match, no judge.
+  lookup_count: 80                  # questions per run
+  lookup_seed: 1                    # same seed and same index give the same questions
+  lookup_max_per_product: 3         # at most this many questions about one product
+  lookup_doc_types: [product_sheet] # article numbers read from documents of these types only
+  lookup_workers: 4                 # questions answered in parallel (accuracy check; timings are not response times)
+  # One wording per shape and language; {number} is the article number, {code} the code with its size
+  # as the registry displays it. Every language listed is used, in equal shares.
+  lookup_questions:
+    product_of_number:
+      de: Welches Produkt hat die Artikelnummer {number}?
+      en: Which product is article number {number}?
+      fr: Quel produit porte le numéro d'article {number} ?
+      it: Quale prodotto ha il numero di articolo {number}?
+    number_of_product:
+      de: Wie lautet die Artikelnummer von {code}?
+      en: What is the article number of {code}?
+      fr: Quel est le numéro d'article de {code} ?
+      it: Qual è il numero di articolo di {code}?
 
 # Batch runner (PRD section 10, src/sfs_assistant/batch.py).
 batch:
