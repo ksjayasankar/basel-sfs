@@ -20,6 +20,10 @@ languages:
   drop_min_confidence: 0.9          # lingua confidence (0 to 1) of the top language needed to drop a page
   drop_min_letters: 200             # letters on the page needed before a drop is allowed
   drop_min_letter_ratio: 0.5        # letters / non-space characters needed; mostly numeric pages are kept
+  # Only these languages can cause a drop. Text with a broken font encoding is sometimes "detected"
+  # as a far-away language (Sesotho, Yoruba) with high confidence; such pages are kept.
+  drop_languages: [bg, bs, ca, cs, da, el, es, et, eu, fi, ga, hr, hu, is, lt, lv, mk, nb, nl, nn, pl, pt, ro, ru, sk, sl, sq, sr, sv, tr, uk]
+  max_unreadable_ratio: 0.02        # pages with a larger share of unreadable characters (U+FFFD, private use, control) are kept and marked garbled
 
 ingest:
   vision_min_chars: 60              # pages with fewer extracted characters go to Apertus vision (PRD 7.2)
@@ -37,6 +41,9 @@ ingest:
   vision_timeout_s: 300.0           # per vision call; dense tables take far longer than llm.timeout_s
   label_max_tokens: 800             # output limit for one document label (PRD 7.3)
   label_first_page_chars: 8000      # safety cap on the first page text sent for labelling
+  # Measured on 4 December 2026: with json_schema the label call often emitted whitespace until max_tokens
+  # (no JSON at all); json_object gave valid labels for the same documents. doc_type is still validated in code.
+  label_json_mode: json_object
   vision_repeat_min_chars: 300      # a transcription that repeats a block this long verbatim is cut where the loop starts
   tables_workers: 2                 # files parsed in parallel with the `tables` profile (each worker holds about 2.5 GB of Docling models)
   min_free_disk_mb: 1500            # parsing stops starting new files when the work disk has less free space (rerun to resume)
@@ -143,7 +150,7 @@ eval:
     test: SFS_test_set_5.jsonl
   judge_model: null                 # null means LLM_NAME
   judge_temperature: 0.0
-  judge_max_tokens: 200             # one verdict is a boolean plus a reason of a few words
+  judge_max_tokens: 120             # a reason of a few words plus a verdict; caps a runaway reply (judge.py)
   judge_workers: 4                  # parallel judge calls (also capped by llm.max_parallel_calls)
   judge_cache_file: judge_cache.jsonl  # inside paths.eval; verdicts keyed by model, prompt version and texts
   time_percentile: 95               # reported next to the median response time

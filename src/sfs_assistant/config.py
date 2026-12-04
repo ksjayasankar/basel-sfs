@@ -181,6 +181,8 @@ class LanguageSettings(_Strict):
     drop_min_confidence: float = Field(ge=0, le=1)
     drop_min_letters: int = Field(ge=0)
     drop_min_letter_ratio: float = Field(ge=0, le=1)
+    drop_languages: list[str] = Field(default_factory=list)
+    max_unreadable_ratio: float = Field(ge=0, le=1)
 
     @field_validator("keep")
     @classmethod
@@ -204,6 +206,7 @@ class IngestSettings(_Strict):
     vision_timeout_s: float = Field(gt=0)
     label_max_tokens: int = Field(gt=0)
     label_first_page_chars: int = Field(gt=0)
+    label_json_mode: JsonMode
     vision_repeat_min_chars: int = Field(gt=0)
     tables_workers: int = Field(ge=1)
     min_free_disk_mb: int = Field(ge=0)

@@ -54,34 +54,229 @@ class EvalSet(str, Enum):
 def ingest(
     raw: Annotated[Path | None, typer.Option("--raw", help="Raw data directory. Default: paths.raw in settings.yaml.")] = None,
     out: Annotated[Path | None, typer.Option("--out", help="Index directory. Default: paths.index in settings.yaml.")] = None,
+    only: Annotated[
+        list[str] | None, typer.Option("--only", help="Glob on the relative path; limits parse, vision and labels. Repeatable.")
+    ] = None,
+    force: Annotated[bool, typer.Option("--force", help="Ignore the parse, vision and label caches.")] = False,
+    skip_parse: Annotated[
+        bool, typer.Option("--skip-parse", help="Skip parse, vision and labels; index what their caches hold now.")
+    ] = False,
 ) -> None:
     """Read, label and index every document (PRD section 7)."""
-    _not_built("ingest", "M1 (read pages), M3 (labels, registry, index) and M6 (image pages)")
+    # Imported here so that other commands do not pay for Docling and lingua at start-up.
+    from sfs_assistant.ingest.build_index import IngestError, run_ingest
+    from sfs_assistant.model_client import ModelServerError
+
+    try:
+        settings = load_settings()
+        report = run_ingest(
+            raw if raw is not None else settings.paths.raw,
+            out if out is not None else settings.paths.index,
+            settings,
+            only=only or None,
+            force=force,
+            skip_parse=skip_parse,
+            progress=typer.echo,
+        )
+    except (ConfigError, IngestError, ModelServerError, FileNotFoundError) as error:
+        typer.echo(f"Ingest failed: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo("")
+    for line in report.summary_lines():
+        typer.echo(line)
 
 
 @app.command()
-def ask(question: Annotated[str, typer.Argument(help="The question, in DE, EN, FR or IT.")]) -> None:
-    """Answer one question with cited sources (PRD section 9)."""
-    _not_built("ask", "M4")
+def ask(
+    question: Annotated[str, typer.Argument(help="The question, in DE, EN, FR or IT.")],
+    flags: Annotated[str | None, typer.Option("--flags", help="Overrides, e.g. use_bm25=false,context_pages=6")] = None,
+    json_out: Annotated[bool, typer.Option("--json", help="Print the full AnswerResult as JSON on stdout.")] = False,
+    trace: Annotated[
+        bool, typer.Option("--trace", help="Show the context pages and each pool's ranking (titles and pages only).")
+    ] = False,
+) -> None:
+    """Answer one question with cited sources (PRD section 9). Exit code 0 for any status, 1 on an error."""
+    from sfs_assistant.pipeline import format_result, format_trace
+
+    try:
+        settings = load_settings().with_overrides(flags)
+    except ConfigError as error:
+        typer.echo(f"Configuration error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    pipeline = _load_pipeline(settings)
+    try:
+        if trace:
+            result, retrieval_trace = pipeline.answer_with_trace(question)
+        else:
+            result, retrieval_trace = pipeline.answer(question), None
+    except Exception as error:  # noqa: BLE001 - any failure is one readable line and a non-zero exit
+        typer.echo(f"Error: {type(error).__name__}: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    if json_out:
+        typer.echo(result.model_dump_json(indent=2))
+        if retrieval_trace is not None:
+            # stdout stays one JSON document; the trace goes to stderr.
+            typer.echo(format_trace(retrieval_trace), err=True)
+        return
+    if retrieval_trace is not None:
+        typer.echo(format_trace(retrieval_trace))
+        typer.echo("")
+    typer.echo(format_result(result))
+
+
+def _load_pipeline(settings: Settings) -> Any:
+    """Build the question pipeline (milestone M4). Imported here so batch and eval code loads without it."""
+    try:
+        from sfs_assistant.pipeline import Pipeline
+    except ImportError as error:
+        typer.echo(
+            f"The question pipeline cannot be loaded: {error}. "
+            "It is built in milestone M4 (src/sfs_assistant/pipeline.py).",
+            err=True,
+        )
+        raise typer.Exit(code=2) from None
+    try:
+        return Pipeline(settings)
+    except Exception as error:  # noqa: BLE001 - show any start-up failure as one readable line
+        typer.echo(f"The question pipeline failed to start: {type(error).__name__}: {error}", err=True)
+        raise typer.Exit(code=1) from None
 
 
 @app.command()
 def batch(
     file: Annotated[Path, typer.Argument(help="XLSX, CSV or JSONL file with a question column.")],
-    out: Annotated[Path, typer.Option("--out", help="Output file (XLSX; a JSONL copy is written next to it).")],
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "--out",
+            help="Output file, .xlsx or .jsonl; the other format is written next to it. Default: <input>_answers.xlsx.",
+        ),
+    ] = None,
     force: Annotated[bool, typer.Option("--force", help="Answer again questions that already have a result.")] = False,
+    flags: Annotated[str | None, typer.Option("--flags", help="Overrides, e.g. use_bm25=false,context_pages=6")] = None,
+    question_column: Annotated[
+        str | None, typer.Option("--question-column", help="Name of the question column, if it is not found by itself.")
+    ] = None,
+    id_column: Annotated[str | None, typer.Option("--id-column", help="Name of the ID column, if it is not found by itself.")] = None,
 ) -> None:
     """Answer every question in a file and record response times (PRD section 10)."""
-    _not_built("batch", "M5")
+    from sfs_assistant.batch import BatchInputError, default_output, output_paths, read_questions, run_batch
+
+    try:
+        settings = load_settings().with_overrides(flags)
+    except ConfigError as error:
+        typer.echo(f"Configuration error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    out_path = out if out is not None else default_output(file)
+    try:
+        # Check the input and the output name before the pipeline loads, so a bad file fails fast.
+        read_questions(file, settings.batch, question_column=question_column, id_column=id_column)
+        output_paths(out_path)
+    except BatchInputError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from None
+
+    pipeline = _load_pipeline(settings)
+    try:
+        run_batch(
+            file,
+            out_path,
+            pipeline.answer,
+            settings=settings.batch,
+            percentile_q=settings.eval.time_percentile,
+            force=force,
+            warm_up=pipeline.warm_up,
+            echo=typer.echo,
+            question_column=question_column,
+            id_column=id_column,
+        )
+    except BatchInputError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from None
+    except KeyboardInterrupt:
+        typer.echo("Stopped. Finished answers are saved; run the same command again to continue.", err=True)
+        raise typer.Exit(code=130) from None
 
 
 @app.command("eval")
 def eval_command(
-    set_: Annotated[EvalSet, typer.Option("--set", help="Practice set to evaluate.")],
+    set_: Annotated[EvalSet | None, typer.Option("--set", help="Practice set to evaluate.")] = None,
     flags: Annotated[str | None, typer.Option("--flags", help="Overrides, e.g. use_bm25=false,context_pages=6")] = None,
+    compare: Annotated[
+        bool, typer.Option("--compare", help="Compare saved runs side by side: sfs eval --compare RUN [RUN ...]. No RUN: all.")
+    ] = False,
+    list_: Annotated[bool, typer.Option("--list", help="List the saved runs.")] = False,
+    runs: Annotated[list[str] | None, typer.Argument(help="Runs for --compare: names, unique name prefixes or paths.")] = None,
 ) -> None:
-    """Evaluate on a practice set and save the run (PRD section 11)."""
-    _not_built("eval", "M5")
+    """Evaluate on a practice set and save the run, or list and compare saved runs (PRD section 11)."""
+    from sfs_assistant.eval.judge import Judge
+    from sfs_assistant.eval.report import compare_runs, format_run_list, list_runs, resolve_run
+    from sfs_assistant.eval.run_eval import load_eval_items, run_eval
+
+    try:
+        settings = load_settings()
+    except ConfigError as error:
+        typer.echo(f"Configuration error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    eval_root = settings.paths.eval
+
+    if list_:
+        typer.echo(format_run_list(list_runs(eval_root)))
+        return
+    if compare:
+        try:
+            paths = [resolve_run(name, eval_root) for name in runs] if runs else [run.path for run in list_runs(eval_root)]
+        except ValueError as error:
+            typer.echo(str(error), err=True)
+            raise typer.Exit(code=1) from None
+        if not paths:
+            typer.echo("No saved eval runs to compare.")
+            return
+        typer.echo(compare_runs(paths))
+        return
+    if runs:
+        typer.echo("Run names are only used with --compare.", err=True)
+        raise typer.Exit(code=2)
+    if set_ is None:
+        typer.echo("Give --set train, extra or test; or --list; or --compare RUN [RUN ...].", err=True)
+        raise typer.Exit(code=2)
+
+    try:
+        settings = settings.with_overrides(flags)
+        set_path = settings.eval.set_path(set_.value)
+        if not set_path.is_file():
+            raise ConfigError(f"The {set_.value} set file {set_path} does not exist (eval.set_files in settings.yaml).")
+        client = ApertusClient(settings)
+        judge = Judge(
+            client,
+            model=settings.judge_model(),
+            temperature=settings.eval.judge_temperature,
+            max_tokens=settings.eval.judge_max_tokens,
+            workers=settings.eval.judge_workers,
+            cache_path=eval_root / settings.eval.judge_cache_file,
+        )
+    except ConfigError as error:
+        typer.echo(f"Configuration error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    items = load_eval_items(set_path)
+    pipeline = _load_pipeline(settings)
+    try:
+        run_eval(
+            set_name=set_.value,
+            items=items,
+            answer_fn=pipeline.answer,
+            judge=judge,
+            settings=settings,
+            flags=flags,
+            out_root=eval_root,
+            set_path=set_path,
+            warm_up=pipeline.warm_up,
+            test_run=set_ is EvalSet.test,
+            echo=typer.echo,
+        )
+    except KeyboardInterrupt:
+        typer.echo("Stopped. Answers finished so far are in the run directory's answers.jsonl.", err=True)
+        raise typer.Exit(code=130) from None
 
 
 @app.command()
