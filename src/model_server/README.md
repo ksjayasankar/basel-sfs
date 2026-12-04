@@ -97,16 +97,20 @@ and the `Dockerfile` builds from this folder only. The image downloads the model
 time (about 10.7 GB for EmbeddingGemma 2, Qwen3-Reranker-4B and -0.6B) and runs with
 `HF_HUB_OFFLINE=1`, so a wake from sleep only loads from local disk.
 
-```python
-from huggingface_hub import HfApi
+```bash
+# .env holds HF_TOKEN (Write role) and MODEL_SERVER_TOKEN
+uv run python src/model_server/deploy_space.py --name sfs-model-server --hardware a10g-small
+```
 
-api = HfApi()  # logged in with a token that can write to the namespace
-repo = "<namespace>/sfs-model-server"
-api.create_repo(repo, repo_type="space", space_sdk="docker", private=True, exist_ok=True)
-api.add_space_secret(repo, "MODEL_SERVER_TOKEN", "<long random token>")
-api.upload_folder(repo_id=repo, repo_type="space", folder_path="src/model_server",
-                  ignore_patterns=["__pycache__/*", "*.pyc"])
-api.request_space_hardware(repo, "a10g-small", sleep_time=1800)  # 24 GB GPU, sleep after 30 idle minutes
+`deploy_space.py` creates the private Space with its GPU, the sleep time and the
+`MODEL_SERVER_TOKEN` secret in one call, uploads this folder and prints the Space id and the
+value for `MODEL_SERVER_URL`. The GPU must be requested at creation: on an account without a PRO
+subscription, a Docker Space created on free hardware is refused with HTTP 402. The first build
+took about 3 minutes and the first start about 7 minutes (4 December 2026, `a10g-small`). Then:
+
+```bash
+export MODEL_SERVER_TOKEN=... HF_TOKEN=...
+uv run python src/model_server/check_server.py --url https://<namespace>-sfs-model-server.hf.space
 ```
 
 - Hardware: `a10g-small` (A10G, 24 GB) or `l4x1` (L4, 24 GB).

@@ -89,8 +89,9 @@ While they edit, the full test suite can fail to load (at 17:44, `tests/test_reg
 2. **Split header.** The "Products to combine with" tables show the header `Product | Description | code`. Cells are all present.
 3. **Response time.** Answer call 4.1 seconds plus re-ranking. The 5 second goal is at risk. Candidates for M7: the small re-ranker, smaller pools, shorter pages for the re-ranker, shorter reasoning field.
 4. **Clarify replies** sometimes list product facts and do not name what is missing. `not_documented` replies cite nothing.
-5. **Label types differ from folder types.** Labels call 14 documents catalogues while the Catalogues folder has 3 files. Check at the rebuild which type the index uses.
-6. **Laptop.** 16 GB memory, heavy swap. Disk had 0.12 GB free once today; now about 22 GB. Do not run `uv cache prune` while `uv run` jobs are active.
+5. **Label types differ from folder types in 41 documents.** Checked: the changes are right (ETA files, catalogue chapters and operating instructions attached to FR Infos). PRD 7.3 allows it. The 2017 catalogue chapters now count as catalogues, so their article numbers enter the registry: watch the conflict count at the rebuild.
+6. **Label dates.** 49 labels are dated 2026 and 144 have no date. The label coder is checking whether the 2026 dates are printed in the documents or guessed.
+7. **Laptop.** 16 GB memory, heavy swap. Disk had 0.12 GB free once today; now about 22 GB. Do not run `uv cache prune` while `uv run` jobs are active.
 
 ## Next steps, in order
 
@@ -100,7 +101,7 @@ While they edit, the full test suite can fail to load (at 17:44, `tests/test_reg
 4. M5: `uv run sfs eval --set train`, then `uv run sfs batch` on a practice file.
 5. M6: compare ten table cells from vision pages with their page images.
 6. M7: flag comparisons with `uv run sfs eval --compare`. Include the re-ranker, pool sizes, the glossary and response time. Update the defaults to the best run.
-7. Finish: README run steps, fill `config/glossary.yaml`, remove the status note in `flow.md`, remove product names from code comments, move the Space deploy script into the repo.
+7. Finish: README run steps, fill `config/glossary.yaml`, remove the status note in `flow.md`, remove product names from code comments.
 
 ## Rules that must hold
 
@@ -124,7 +125,7 @@ While they edit, the full test suite can fail to load (at 17:44, `tests/test_reg
 | Index | `data/index/`: `sfs.db`, `text_vecs.npy`, `bm25/` |
 | Eval runs | `data/eval/<time>-<set>/` |
 | Settings | `config/settings.yaml`, `sources.yaml`, `handoffs.yaml`, `glossary.yaml`, `domain_notes.md` |
-| Space deploy script | Session scratch folder for now; the manual steps are in `src/model_server/README.md` |
+| Space deploy script | `src/model_server/deploy_space.py`; steps in `src/model_server/README.md` |
 
 ## Pick up after a break
 
