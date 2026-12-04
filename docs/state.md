@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** when the answer field order fix is committed, run the lookup check and the train set on the full index (`uv run sfs eval --set lookup`, `uv run sfs eval --set train`). About 20 minutes.
+**Next action:** wait for the two coders' reports (prompt pass, pinned overview page), rerun their checks, commit, then run `uv run sfs eval --set train` and `uv run sfs eval --set lookup` once on an idle gateway for honest times.
 
-Written 4 December 2026, 17:45. Updated 18:35: the full index is built. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 18:50: full index built, field order fixed, batch runner checked. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -21,7 +21,7 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | M2 Model server on the GPU | Done, commits `7bb22cd`, `7a8ceae` | All checks of `src/model_server/check_server.py` pass on the A10G. A German question ranks the matching English passage first |
 | M3 Labels, registry, index | Done on the full index (built 18:32) | Article number 2156413 resolves to BS-6,1×300, page 2 of "Product Sheet BS-6,1". 649 documents, 5,780 pages, 463 products, 789 article numbers. Opens in 0.13 s |
 | M4 Question pipeline and `sfs ask` | Code committed (`cbc410d`). **Not passed yet** | Price question: `not_documented` with the sales pointer. Vague sleeve question: `clarify`. Length question: right page and article number, but in one of my runs Apertus named 280 mm as the longest length (the table says 300 mm) |
-| M5 Eval and batch | Eval half done on the real pipeline (`8f3e488`). Batch still to run | `uv run sfs eval --set train` prints the metric table (first run 17:52). Waiting: `uv run sfs batch` on a practice file |
+| M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:45) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | Not started | Waiting: table of runs, defaults updated |
 | M8 UI and API | Teammates | |
@@ -54,17 +54,19 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `6aadadf` | Vision transcription and document labels |
 | `b5e0737` | Index build: native page text wins over vision text |
 | `d0c5447` | Lookup check: `sfs eval --set lookup` |
+| `bf2141e` | Full index built; 4 pages per embedding request |
+| `15de1ae` | Answer JSON fields get wire names that sort in the intended order |
 
 ## Running now, not yet committed
 
 Two coders work in the same folder with separate file lists. Each one's work is reviewed, its checks are run again, and only then committed.
 
 1. **Pinned documents and paired comparison.** Files: `src/sfs_assistant/retrieval/context.py`, `pipeline.py`, `eval/`. A setting `retrieval.pinned_doc_types` puts the overview page first in every context; measured off and on before it becomes a default. `sfs eval --compare` gets a per-question view for judged runs.
-2. **Answer field order.** Files: `src/sfs_assistant/answer/schema.py`, `prompt.py`, `generate.py`, `llm.py`, their tests. The gateway writes JSON keys in alphabetical order, so the model wrote `answer` before `reasoning` and `status`. The fields get wire names that sort in the intended order. Scope: rename and measure only, no prompt tuning.
+2. **Prompt pass, decided by measurement.** Files: `src/sfs_assistant/answer/`, `config/domain_notes.md`, the `answer` settings. Steps in order, each kept only if the lookup check and the two judged sets support it: table rows for the asked article number or code found in code and shown before the context; column names in the domain notes ("Material no." is the article number, PU is the pack unit); status rules (ask back only when the documents would answer; "we do not supply X" is a refusal); two more sentences of neighbouring facts; reasoning of at most 40 words; pages read from images marked as transcriptions.
 
 On hold after the review: the guarantee for a product's own document (built, then reverted), prompt tuning for statuses and completeness, any new table format.
 
-The last clean full test run: 754 passed (18:12).
+The last clean full test run: 785 passed (18:36).
 
 ## First real eval (10 training questions, first index, 17:52)
 
@@ -75,6 +77,10 @@ Run folder `data/eval/20261204-175153-train/`. The index had no catalogues and e
 - Median 15.8 seconds: re-rank 6.4, answer call 8.8.
 - The three source misses (FS-004, FS-030, FS-032) all need page 1 of the system overview, whose indexed text was an invented vision transcription.
 - Four of the eight missing facts were in the context: the answers are too short. Two statuses are wrong because of prompt rules (a load calculation question became `clarify`; "do you supply X" became `answer`).
+
+## Answer field order (commit `15de1ae`)
+
+The gateway writes JSON keys in alphabetical order. The fields are now sent as `a_reasoning, b_status, c_handoff, d_answer, e_used_pages, f_confidence`, so the model reasons first. Measured on 14 fixed contexts, 12 runs each: 84 of 168 right before, 101 after. Not uniform: the longest-length question went from 7 to 12 of 12 and two vague questions now ask back, but two table questions got worse (5 to 0, 12 to 0) because the model writes a wrong summary of the table first. A bare article number is still read from the neighbouring row. Replies are 35 to 100 tokens longer, which costs 1 to 3 seconds.
 
 ## Lookup check, baseline (first index, 18:19)
 
