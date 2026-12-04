@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** look at the page: `uv run sfs serve`, then open `http://127.0.0.1:8000/` and ask two or three questions. About 5 minutes.
+**Next action:** nothing needed from you now. The React port is being built; I show you the result next to v1 when it is verified. If you want to look at v1 meanwhile: `uv run sfs serve`, then `http://127.0.0.1:8000/`.
 
-**State:** all 7 build steps done; fine-tuning is next. The team's UI runs unchanged on the real pipeline: seen in a real browser with a right answer, its source card and a refusal. The log defect found in review is fixed (no question text reaches the server log). The flag comparison table (M7) exists; no default was changed. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked).
+**State:** the v1 UI runs unchanged on the real pipeline. Now in progress: the port of the UI to React (phase 1 of 2), on the owner's request, so that edge cases can be handled; `sfs serve` keeps serving v1 until the React version is verified. After the port: edge cases, then fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and v1 UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## React port of the UI (5 Dec, 00:15)
+
+1. The UI is ported to React with TypeScript and Vite. Reason: the owner's words: "port the ui to react so that every edge cases can be covered. do the porting first."
+2. It is a port, not a redesign: the same stylesheet, class names, storage keys and addresses. Reason: the owner called v1 "crazy good"; and with the same class names one browser check proves both versions.
+3. The React UI has no mock mode and no canned answers; a reply with an unknown status is shown as an error. Reason: the PRD forbids hardcoded answers, and v1's default would show a refusal in unknown words as a green answer.
+4. The build output is committed. Reason: `sfs serve` must show the page on a machine without Node, such as a judge's.
+5. `sfs serve` keeps serving v1 until the React version has been seen next to it in a real browser. Reason: a working demo is never replaced by an unverified one.
 
 ## UI connected, comparison table read (4 Dec, 23:57)
 
@@ -199,4 +207,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** look at the page: `uv run sfs serve`, then `http://127.0.0.1:8000/`. About 5 minutes.
+**Next:** nothing needed from you now; the React port is being built. About 1 hour.

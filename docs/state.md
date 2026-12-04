@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** the owner looks at the page: `uv run sfs serve`, open `http://127.0.0.1:8000/`. Then fine-tuning with the owner, starting from the comparison table (section "Flag comparison runs") and the parked list. Nothing is running and nothing is uncommitted.
+**Next action:** when the React port coder reports phase 1 (due by about 01:20), review it: typecheck, tests, build, then the same browser check as for v1 and screenshots side by side with v1. Then phase 2 (the 3D welcome stage). Then, with the owner: edge cases. `sfs serve` keeps serving the v1 UI until the React version is verified.
 
-Written 4 December 2026, 17:45. Updated 23:59: every build step is done. The team's UI runs unchanged on the real pipeline; the log defect is fixed; the flag comparison table exists. Next is fine-tuning with the owner. Code freeze is Saturday 5 December, 12:00, about 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 5 December, 00:15: the v1 UI runs on the real pipeline; the owner asked for a port of the UI to React, which is in progress. Code freeze is today, Saturday 5 December, 12:00, under 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -74,9 +74,28 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 23:59: nothing. No coder, no eval, no batch, no server. The working tree is clean. `uv run pytest -q` gives 914 passed.
+Checked at 00:15 on 5 December. One coder runs: **the React port of the UI, phase 1** (started 00:17, report due by about 01:20). It works only inside `src/ui-react/`. No eval, no batch, no server.
 
-The log defect is fixed and committed. My review of `6863f2c` had found question text in the server log: the web server's access log prints the address of every request, and the UI's deep link `/?q=<question>` carries the question in the address. Now the web server's own access log is off and one line per request holds method, path without the query string, status and duration. Checked in a real browser through the deep link: 0 log lines with a question word or a query string. The message of commit `6863f2c` still says the log held no question text; for deep links that sentence was wrong.
+## React port of the UI (started 5 December, 00:17)
+
+The owner's words (5 December, about 00:10): "ok, so this version is crazy good for v1. now, you need to port the ui to react so that every edge cases can be covered. do the porting first."
+
+Order: (1) the port, at parity with v1; (2) edge cases, with the owner. Decisions I took for the port (the owner had said "You can take the call for me" on the earlier ones; these are mine and can be changed):
+
+| Point | Decision |
+|---|---|
+| Stack | Vite, React, TypeScript in strict mode. No UI kit, no state library. Tests with Vitest and React Testing Library |
+| Place | Source in `src/ui-react/`. Build output in `src/ui-react/dist/`, committed, so the page works on a machine without Node |
+| Look | The v1 stylesheet is reused with the same class names and ids. A port, not a redesign |
+| Storage and addresses | Same as v1: `sfs.lang`, `sfs.chats`, `?api=`, `?lang=`, `?q=`, `#batch`. A browser that used v1 keeps its chats |
+| Mock mode | None in React, and no canned answer anywhere in it. Without a backend the chat shows an error. The example questions of the welcome screen are kept |
+| Unknown reply | v1 shows a reply with an unknown status as a green "answer found". React shows an error. This is the one deliberate difference |
+| 3D welcome | Phase 2. three.js stays at version 0.149.0, the version the scene was written for. Phase 1 has the welcome screen in the text form v1 uses when a browser has no WebGL |
+| Switch-over | `sfs serve` keeps serving v1 (`src/ui/`) until I have seen the React version in a real browser next to v1. Then `serve.ui_dir` changes |
+
+What phase 1 covers: shell and mobile drawer, language switch, composer, sending, answer with status chip, citation buttons and source cards, copy, chat history, views, the text welcome, the complete batch run with both exports, and tests for all of it.
+
+**A check I tried and that was refused, rightly:** before the port I wanted to count, without printing any text, whether a held-out test question appears among the UI's example questions. The tool layer refused, because the script would have opened the test set, and the rule is that nothing but `sfs eval --set test` opens it. I did not work around it. Consequence: I do not read the UI's example question texts myself, and the coder was told not to put them into its report.
 
 ## The team's UI and how it is connected (commit `6863f2c`, 4 December, 23:55)
 
@@ -303,7 +322,8 @@ The owner's words: "after they are done, dont work on any more fixing. finish th
    2. Done (21:48, numbers in "Closing run"). It was: one closing run on the committed state, one job at a time: `uv run pytest -q`; `uv run sfs ask` for the three example questions of PRD section 13; `uv run sfs eval --set train`; `uv run sfs eval --set extra`; `uv run sfs eval --set lookup`; `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx --force`. Write the numbers into this file as the pipeline's baseline.
    3. Done (`461280e`, `a565134`): `flow.md` and the picture are redrawn. This file and `decisions.md` are updated when the closing run ends.
 3. **UI integration, with the owner.** In progress since 22:56. The owner named the UI at 23:38 and said: copy it exactly as it is and connect our API to it. Copied (`7410d66`); the connection is being built, see "The team's UI and how it is connected".
-4. **Perfecting** (the owner at 23:38: "then we finetune everything after"). Everything in the next section, together with the owner.
+4. **React port of the UI** (the owner on 5 December, about 00:10): first the port, then edge cases. See "React port of the UI".
+5. **Perfecting** (the owner at 23:38: "then we finetune everything after"). Everything in the next section, together with the owner.
 
 ## Parked for the perfecting phase
 
@@ -374,4 +394,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** the owner opens the page (`uv run sfs serve`, `http://127.0.0.1:8000/`). About 5 minutes. Then fine-tuning.
+**Next:** review phase 1 of the React port when its coder reports (due by about 01:20). About 30 minutes.
