@@ -38,6 +38,7 @@ export function checkReply(body: unknown, elapsedMs: number): AskReply | AskErro
   if (!isObject(body)) return { kind: "malformed", reason: "the reply is not an object" };
   if (!(REPLY_STATUSES as readonly unknown[]).includes(body.status)) return { kind: "bad_status", status: body.status };
   if (typeof body.answer !== "string") return { kind: "malformed", reason: "no answer text" };
+  if (!body.answer.trim()) return { kind: "malformed", reason: "empty answer text" };
   if (!Array.isArray(body.sources)) return { kind: "malformed", reason: "sources is not a list" };
   const sources: Source[] = [];
   for (const raw of body.sources) {
@@ -116,17 +117,24 @@ export async function ask(question: string, language: string, opts: AskOptions):
   }
 }
 
-/** The short reason v1 puts in brackets after its error text. */
+/** Longest server `detail` shown in the bracket after the status code. */
+export const MAX_DETAIL = 80;
+
+/** The technical reason in brackets after the sentence (v1 kept only this part). */
 export function errorReason(error: AskError): string {
   switch (error.kind) {
     case "timeout":
       return "timeout";
     case "aborted":
-      return "aborted";
+      return "stopped";
+    case "interrupted":
+      return "interrupted";
     case "network":
       return error.message;
-    case "http":
-      return `HTTP ${error.status}`;
+    case "http": {
+      const d = error.detail?.replace(/\s+/g, " ").trim();
+      return d && d.length <= MAX_DETAIL ? `HTTP ${error.status}: ${d}` : `HTTP ${error.status}`;
+    }
     case "bad_status":
       return `unknown status ${JSON.stringify(error.status) ?? String(error.status)}`;
     case "malformed":
@@ -134,14 +142,50 @@ export function errorReason(error: AskError): string {
   }
 }
 
-/** v1's error line: the dictionary's `error` text and the reason. */
-export const errorText = (errorMessage: string, error: AskError): string => `${errorMessage} (${errorReason(error)})`;
+/** The texts the error sentences come from (a subset of the dictionary). */
+export interface ErrorTexts {
+  errTimeout: (seconds: number) => string;
+  errNetwork: string;
+  errUnavailable: string;
+  errRejected: string;
+  errHttp: string;
+  errUnreadable: string;
+  errInterrupted: string;
+  errStopped: string;
+}
+
+/** The sentence for one kind of failure. */
+export function errorSentence(texts: ErrorTexts, error: AskError): string {
+  switch (error.kind) {
+    case "timeout":
+      return texts.errTimeout(Math.round(error.timeoutMs / 1000));
+    case "network":
+      return texts.errNetwork;
+    case "http":
+      return error.status === 503 ? texts.errUnavailable : error.status === 422 ? texts.errRejected : texts.errHttp;
+    case "bad_status":
+    case "malformed":
+      return texts.errUnreadable;
+    case "interrupted":
+      return texts.errInterrupted;
+    case "aborted":
+      return texts.errStopped;
+  }
+}
+
+/** The full error line: the sentence, then the technical reason in brackets. */
+export const errorText = (texts: ErrorTexts, error: AskError): string => `${errorSentence(texts, error)} (${errorReason(error)})`;
 
 /** The turn / batch-row result of an outcome (drops `result`, which is not kept in the browser). */
-export function toTurnResult(outcome: AskOutcome, errorMessage: string): TurnResult {
+export function toTurnResult(outcome: AskOutcome, texts: ErrorTexts): TurnResult {
   if (outcome.ok) {
     const { status, answer, sources, response_time_ms, llm_used } = outcome.reply;
     return llm_used === undefined ? { status, answer, sources, response_time_ms } : { status, answer, sources, response_time_ms, llm_used };
   }
-  return { status: "error", answer: errorText(errorMessage, outcome.error), sources: [], response_time_ms: outcome.elapsedMs, error: outcome.error };
+  return errorResult(texts, outcome.error, outcome.elapsedMs);
+}
+
+/** An error result: the stored text is the line in the language of the moment; the typed error is kept beside it. */
+export function errorResult(texts: ErrorTexts, error: AskError, elapsedMs = 0): TurnResult {
+  return { status: "error", answer: errorText(texts, error), sources: [], response_time_ms: elapsedMs, error };
 }

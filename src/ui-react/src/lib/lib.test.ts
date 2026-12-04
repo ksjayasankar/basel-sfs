@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { exportRows, stamp, summarize, toCsv, toJson, type BatchRow } from "./batchExport";
 import { fmtTime } from "./format";
-import { parseQuestions, splitCsv } from "./questions";
+import { detectSeparator, parseCsv, parseQuestions } from "./questions";
 import { hasPage, pageLabel, srcLabel } from "./sources";
-import { splitCodes, tokenizeAnswer } from "./text";
+import { MAX_CODE_LENGTH, splitCodes, tokenizeAnswer } from "./text";
 
 // v1's helpers (src/ui/app.js), as reference for the HTML they produced
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -46,6 +46,16 @@ describe("product codes", () => {
   });
 });
 
+describe("long codes (E8)", () => {
+  it("keeps a product code on one line but not a token longer than a code can be", () => {
+    const long = "AB-" + "1".repeat(MAX_CODE_LENGTH);
+    expect(splitCodes(`see ${long} and AB-6,1`)).toEqual([
+      { kind: "text", text: `see ${long} and ` },
+      { kind: "code", text: "AB-6,1" },
+    ]);
+  });
+});
+
 describe("answer marks", () => {
   it("turns [n] into a citation only when n is a source number", () => {
     const toks = tokenizeAnswer("Length 300 mm [1]. Price unknown [3]. See AB-6,1 [2]", new Set([1, 2]));
@@ -84,8 +94,10 @@ describe("parseQuestions", () => {
       { id: 2, question: "second line" },
     ]);
   });
-  it("reads a CSV file with a question column, quotes and either separator", () => {
-    const csv = 'ID;Question;Note\r\nQ-1;"Size, length ""300""?";x\r\nQ-2,Plain?,y\r\n\r\nQ-3;;z';
+  // changed in edge-case round 1 (E7): the separator is detected from the header, so a line that uses another
+  // separator than the header is one cell (v1 split every line on both comma and semicolon)
+  it("reads a CSV file with a question column, quotes and the header's separator", () => {
+    const csv = 'ID;Question;Note\r\nQ-1;"Size, length ""300""?";x\r\nQ-2;Plain?;y\r\n\r\nQ-3;;z';
     expect(parseQuestions(csv, "list.csv")).toEqual([
       { id: "Q-1", question: 'Size, length "300"?' },
       { id: "Q-2", question: "Plain?" },
@@ -106,8 +118,34 @@ describe("parseQuestions", () => {
     ]);
     expect(parseQuestions("   ")).toEqual([]);
   });
-  it("splits CSV cells", () => {
-    expect(splitCsv('a, "b;c" ;"d""e"')).toEqual(["a", "b;c", 'd"e']);
+  it("parses CSV records per RFC 4180 (E7)", () => {
+    expect(parseCsv('a, "b;c" ,"d""e"\r\n"line\nbreak",x\n\n', ",")).toEqual([
+      ["a", "b;c", 'd"e'],
+      ["line\nbreak", "x"],
+    ]);
+  });
+  it("detects comma, semicolon and tab from the header (E7)", () => {
+    expect(detectSeparator("ID,Question")).toBe(",");
+    expect(detectSeparator("ID;Question;Note")).toBe(";");
+    expect(detectSeparator("ID\tQuestion")).toBe("\t");
+    expect(detectSeparator('"ID;x",Question')).toBe(",");
+    expect(detectSeparator("Question")).toBe(",");
+  });
+  it("reads semicolon and tab files with a BOM, CRLF and line breaks inside quotes (E7)", () => {
+    const de = '\uFEFF id ; QUESTION ;Notiz\r\nQ-1;"Wie lang;\r\nwie breit?";x\r\nQ-2;Kurz?;y\r\n';
+    expect(parseQuestions(de, "Liste.CSV")).toEqual([
+      { id: "Q-1", question: "Wie lang; wie breit?" },
+      { id: "Q-2", question: "Kurz?" },
+    ]);
+    expect(parseQuestions("Question\tID\nA, B?\t7\n", "t.csv")).toEqual([{ id: "7", question: "A, B?" }]);
+  });
+  it("strips a byte order mark before JSON and text (E7)", () => {
+    expect(parseQuestions('\uFEFF{"ID": "Q-1", "Question": "A?"}', "x.jsonl")).toEqual([{ id: "Q-1", question: "A?" }]);
+    expect(parseQuestions("\uFEFFA?\nB?", "x.txt")).toEqual([
+      { id: 1, question: "A?" },
+      { id: 2, question: "B?" },
+    ]);
+    expect(parseQuestions('{"Question": "two\\nlines"}', "x.jsonl")).toEqual([{ id: 1, question: "two lines" }]);
   });
 });
 
@@ -131,8 +169,8 @@ describe("batch export", () => {
     ]);
     expect(toJson(rows)).toBe(JSON.stringify(exportRows(rows), null, 2));
   });
-  it("never counts a failed request as answered", () => {
-    expect(summarize(rows)).toEqual({ done: 2, answer: 1, clarify: 0, notFound: 0, failed: 1, avgMs: 625 });
+  it("never counts a failed request as answered, nor in the average time (E6b)", () => {
+    expect(summarize(rows)).toEqual({ done: 2, answer: 1, clarify: 0, notFound: 0, failed: 1, avgMs: 1234 });
     expect(summarize([]).avgMs).toBeNull();
   });
   it("stamps file names as v1", () => {

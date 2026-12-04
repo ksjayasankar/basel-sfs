@@ -76,7 +76,8 @@ export interface AskReply {
 /** Every way a request can fail. */
 export type AskError =
   | { kind: "timeout"; timeoutMs: number }
-  | { kind: "aborted" }
+  | { kind: "aborted" } // stopped by the user (batch run)
+  | { kind: "interrupted" } // pending when the page was closed: the reply never came back
   | { kind: "network"; message: string }
   | { kind: "http"; status: number; detail?: string }
   | { kind: "bad_status"; status: unknown }

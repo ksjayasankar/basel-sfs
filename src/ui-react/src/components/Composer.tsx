@@ -1,6 +1,5 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { useI18n } from "../i18n/I18nProvider";
-import { QUESTION_ARIA } from "../i18n/static";
 import { IconSend } from "./icons";
 import { ModeText } from "./ModeText";
 
@@ -86,7 +85,7 @@ export function Composer({ busy, modeText, onSend, ref }: Props) {
             ref={input}
             rows={1}
             placeholder={t("placeholder")}
-            aria-label={QUESTION_ARIA}
+            aria-label={t("questionLabel")}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={onKeyDown}

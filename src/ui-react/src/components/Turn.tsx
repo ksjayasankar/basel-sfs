@@ -10,15 +10,21 @@ interface Props {
   tid: number;
   /** Scroll this turn to the top of the view when it appears (the question just sent). */
   scrollOnMount: boolean;
+  onRetry?: () => void;
+  busy?: boolean;
 }
 
 /** One question and its reply (or the typing indicator while the reply is pending). */
-export function Turn({ turn, tid, scrollOnMount }: Props) {
+export function Turn({ turn, tid, scrollOnMount, onRetry, busy }: Props) {
   const { t } = useI18n();
   const el = useRef<HTMLElement>(null);
   // a reply that arrives while this turn is on screen is revealed word by word; a stored one is shown at once
-  const sawPending = useRef(turn.res === null);
+  const sawPending = useRef(false);
   const reveal = useRef<boolean | null>(null);
+  if (turn.res === null) {
+    sawPending.current = true; // also after a retry
+    reveal.current = null;
+  }
   if (turn.res && reveal.current === null) reveal.current = sawPending.current && !prefersReducedMotion();
 
   useLayoutEffect(() => {
@@ -30,9 +36,9 @@ export function Turn({ turn, tid, scrollOnMount }: Props) {
       <div className="msg user"><div className="bubble">{turn.q}</div></div>
       <div className="msg bot">
         <span className="avatar" aria-hidden="true"></span>
-        <div className="msg-body" aria-live="polite">
+        <div className="msg-body">
           {turn.res ? (
-            <Reply res={turn.res} tid={tid} reveal={!!reveal.current} />
+            <Reply res={turn.res} tid={tid} reveal={!!reveal.current} onRetry={onRetry} busy={busy} />
           ) : (
             <div className="typing">
               <span className="dots" aria-hidden="true"><i></i><i></i><i></i></span>

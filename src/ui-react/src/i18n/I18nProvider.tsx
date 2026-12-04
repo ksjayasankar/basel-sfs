@@ -18,6 +18,8 @@ export function makeT(lang: Lang): T {
 
 interface I18nValue {
   lang: Lang;
+  /** The whole dictionary of the current language (for example as error texts). */
+  dict: Dict;
   setLang: (lang: Lang) => void;
   t: T;
 }
@@ -33,7 +35,7 @@ export function I18nProvider({ children, initial }: { children: ReactNode; initi
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
-  const value = useMemo(() => ({ lang, setLang, t: makeT(lang) }), [lang, setLang]);
+  const value = useMemo(() => ({ lang, dict: DICTS[lang], setLang, t: makeT(lang) }), [lang, setLang]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

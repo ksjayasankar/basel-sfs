@@ -45,7 +45,7 @@ npm run build             # type check, then build into dist/
 | `src/components/` | Sidebar, Topbar, Composer, Turn, Reply, AnswerText, SourceList, Welcome, Batch |
 | `src/scene/` | The 3D welcome scene (three.js 0.149.0), moved unchanged from v1; see its own `README.md` |
 | `src/examples.ts` | The example questions of the welcome screen (from the public training set) |
-| `src/styles.css` | The v1 stylesheet, byte for byte |
+| `src/styles.css` | The v1 stylesheet, byte for byte, plus one marked block at the end (edge cases round 1) |
 
 Logic that can be tested without a browser lives in `src/lib/` and `src/api/`, not in components.
 
@@ -64,6 +64,17 @@ Logic that can be tested without a browser lives in `src/lib/` and `src/api/`, n
 4. An open source card stays open when the language is switched.
 5. Stored chats are checked when read; an unreadable entry is dropped instead of breaking the page.
 6. three.js is part of the build; nothing is loaded from another site.
+7. Every kind of failure has its own sentence in four languages (timeout with its seconds, server not reachable, service temporarily unavailable on HTTP 503, question rejected on 422, other HTTP error, unreadable reply, interrupted, stopped), with the technical reason in brackets; the "Error" chip and the question field's label are translated.
+8. An error turn has a "Retry" button: the same question again in the same turn. It waits while another question runs.
+9. A turn that was still waiting when the page was closed shows as the error "interrupted" after a reload, not as endless typing dots.
+10. A reply whose answer text is empty (any status) is an unreadable reply, never a green chip with nothing under it.
+11. A finished reply is announced to screen readers through one polite live region (`#announce`); the typing dots are not.
+12. Copy falls back to the hidden-field method when the Clipboard API is missing (plain http from another machine), and says "Copy failed" if that fails too.
+13. Batch run: "Stop" cancels the question in flight at once; the table and both exports then hold exactly the finished rows, and the progress says where the run stopped. The average time counts only rows with a reply; failed requests get their own summary card. Exports wait until the run is over. An empty or unreadable file gives a message.
+14. Question files: byte order mark stripped; CSV read per RFC 4180 (quotes, separators and line breaks inside quotes) with the separator detected from the header line (comma, semicolon or tab); a line break inside a question becomes a space.
+15. Long product-code-like tokens (over 32 characters) may wrap; long file names and addresses wrap in source cards and in the batch table.
+16. When the browser's storage quota is exceeded, the oldest chats are left out of `sfs.chats` until the rest fits; without `localStorage` the chat works for the session.
+17. An inline favicon, so the page requests no icon file.
 
 ## Rules for the 3D stage
 

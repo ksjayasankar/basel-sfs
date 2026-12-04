@@ -1,4 +1,4 @@
-import type { Source, TurnStatus } from "../api/types";
+import type { AskError, Source, TurnStatus } from "../api/types";
 import { srcLabel } from "./sources";
 
 /** One row of the batch table: the question, and the result once it has come back. */
@@ -10,6 +10,7 @@ export interface BatchRow {
   sources?: Source[];
   response_time_ms?: number;
   llm_used?: boolean;
+  error?: AskError;
 }
 
 export interface ExportRow {
@@ -62,11 +63,11 @@ export interface BatchSummary {
   avgMs: number | null;
 }
 
-/** Counts for the summary cards. A failed request is never "answered". Average over all finished rows, as v1. */
+/** Counts for the summary cards. A failed request is never "answered"; the average counts only rows with a reply. */
 export function summarize(rows: readonly BatchRow[]): BatchSummary {
   const done = rows.filter((r) => r.status);
   const count = (s: TurnStatus) => done.filter((r) => r.status === s).length;
-  const times = done.map((r) => r.response_time_ms).filter((x): x is number => x != null);
+  const times = done.filter((r) => r.status !== "error").map((r) => r.response_time_ms).filter((x): x is number => x != null);
   return {
     done: done.length,
     answer: count("answer"),

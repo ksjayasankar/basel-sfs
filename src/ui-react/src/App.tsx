@@ -4,12 +4,13 @@ import { Batch } from "./components/Batch";
 import { Composer, type ComposerHandle } from "./components/Composer";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
+import { resultText, statusLabel } from "./components/Reply";
 import { Turn } from "./components/Turn";
 import type { View } from "./components/types";
 import { Welcome } from "./components/Welcome";
 import { useI18n } from "./i18n/I18nProvider";
 import { hasFinePointer, newChatId } from "./lib/browser";
-import { addTurn, removeChat, setTurnResult, useChats, type ChatTurn } from "./state/chats";
+import { addTurn, removeChat, replaceTurn, setTurnResult, useChats, type ChatTurn } from "./state/chats";
 
 const viewFromHash = (): View => (location.hash === "#batch" ? "batch" : "chat");
 
@@ -20,7 +21,7 @@ interface Props {
 }
 
 export function App({ apiBase: apiBaseProp, timeoutMs = DEFAULT_TIMEOUT_MS }: Props) {
-  const { t, lang } = useI18n();
+  const { t, lang, dict } = useI18n();
   const apiBase = useMemo(() => apiBaseProp ?? apiBaseFrom(), [apiBaseProp]);
   const modeText = `${t("live")} · ${apiBase}`;
 
@@ -36,6 +37,8 @@ export function App({ apiBase: apiBaseProp, timeoutMs = DEFAULT_TIMEOUT_MS }: Pr
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [justSent, setJustSent] = useState<ChatTurn | null>(null);
+  // the finished reply, for screen readers (a polite live region; never the typing indicator)
+  const [announce, setAnnounce] = useState("");
   const [scrollTo, setScrollTo] = useState<{ where: "top" | "bottom"; n: number } | null>(null);
   const composer = useRef<ComposerHandle>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -78,12 +81,29 @@ export function App({ apiBase: apiBaseProp, timeoutMs = DEFAULT_TIMEOUT_MS }: Pr
   }, [scrollTo]);
 
   // ---------- sending ----------
+  /** Asks the turn's question and stores the result in that turn of chat `id`, wherever the user is by then. */
+  const runTurn = useCallback(
+    async (id: string, turn: ChatTurn) => {
+      busyRef.current = true;
+      setBusy(true);
+      setAnnounce("");
+      const res = toTurnResult(await ask(turn.q, lang, { apiBase, timeoutMs }), dict);
+      update((prev) => setTurnResult(prev, id, turn, res));
+      busyRef.current = false;
+      setBusy(false);
+      if (chatIdRef.current === id) {
+        setAnnounce(`${statusLabel(t, res.status)}. ${resultText(dict, res)}`);
+        if (hasFinePointer()) composer.current?.focus();
+      }
+    },
+    [apiBase, lang, dict, t, timeoutMs, update],
+  );
+
   const send = useCallback(
     async (raw: string) => {
       const question = (raw || "").trim();
       if (!question || busyRef.current) return;
       busyRef.current = true;
-      setBusy(true);
       composer.current?.clear();
       showView("chat");
 
@@ -92,15 +112,19 @@ export function App({ apiBase: apiBaseProp, timeoutMs = DEFAULT_TIMEOUT_MS }: Pr
       update((prev) => addTurn(prev, id, turn));
       setChatId(id);
       setJustSent(turn);
-
-      const res = toTurnResult(await ask(question, lang, { apiBase, timeoutMs }), t("error"));
-      update((prev) => setTurnResult(prev, id, turn, res));
-      busyRef.current = false;
-      setBusy(false);
-      if (hasFinePointer() && chatIdRef.current === id) composer.current?.focus();
+      await runTurn(id, turn);
     },
-    [apiBase, lang, t, timeoutMs, showView, update],
+    [showView, update, runTurn],
   );
+
+  /** The same question again in the same turn: typing indicator, then the new result replaces the error. */
+  const retry = (turn: ChatTurn) => {
+    const id = chatIdRef.current;
+    if (!id || busyRef.current) return;
+    const fresh: ChatTurn = { q: turn.q, res: null };
+    update((prev) => replaceTurn(prev, id, turn, fresh));
+    void runTurn(id, fresh);
+  };
 
   const openChat = (id: string) => {
     if (!chats.some((c) => c.id === id)) return;
@@ -169,9 +193,12 @@ export function App({ apiBase: apiBaseProp, timeoutMs = DEFAULT_TIMEOUT_MS }: Pr
               onBatch={() => showView("batch")}
             />
             <div className="thread" id="thread" hidden={showWelcome} key={chatId ?? "new"}>
-              {current?.turns.map((turn, i) => <Turn key={i} turn={turn} tid={i + 1} scrollOnMount={turn === justSent} />)}
+              {current?.turns.map((turn, i) => (
+                <Turn key={i} turn={turn} tid={i + 1} scrollOnMount={turn === justSent} onRetry={() => retry(turn)} busy={busy} />
+              ))}
             </div>
           </div>
+          <div className="sr-only" id="announce" role="status" aria-live="polite" aria-atomic="true">{announce}</div>
           <Composer ref={composer} busy={busy} modeText={modeText} onSend={(text) => void send(text)} />
         </section>
 

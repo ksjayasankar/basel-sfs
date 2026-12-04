@@ -438,3 +438,18 @@ td.ans { min-width: 280px; }
   .b-steps li:last-child { grid-column: auto; }
   .stat b { font-size: 24px; }
 }
+
+/* ---------- React UI, edge cases round 1 (appended; every rule above is v1, unchanged) ---------- */
+/* text for screen readers only: the live region that announces a finished reply */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* retry next to copy: same button, disabled while a question runs */
+.actions { flex-wrap: wrap; }
+.act:disabled { opacity: .4; cursor: not-allowed; }
+.act:disabled:hover { color: var(--muted); background: none; }
+/* long file names, addresses and tokens wrap inside their box */
+.src-inner .ref, .src-inner > div { overflow-wrap: anywhere; }
+.table-wrap td { overflow-wrap: anywhere; }
+/* batch: file message and the fifth summary card for failed requests */
+.batch .batch-msg { margin: 12px 0 0; color: var(--red-ink); font-weight: 700; }
+.s-failed span::before { background: var(--bad); }
+@media (min-width: 901px) { .b-summary.has-failed { grid-template-columns: repeat(5, 1fr); } }

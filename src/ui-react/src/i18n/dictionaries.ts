@@ -53,6 +53,20 @@ const en = {
     colQuestion: "Question", colStatus: "Status", colAnswer: "Answer", colSources: "Sources", colTime: "Time",
     progress: (d: number, n: number) => `${d} of ${n} done`,
     sumAnswer: "Answered with source", sumClarify: "Needs clarification", sumNotFound: "Not documented", sumTime: "Avg. response time",
+    // edge cases round 1
+    statusError: "Error", questionLabel: "Question",
+    errTimeout: (s: number) => `No reply within ${s} seconds. Please try again.`,
+    errNetwork: "The server cannot be reached. Check that it is running and that the connection works.",
+    errUnavailable: "The service is temporarily unavailable: the language model did not answer. Please try again in a moment.",
+    errRejected: "The server did not accept the question. Please rephrase it.",
+    errHttp: "The server reported an error.",
+    errUnreadable: "The server's reply could not be read.",
+    errInterrupted: "No reply arrived: the page was closed or reloaded while the question was running.",
+    errStopped: "Stopped before the reply arrived.",
+    retry: "Retry", copyFailed: "Copy failed",
+    sumFailed: "Request failed",
+    batchStopped: (d: number, n: number) => `Stopped: ${d} of ${n} done`,
+    batchFileEmpty: "The file contains no questions.", batchFileUnreadable: "The file could not be read.",
   };
 
 /** One language's texts: plain strings, plus the nested `sys` and `q` and the function `progress`. */
@@ -110,6 +124,20 @@ const de: Dict = {
     colQuestion: "Frage", colStatus: "Status", colAnswer: "Antwort", colSources: "Quellen", colTime: "Zeit",
     progress: (d: number, n: number) => `${d} von ${n} erledigt`,
     sumAnswer: "Mit Quelle beantwortet", sumClarify: "Rückfrage nötig", sumNotFound: "Nicht dokumentiert", sumTime: "Ø Antwortzeit",
+    // edge cases round 1
+    statusError: "Fehler", questionLabel: "Frage",
+    errTimeout: (s: number) => `Keine Antwort innerhalb von ${s} Sekunden. Bitte versuchen Sie es erneut.`,
+    errNetwork: "Der Server ist nicht erreichbar. Bitte prüfen Sie, ob er läuft und die Verbindung besteht.",
+    errUnavailable: "Der Dienst ist vorübergehend nicht verfügbar: Das Sprachmodell hat nicht geantwortet. Bitte versuchen Sie es in einem Moment erneut.",
+    errRejected: "Der Server hat die Frage nicht angenommen. Bitte formulieren Sie sie neu.",
+    errHttp: "Der Server hat einen Fehler gemeldet.",
+    errUnreadable: "Die Antwort des Servers konnte nicht gelesen werden.",
+    errInterrupted: "Keine Antwort erhalten: Die Seite wurde geschlossen oder neu geladen, während die Frage lief.",
+    errStopped: "Angehalten, bevor die Antwort kam.",
+    retry: "Erneut versuchen", copyFailed: "Kopieren fehlgeschlagen",
+    sumFailed: "Anfrage fehlgeschlagen",
+    batchStopped: (d: number, n: number) => `Angehalten: ${d} von ${n} erledigt`,
+    batchFileEmpty: "Die Datei enthält keine Fragen.", batchFileUnreadable: "Die Datei konnte nicht gelesen werden.",
   };
 
 const fr: Dict = {
@@ -164,6 +192,20 @@ const fr: Dict = {
     colQuestion: "Question", colStatus: "Statut", colAnswer: "Réponse", colSources: "Sources", colTime: "Temps",
     progress: (d: number, n: number) => `${d} sur ${n} terminées`,
     sumAnswer: "Répondu avec source", sumClarify: "Précision requise", sumNotFound: "Non documenté", sumTime: "Temps de réponse moyen",
+    // edge cases round 1
+    statusError: "Erreur", questionLabel: "Question",
+    errTimeout: (s: number) => `Aucune réponse en ${s} secondes. Veuillez réessayer.`,
+    errNetwork: "Le serveur est injoignable. Vérifiez qu'il est lancé et que la connexion fonctionne.",
+    errUnavailable: "Le service est momentanément indisponible : le modèle de langage n'a pas répondu. Veuillez réessayer dans un instant.",
+    errRejected: "Le serveur n'a pas accepté la question. Veuillez la reformuler.",
+    errHttp: "Le serveur a signalé une erreur.",
+    errUnreadable: "La réponse du serveur n'a pas pu être lue.",
+    errInterrupted: "Aucune réponse reçue : la page a été fermée ou rechargée pendant le traitement de la question.",
+    errStopped: "Arrêté avant l'arrivée de la réponse.",
+    retry: "Réessayer", copyFailed: "Échec de la copie",
+    sumFailed: "Requête échouée",
+    batchStopped: (d: number, n: number) => `Arrêté : ${d} sur ${n} terminées`,
+    batchFileEmpty: "Le fichier ne contient aucune question.", batchFileUnreadable: "Le fichier n'a pas pu être lu.",
   };
 
 const it: Dict = {
@@ -218,6 +260,20 @@ const it: Dict = {
     colQuestion: "Domanda", colStatus: "Stato", colAnswer: "Risposta", colSources: "Fonti", colTime: "Tempo",
     progress: (d: number, n: number) => `${d} di ${n} completate`,
     sumAnswer: "Risposta con fonte", sumClarify: "Serve un chiarimento", sumNotFound: "Non documentato", sumTime: "Tempo medio di risposta",
+    // edge cases round 1
+    statusError: "Errore", questionLabel: "Domanda",
+    errTimeout: (s: number) => `Nessuna risposta entro ${s} secondi. Riprovi, per favore.`,
+    errNetwork: "Il server non è raggiungibile. Verifichi che sia avviato e che la connessione funzioni.",
+    errUnavailable: "Il servizio non è temporaneamente disponibile: il modello linguistico non ha risposto. Riprovi tra un momento.",
+    errRejected: "Il server non ha accettato la domanda. La riformuli, per favore.",
+    errHttp: "Il server ha segnalato un errore.",
+    errUnreadable: "Non è stato possibile leggere la risposta del server.",
+    errInterrupted: "Nessuna risposta ricevuta: la pagina è stata chiusa o ricaricata mentre la domanda era in corso.",
+    errStopped: "Interrotto prima che arrivasse la risposta.",
+    retry: "Riprova", copyFailed: "Copia non riuscita",
+    sumFailed: "Richiesta non riuscita",
+    batchStopped: (d: number, n: number) => `Interrotto: ${d} di ${n} completate`,
+    batchFileEmpty: "Il file non contiene domande.", batchFileUnreadable: "Non è stato possibile leggere il file.",
   };
 
 export const LANGS = ["de", "en", "fr", "it"] as const;

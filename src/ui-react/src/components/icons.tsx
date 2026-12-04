@@ -24,6 +24,9 @@ export const IconDoc = () => (
 export const IconCopy = () => (
   <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 4.5h8v8h-8z M9.5 4.5v-3h-8v8h3" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
 );
+export const IconRetry = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M11.5 7a4.5 4.5 0 1 1-1.3-3.2 M10.5 1.5v2.6H7.9" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
 export const IconCited = () => (
   <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" /></svg>
 );

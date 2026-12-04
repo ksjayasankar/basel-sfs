@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../api/ask";
 import type { TurnResult, TurnStatus } from "../api/types";
+import type { Dict } from "../i18n/dictionaries";
 import { useI18n, type T } from "../i18n/I18nProvider";
-import { ERROR_LABEL } from "../i18n/static";
 import { scrollBehavior } from "../lib/browser";
+import { copyText } from "../lib/clipboard";
 import { fmtTime } from "../lib/format";
 import { sourceNumber, srcLabel } from "../lib/sources";
 import { revealParts } from "../lib/text";
 import { AnswerText } from "./AnswerText";
-import { IconCopy } from "./icons";
+import { IconCopy, IconRetry } from "./icons";
 import { SourceList } from "./SourceList";
 
 export const statusLabel = (t: T, s: TurnStatus): string =>
-  ({ answer: t("statusAnswer"), clarify: t("statusClarify"), not_found: t("statusNotFound"), error: ERROR_LABEL })[s] ?? s;
+  ({ answer: t("statusAnswer"), clarify: t("statusClarify"), not_found: t("statusNotFound"), error: t("statusError") })[s] ?? s;
 
-/** The text a result shows: for a failed request, v1's error line in the current language. */
-export const resultText = (t: T, res: TurnResult): string => (res.status === "error" && res.error ? errorText(t("error"), res.error) : res.answer);
+/** The text a result shows: for a failed request, the error line of its kind in the current language. */
+export const resultText = (dict: Dict, res: TurnResult): string => (res.status === "error" && res.error ? errorText(dict, res.error) : res.answer);
 
 const WORDS_PER_FRAME = 3;
 const FLASH_MS = 1200;
@@ -26,25 +27,30 @@ interface Props {
   tid: number;
   /** Reveal the answer word by word (a fresh reply, motion allowed). */
   reveal: boolean;
+  /** Ask the same question again in this turn (shown for an error). */
+  onRetry?: () => void;
+  /** A question is running: retry waits. */
+  busy?: boolean;
 }
 
 /** The bot's side of a turn: status line, answer, sources and the copy button. */
-export function Reply({ res, tid, reveal }: Props) {
-  const { t } = useI18n();
-  const text = resultText(t, res);
+export function Reply({ res, tid, reveal, onRetry, busy = false }: Props) {
+  const { t, dict } = useI18n();
+  const text = resultText(dict, res);
   const ids = useMemo(() => new Set(res.sources.map(sourceNumber)), [res.sources]);
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const [flash, setFlash] = useState<number | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const cards = useRef(new Map<number, HTMLDivElement>());
   const timers = useRef<number[]>([]);
 
   // word-by-word reveal: three words per frame, then the full rendering with citation buttons
   const parts = useMemo(() => revealParts(text), [text]);
-  const [shown, setShown] = useState(reveal ? 0 : parts.length);
+  // Infinity = fully shown, also when the text changes later (an error line follows the language)
+  const [shown, setShown] = useState(reveal ? 0 : Infinity);
   useEffect(() => {
     if (shown >= parts.length) return;
-    const id = requestAnimationFrame(() => setShown((i) => Math.min(parts.length, i + WORDS_PER_FRAME)));
+    const id = requestAnimationFrame(() => setShown((i) => (i + WORDS_PER_FRAME >= parts.length ? Infinity : i + WORDS_PER_FRAME)));
     return () => cancelAnimationFrame(id);
   }, [shown, parts.length]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -68,13 +74,10 @@ export function Reply({ res, tid, reveal }: Props) {
 
   const copy = () => {
     const txt = `${text}\n\n${res.sources.map((s, i) => `[${sourceNumber(s, i)}] ${srcLabel(s, t("page"))}`).join("\n")}`;
-    navigator.clipboard
-      ?.writeText(txt)
-      .then(() => {
-        setCopied(true);
-        timers.current.push(window.setTimeout(() => setCopied(false), COPIED_MS));
-      })
-      .catch(() => {});
+    void copyText(txt).then((ok) => {
+      setCopied(ok ? "copied" : "failed");
+      timers.current.push(window.setTimeout(() => setCopied("idle"), COPIED_MS));
+    });
   };
 
   const revealing = shown < parts.length;
@@ -102,9 +105,15 @@ export function Reply({ res, tid, reveal }: Props) {
         />
       )}
       <div className="actions">
+        {res.status === "error" && onRetry ? (
+          <button className="act retry" onClick={onRetry} disabled={busy}>
+            <IconRetry />
+            <span>{t("retry")}</span>
+          </button>
+        ) : null}
         <button className="act copy" onClick={copy}>
           <IconCopy />
-          <span>{copied ? t("copied") : t("copy")}</span>
+          <span>{copied === "copied" ? t("copied") : copied === "failed" ? t("copyFailed") : t("copy")}</span>
         </button>
       </div>
     </>

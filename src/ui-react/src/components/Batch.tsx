@@ -7,7 +7,8 @@ import { download } from "../lib/browser";
 import { fmtTime } from "../lib/format";
 import { parseQuestions } from "../lib/questions";
 import { srcLabel } from "../lib/sources";
-import { statusLabel } from "./Reply";
+import type { TurnResult } from "../api/types";
+import { resultText, statusLabel } from "./Reply";
 
 interface Props {
   apiBase: string;
@@ -15,54 +16,87 @@ interface Props {
 }
 
 /** Batch run (the final test): load or paste questions, run them in order, export with sources. */
+/** The text a row shows (and exports): for a failed request, the error line in the current language. */
+const rowText = (dict: Parameters<typeof resultText>[0], r: BatchRow): string =>
+  r.status ? resultText(dict, { status: r.status, answer: r.answer ?? "", sources: r.sources ?? [], response_time_ms: r.response_time_ms ?? 0, error: r.error } as TurnResult) : "";
+
 export function Batch({ apiBase, timeoutMs }: Props) {
-  const { t, lang } = useI18n();
+  const { t, lang, dict } = useI18n();
   const [text, setText] = useState("");
   // ids from a loaded file, kept until the text is edited
   const [fileIds, setFileIds] = useState<(string | number)[] | null>(null);
   const [rows, setRows] = useState<BatchRow[]>([]);
   const [running, setRunning] = useState(false);
-  const stopRequested = useRef(false);
+  // after "Stop": how many questions the run had (the rows not reached are dropped from the table)
+  const [stoppedOf, setStoppedOf] = useState<number | null>(null);
+  const [fileMessage, setFileMessage] = useState<"batchFileEmpty" | "batchFileUnreadable" | null>(null);
   const runningRef = useRef(false);
+  const abort = useRef<AbortController | null>(null);
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
     const f = input.files?.[0];
     if (!f) return;
-    const qs = parseQuestions(await f.text(), f.name);
+    input.value = "";
+    let content: string;
+    try {
+      content = await f.text();
+    } catch {
+      setFileMessage("batchFileUnreadable");
+      return;
+    }
+    const qs = parseQuestions(content, f.name);
+    if (!qs.length) {
+      setFileMessage("batchFileEmpty");
+      return;
+    }
+    setFileMessage(null);
     setText(qs.map((q) => q.question).join("\n"));
     setFileIds(qs.map((q) => q.id));
-    input.value = "";
   };
 
   const run = async () => {
     if (runningRef.current) {
-      stopRequested.current = true;
+      abort.current?.abort(); // stop: the question in flight is cancelled at once
       return;
     }
     const qs = parseQuestions(text).map((q, i) => ({ ...q, id: fileIds?.[i] ?? q.id }));
     if (!qs.length) return;
+    // the run works on its own copy: editing the text or loading a file meanwhile does not touch it
     let current: BatchRow[] = qs.map((q) => ({ id: q.id, question: q.question }));
-    setRows(current);
-    stopRequested.current = false;
+    const ctrl = new AbortController();
+    abort.current = ctrl;
     runningRef.current = true;
+    setRows(current);
+    setStoppedOf(null);
+    setFileMessage(null);
     setRunning(true);
     const language = lang;
-    const errorMessage = t("error");
+    const texts = dict;
     for (let i = 0; i < current.length; i++) {
-      if (stopRequested.current) break;
+      if (ctrl.signal.aborted) break;
       const row = current[i];
       if (!row) continue;
-      const res = toTurnResult(await ask(row.question, language, { apiBase, timeoutMs }), errorMessage);
+      const out = await ask(row.question, language, { apiBase, timeoutMs, signal: ctrl.signal });
+      if (!out.ok && out.error.kind === "aborted") break; // not kept as a result
+      const res = toTurnResult(out, texts);
       current = current.map((r, j) => (j === i ? { ...r, ...res } : r));
       setRows(current);
     }
+    if (ctrl.signal.aborted) {
+      setStoppedOf(current.length);
+      setRows(current.filter((r) => r.status));
+    }
+    abort.current = null;
     runningRef.current = false;
     setRunning(false);
   };
 
   const sum = summarize(rows);
   const hasResult = sum.done > 0;
+  // exports hold exactly the rows of the table, with the texts it shows
+  const shown = () => rows.map((r) => (r.status ? { ...r, answer: rowText(dict, r) } : r));
+  const progressText = stoppedOf != null ? t("batchStopped")(sum.done, stoppedOf) : rows.length ? t("progress")(sum.done, rows.length) : "";
 
   return (
     <div className="batch">
@@ -85,6 +119,7 @@ export function Batch({ apiBase, timeoutMs }: Props) {
           onChange={(e) => {
             setText(e.target.value);
             setFileIds(null);
+            setFileMessage(null);
           }}
         />
         <div className="row">
@@ -95,19 +130,21 @@ export function Batch({ apiBase, timeoutMs }: Props) {
           <button className="btn" id="batch-run" data-running={running ? "1" : undefined} onClick={run}>
             {running ? <span>{t("stop")}</span> : <><span>{t("run")}</span> <span aria-hidden="true">→</span></>}
           </button>
-          <button className="btn ghost" id="batch-csv" disabled={!hasResult} onClick={() => download(`answers_${stamp()}.csv`, toCsv(rows), "text/csv;charset=utf-8")}>
+          <button className="btn ghost" id="batch-csv" disabled={!hasResult || running} onClick={() => download(`answers_${stamp()}.csv`, toCsv(shown()), "text/csv;charset=utf-8")}>
             {t("downloadCsv")}
           </button>
-          <button className="btn ghost" id="batch-json" disabled={!hasResult} onClick={() => download(`answers_${stamp()}.json`, toJson(rows), "application/json")}>
+          <button className="btn ghost" id="batch-json" disabled={!hasResult || running} onClick={() => download(`answers_${stamp()}.json`, toJson(shown()), "application/json")}>
             {t("downloadJson")}
           </button>
-          <span className="progress" id="batch-progress">{rows.length ? t("progress")(sum.done, rows.length) : ""}</span>
+          <span className="progress" id="batch-progress">{progressText}</span>
         </div>
+        {fileMessage ? <p className="lede batch-msg" role="alert">{t(fileMessage)}</p> : null}
       </div>
-      <div className="b-summary" id="batch-summary" hidden={!hasResult}>
+      <div className={`b-summary${sum.failed ? " has-failed" : ""}`} id="batch-summary" hidden={!hasResult}>
         <div className="stat s-answer"><b id="sum-answer">{sum.answer}</b><span>{t("sumAnswer")}</span></div>
         <div className="stat s-clarify"><b id="sum-clarify">{sum.clarify}</b><span>{t("sumClarify")}</span></div>
         <div className="stat s-nf"><b id="sum-nf">{sum.notFound}</b><span>{t("sumNotFound")}</span></div>
+        {sum.failed ? <div className="stat s-failed"><b id="sum-failed">{sum.failed}</b><span>{t("sumFailed")}</span></div> : null}
         <div className="stat s-time"><b id="sum-time">{sum.avgMs != null ? fmtTime(sum.avgMs) : "–"}</b><span>{t("sumTime")}</span></div>
       </div>
       <div className="table-wrap" id="batch-table-wrap" hidden={!rows.length}>
@@ -121,7 +158,7 @@ export function Batch({ apiBase, timeoutMs }: Props) {
                 <td className="num">{String(r.id)}</td>
                 <td>{r.question}</td>
                 <td>{r.status ? <span className={`status ${r.status}`}>{statusLabel(t, r.status)}</span> : "…"}</td>
-                <td className="ans">{r.answer ?? ""}</td>
+                <td className="ans">{rowText(dict, r) || (r.answer ?? "")}</td>
                 <td className="src-cell">
                   {(r.sources ?? []).map((s, k) => (
                     <Fragment key={k}>{k > 0 ? <br /> : null}{srcLabel(s, t("page"))}</Fragment>

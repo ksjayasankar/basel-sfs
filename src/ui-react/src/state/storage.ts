@@ -8,10 +8,15 @@ export const store = {
     }
   },
   set(key: string, value: string): void {
+    this.trySet(key, value);
+  },
+  /** Saves and tells whether it worked (false: storage full or disabled). */
+  trySet(key: string, value: string): boolean {
     try {
       localStorage.setItem(key, value);
+      return true;
     } catch {
-      /* storage full or disabled: the chat still works, it is just not kept */
+      return false;
     }
   },
 };

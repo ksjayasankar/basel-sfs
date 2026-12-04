@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TurnResult } from "../api/types";
+import type { AskError, TurnResult } from "../api/types";
 import { store } from "./storage";
 
 // Chat history in this browser only: localStorage "sfs.chats", the last 20 chats, newest first (v1 shape).
@@ -22,10 +22,16 @@ export interface Chat {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-function sanitizeResult(v: unknown): TurnResult | null {
-  if (v === null || v === undefined) return null;
+const storedError = (error: AskError): TurnResult => ({ status: "error", answer: "", sources: [], response_time_ms: 0, error });
+
+/**
+ * A stored result. A turn stored without result was pending when the page was closed (this page session did
+ * not send it): it becomes the error `interrupted`, not an endless typing indicator.
+ */
+function sanitizeResult(v: unknown): TurnResult {
+  if (v === null || v === undefined) return storedError({ kind: "interrupted" });
   if (isObject(v) && typeof v.answer === "string" && Array.isArray(v.sources) && typeof v.status === "string") {
-    const ok = ["answer", "clarify", "not_found", "error"].includes(v.status);
+    const ok = v.status === "error" || (["answer", "clarify", "not_found"].includes(v.status) && v.answer.trim() !== "");
     if (ok) {
       return {
         ...(v as unknown as TurnResult),
@@ -34,13 +40,7 @@ function sanitizeResult(v: unknown): TurnResult | null {
       };
     }
   }
-  return {
-    status: "error",
-    answer: "",
-    sources: [],
-    response_time_ms: 0,
-    error: { kind: "malformed", reason: "stored reply unreadable" },
-  };
+  return storedError({ kind: "malformed", reason: "stored reply unreadable" });
 }
 
 /** Stored chats, keeping what can be read; anything else in the storage gives an empty list (as v1). */
@@ -64,7 +64,16 @@ export function parseChats(raw: string | null): Chat[] {
 }
 
 export const loadChats = (): Chat[] => parseChats(store.get(CHATS_KEY));
-export const saveChats = (chats: readonly Chat[]): void => store.set(CHATS_KEY, JSON.stringify(chats.slice(0, MAX_CHATS)));
+/**
+ * Stores the newest 20 chats. When the browser's quota is exceeded, drops the oldest chats until the rest fits;
+ * returns how many chats were stored (0 also when storage is disabled; the chat then works for this session).
+ */
+export function saveChats(chats: readonly Chat[], set: (key: string, value: string) => boolean = store.trySet.bind(store)): number {
+  for (let n = Math.min(chats.length, MAX_CHATS); n >= 0; n--) {
+    if (set(CHATS_KEY, JSON.stringify(chats.slice(0, n)))) return n;
+  }
+  return 0;
+}
 
 /** Adds `turn` to chat `id` (created with the question as title when missing) and moves that chat to the top. */
 export function addTurn(chats: readonly Chat[], id: string, turn: ChatTurn): Chat[] {
@@ -73,6 +82,11 @@ export function addTurn(chats: readonly Chat[], id: string, turn: ChatTurn): Cha
     ? { ...existing, turns: [...existing.turns, turn] }
     : { id, title: turn.q.slice(0, TITLE_LENGTH), turns: [turn] };
   return [chat, ...chats.filter((c) => c.id !== id)].slice(0, MAX_CHATS);
+}
+
+/** Replaces the turn object `old` of chat `id` by `next` (retry: the same question again in the same place). */
+export function replaceTurn(chats: readonly Chat[], id: string, old: ChatTurn, next: ChatTurn): Chat[] {
+  return chats.map((c) => (c.id === id ? { ...c, turns: c.turns.map((t) => (t === old ? next : t)) } : c));
 }
 
 /** Puts the result into the turn object `turn` of chat `id`; nothing happens if the chat was deleted meanwhile. */
