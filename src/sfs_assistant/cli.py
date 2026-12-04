@@ -373,7 +373,9 @@ def serve(
         typer.echo(f"Browser UI: open http://{browser_host}:{bind_port}/", err=True)
     else:
         typer.echo(f"No UI folder found at {settings.serve.ui_dir} (no index.html): serving the API only.", err=True)
-    uvicorn.run(create_app(pipeline, settings), host=bind_host, port=bind_port, log_level="info")
+    # access_log off: uvicorn's access line holds the query string, which can carry a question (`/?q=`).
+    # The API logs its own access line without it.
+    uvicorn.run(create_app(pipeline, settings), host=bind_host, port=bind_port, log_level="info", access_log=False)
 
 
 # --------------------------------------------------------------------------- smoke (M0)

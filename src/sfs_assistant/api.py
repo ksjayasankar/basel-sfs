@@ -27,7 +27,10 @@ The pipeline is passed in, so tests use a fake. Endpoints are plain `def` functi
 them in its thread pool, and `Pipeline.answer` is safe to share between threads.
 
 Request bodies, questions and answers are never logged: they contain document text (PRD section 8).
-Only the status, the stage timings and the response time are.
+Only the status, the stage timings and the response time are. Query strings are not logged either:
+the UI's deep link `/?q=<question>` carries a question in it. One middleware writes the only access
+line per request (method, path without the query string, status code, duration); `sfs serve` runs
+uvicorn with its own access log off, because that log prints the full request line.
 """
 
 from __future__ import annotations
@@ -191,6 +194,18 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
     )
+
+    @app.middleware("http")
+    async def _access_log(request: Request, call_next: Any) -> Any:
+        # Method, path without the query string, status and duration; no query, headers or body.
+        started = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            logger.info("%s %s %d %.3f s", request.method, request.url.path, status, time.perf_counter() - started)
 
     @app.exception_handler(RequestValidationError)
     def _invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:

@@ -282,6 +282,27 @@ def test_ask_never_logs_question_or_answer(
     assert "status=answer" in caplog.text
 
 
+def test_access_log_has_paths_and_status_but_no_query_or_question(
+    client: TestClient, synthetic: SyntheticIndex, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="sfs_assistant.api")
+    marker = "Geheime Markierung 2156413"
+    assert client.get("/", params={"q": marker, "lang": "de"}, follow_redirects=False).status_code == 307
+    page = client.get("/", params={"q": marker, "lang": "de", "api": "http://testserver"})
+    assert page.status_code == 200
+    image = f"/page-image/{synthetic.doc('sheet_ab')}/2"
+    assert client.get(image).status_code == 200
+    assert client.post("/ask", json={"question": "Secret question about the AB-6,1?"}).status_code == 200
+    lines = [record.getMessage() for record in caplog.records if record.name == "sfs_assistant.api"]
+    assert any(line.startswith("GET / 307 ") for line in lines)
+    assert any(line.startswith("GET / 200 ") for line in lines)
+    assert any(line.startswith(f"GET {image} 200 ") for line in lines)
+    assert any(line.startswith("POST /ask 200 ") for line in lines)
+    text = caplog.text
+    for secret in ["Geheime", "Markierung", "2156413", "q=", "lang=", "api=", "Secret question", "300 pieces"]:
+        assert secret not in text, secret
+
+
 # --------------------------------------------------------------------------- /page-image
 
 
@@ -448,16 +469,21 @@ def test_serve_warms_up_and_listens_on_localhost_by_default(
             events.append("warm_up")
 
     monkeypatch.setattr(pipeline_module, "Pipeline", CliPipeline)
-    monkeypatch.setattr(uvicorn, "run", lambda app, host, port, **kwargs: events.append((type(app).__name__, host, port)))
+    def fake_run(app: Any, host: str, port: int, **kwargs: Any) -> None:
+        events.append((type(app).__name__, host, port))
+        events.append(("access_log", kwargs.get("access_log")))
+
+    monkeypatch.setattr(uvicorn, "run", fake_run)
     outcome = CliRunner().invoke(cli.app, ["serve", "--flags", f"context_pages=3,serve.ui_dir={ui_dir}"])
     assert outcome.exit_code == 0, outcome.output
-    assert events == [("flags", 3), "warm_up", ("FastAPI", "127.0.0.1", 8000)]
+    # uvicorn's own access log is off: it would print query strings (`/?q=<question>`).
+    assert events == [("flags", 3), "warm_up", ("FastAPI", "127.0.0.1", 8000), ("access_log", False)]
     events.clear()
     assert "Browser UI: open http://127.0.0.1:8000/" in outcome.output
     flags = f"serve.ui_dir={ui_dir}"
     outcome = CliRunner().invoke(cli.app, ["serve", "--host", "0.0.0.0", "--port", "9123", "--flags", flags])
     assert outcome.exit_code == 0
-    assert events[-1] == ("FastAPI", "0.0.0.0", 9123)
+    assert events[-2:] == [("FastAPI", "0.0.0.0", 9123), ("access_log", False)]
     assert "Browser UI: open http://127.0.0.1:9123/" in outcome.output
 
 
