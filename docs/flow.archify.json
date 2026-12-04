@@ -1,0 +1,460 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "SFS Product Knowledge Assistant: how the repo works",
+    "locale": "en",
+    "output": "docs/flow.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "User",
+      "sublabel": "question or batch file",
+      "explanation": "A person asks one question with `sfs ask`, or hands over a file of questions for `sfs batch`. Questions come in German, English, French or Italian.",
+      "pos": [
+        40,
+        570
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "sfs CLI",
+      "sublabel": "cli.py",
+      "explanation": "src/sfs_assistant/cli.py. Commands: ingest (stage 1), ask (one question), batch (a file of questions), eval (score a practice set) and smoke (check the Apertus gateway). `sfs serve` is reserved for the teammates' API and UI (milestone M8).",
+      "pos": [
+        40,
+        690
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "raw",
+      "type": "database",
+      "label": "SFS documents",
+      "sublabel": "data/raw, 819 files",
+      "explanation": "The SFS document set: PDF, XLSX, DOCX, PPTX, text and subtitle files. Git ignores all of data/. The files are deleted after the event, as the SFS terms require.",
+      "pos": [
+        250,
+        40
+      ],
+      "size": [
+        220,
+        60
+      ]
+    },
+    {
+      "id": "parse",
+      "type": "backend",
+      "label": "Parse pages",
+      "sublabel": "ingest/parse.py, Docling",
+      "explanation": "PRD 7.1. Reads every file page by page with Docling. Product sheets and catalogues use the table model; the large folders use the model-free reader. Detects the page language and keeps German, English, French and Italian. Saves one JSON per file and one image per PDF page under data/work.",
+      "pos": [
+        250,
+        150
+      ],
+      "size": [
+        220,
+        60
+      ]
+    },
+    {
+      "id": "vision",
+      "type": "backend",
+      "label": "Read image pages",
+      "sublabel": "ingest/vision.py",
+      "explanation": "PRD 7.2. A page with almost no extracted text, or a file listed under vision_always in config/sources.yaml, is sent to Apertus as an image and transcribed to Markdown. Results are cached by image hash.",
+      "pos": [
+        250,
+        260
+      ],
+      "size": [
+        220,
+        60
+      ]
+    },
+    {
+      "id": "label",
+      "type": "backend",
+      "label": "Label documents",
+      "sublabel": "ingest/label.py",
+      "explanation": "PRD 7.3. One Apertus call per document returns title, document type, products, version, date, languages and a one-line summary. A date or version is kept only if it can be found in the file name or the text.",
+      "pos": [
+        250,
+        370
+      ],
+      "size": [
+        220,
+        60
+      ]
+    },
+    {
+      "id": "build",
+      "type": "backend",
+      "label": "Registry and index build",
+      "sublabel": "registry.py, build_index.py",
+      "explanation": "PRD 7.4 to 7.6. Builds the product list from file names, product range tables and labels, with article numbers. Puts one identity line on every page, embeds every page through the model server and writes the index.",
+      "pos": [
+        250,
+        480
+      ],
+      "size": [
+        220,
+        64
+      ]
+    },
+    {
+      "id": "index",
+      "type": "database",
+      "label": "Index",
+      "sublabel": "SQLite, vectors, BM25",
+      "explanation": "data/index: sfs.db (documents, pages, products, article numbers), text_vecs.npy (one 768-dimension vector per page) and a BM25 index. Opened read-only by store.py.",
+      "pos": [
+        540,
+        480
+      ],
+      "size": [
+        170,
+        64
+      ]
+    },
+    {
+      "id": "read",
+      "type": "backend",
+      "label": "Read question",
+      "sublabel": "retrieval/entities.py",
+      "explanation": "PRD 9.1, no model call. Detects the language, finds product codes in any spelling, finds article numbers that exist in the index, and adds English glossary terms for search.",
+      "pos": [
+        250,
+        690
+      ],
+      "size": [
+        170,
+        60
+      ]
+    },
+    {
+      "id": "search",
+      "type": "backend",
+      "label": "Search",
+      "sublabel": "retrieval/search.py",
+      "explanation": "PRD 9.2. Three pools: pages linked to each product found, pages that contain an exact article number, and a broad pool that merges vector search and BM25 with reciprocal rank fusion.",
+      "pos": [
+        540,
+        690
+      ],
+      "size": [
+        170,
+        60
+      ]
+    },
+    {
+      "id": "rerank",
+      "type": "backend",
+      "label": "Re-rank, pick pages",
+      "sublabel": "rerank.py, context.py",
+      "explanation": "PRD 9.3. Each pool is re-ranked on its own. The top pages of every product and number pool are guaranteed, the broad pool fills the rest up to 8 pages, a short document is included whole, and the context is capped at 12,000 tokens.",
+      "pos": [
+        790,
+        690
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "answer",
+      "type": "backend",
+      "label": "Answer and check",
+      "sublabel": "answer/, one Apertus call",
+      "explanation": "PRD 9.4 and 9.5. One Apertus call returns JSON with status (answer, not_documented, out_of_scope, clarify), the answer and the pages used. The code then drops citations that were not in the context, checks every number against the cited pages and formats the citations.",
+      "pos": [
+        1040,
+        690
+      ],
+      "size": [
+        170,
+        60
+      ]
+    },
+    {
+      "id": "evalbatch",
+      "type": "backend",
+      "label": "Eval and batch",
+      "sublabel": "eval/, batch.py",
+      "explanation": "PRD 10 and 11. The batch runner answers a file of questions one at a time and writes XLSX and JSONL. The eval harness scores a practice set: status, must-have facts, must-not-say items, source match, language and response time.",
+      "pos": [
+        40,
+        810
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "apertus",
+      "type": "cloud",
+      "label": "Apertus v1.5 70B",
+      "sublabel": "CSCS gateway, Switzerland",
+      "explanation": "The only language model at run time. Reached through llm.py with LLM_NAME, LLM_BASE_URL and LLM_API_KEY. Used for image pages, document labels, the answer and the eval judge.",
+      "pos": [
+        1025,
+        260
+      ],
+      "size": [
+        200,
+        170
+      ]
+    },
+    {
+      "id": "modelserver",
+      "type": "cloud",
+      "label": "Model server",
+      "sublabel": "embeddings and re-ranker, GPU",
+      "explanation": "src/model_server/app.py. Serves EmbeddingGemma 2 (/embed) and Qwen3-Reranker (/rerank), both open weights under Apache-2.0. Runs on a GPU server; every request needs MODEL_SERVER_TOKEN.",
+      "pos": [
+        780,
+        480
+      ],
+      "size": [
+        200,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Stage 1: prepare the documents once (sfs ingest)",
+      "wraps": [
+        "parse",
+        "vision",
+        "label",
+        "build"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Stage 2: answer each question (pipeline.py)",
+      "wraps": [
+        "read",
+        "search",
+        "rerank",
+        "answer"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-asks",
+      "from": "user",
+      "to": "cli",
+      "label": "question",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "raw-files",
+      "from": "raw",
+      "to": "parse",
+      "label": "files",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "parse-vision",
+      "from": "parse",
+      "to": "vision",
+      "label": "pages",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "vision-label",
+      "from": "vision",
+      "to": "label",
+      "label": "page text",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "label-build",
+      "from": "label",
+      "to": "build",
+      "label": "labels",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "build-index",
+      "from": "build",
+      "to": "index",
+      "label": "write",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "vision-apertus",
+      "from": "vision",
+      "to": "apertus",
+      "label": "transcribe image",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "label-apertus",
+      "from": "label",
+      "to": "apertus",
+      "label": "label as JSON",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "build-embed",
+      "from": "build",
+      "to": "modelserver",
+      "label": "embed pages",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "top"
+    },
+    {
+      "id": "cli-ask",
+      "from": "cli",
+      "to": "read",
+      "label": "sfs ask",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "read-search",
+      "from": "read",
+      "to": "search",
+      "label": "codes, numbers",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "search-index",
+      "from": "search",
+      "to": "index",
+      "label": "read",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "search-embed",
+      "from": "search",
+      "to": "modelserver",
+      "label": "embed question",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "search-rerank",
+      "from": "search",
+      "to": "rerank",
+      "label": "3 pools",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "rerank-score",
+      "from": "rerank",
+      "to": "modelserver",
+      "label": "score pages",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "rerank-answer",
+      "from": "rerank",
+      "to": "answer",
+      "label": "8 pages",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "answer-apertus",
+      "from": "answer",
+      "to": "apertus",
+      "label": "1 JSON call",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "cli-evalbatch",
+      "from": "cli",
+      "to": "evalbatch",
+      "label": "sfs eval, batch",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "evalbatch-read",
+      "from": "evalbatch",
+      "to": "read",
+      "label": "each question",
+      "fromSide": "right",
+      "toSide": "bottom"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Stage 1: once per document set",
+      "items": [
+        "Parse, read image pages, label, build registry, index",
+        "Every step caches by hash under data/work and can resume",
+        "Run: uv run sfs ingest --raw data/raw --out data/index"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Stage 2: per question",
+      "items": [
+        "No model call until the answer: search is code plus two helper models",
+        "One Apertus call writes the answer as JSON",
+        "Citations and numbers are checked in code before the reply is sent"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Models",
+      "items": [
+        "Apertus v1.5 70B: image pages, labels, answer, eval judge",
+        "EmbeddingGemma 2: search vectors",
+        "Qwen3-Reranker: page scoring"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Where things live",
+      "items": [
+        "config/: sources, settings, handoffs, glossary, domain notes",
+        "data/: documents, work files, index, eval runs (never in git)",
+        "The answer returns to the user through the CLI with its sources"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+# How the repo works
+
+One picture, then the same thing as a list. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md).
+
+![Architecture of the SFS Product Knowledge Assistant: stage 1 prepares the documents once, stage 2 answers each question](flow.svg)
+
+Open [flow.html](flow.html) in a browser for the interactive version: click a box to read what it does.
+
+> Status on 4 December 2026: the files under `retrieval/` named `search.py`, `rerank.py` and `context.py`, and `pipeline.py`, are being written today. [decisions.md](decisions.md) says what has landed.
+
+## The two stages
+
+**Stage 1 runs once per document set.** Command: `uv run sfs ingest --raw data/raw --out data/index`.
+
+| Step | File | What it does | Calls |
+|---|---|---|---|
+| 1. Parse pages | `src/sfs_assistant/ingest/parse.py` | Reads every file page by page with Docling. Keeps German, English, French and Italian pages. Saves page text and one image per PDF page. | nothing outside |
+| 2. Read image pages | `src/sfs_assistant/ingest/vision.py` | Sends pages with almost no text to Apertus as images and stores the transcription. | Apertus |
+| 3. Label documents | `src/sfs_assistant/ingest/label.py` | One call per document: title, type, products, version, date, languages, summary. | Apertus |
+| 4. Registry | `src/sfs_assistant/ingest/registry.py` | Builds the product list and the article numbers from file names, product range tables and labels. | nothing outside |
+| 5. Index | `src/sfs_assistant/ingest/build_index.py` | Puts an identity line on every page, embeds every page and writes the index. | model server |
+
+Each step caches its results by hash under `data/work/`, so a rerun only does missing work.
+
+**Stage 2 runs once per question.** Command: `uv run sfs ask "..."`. Entry point: `pipeline.answer(question)`.
+
+| Step | File | What it does | Calls |
+|---|---|---|---|
+| 1. Read question | `src/sfs_assistant/retrieval/entities.py`, `normalize.py` | Detects the language. Finds product codes in any spelling and known article numbers. | nothing outside |
+| 2. Search | `src/sfs_assistant/retrieval/search.py` | Three pools: pages of each product, pages with the exact article number, and a broad pool of vector search plus BM25. | model server (one embedding) |
+| 3. Re-rank, pick pages | `src/sfs_assistant/retrieval/rerank.py`, `context.py` | Re-ranks each pool on its own. Guarantees the top pages per product and number. Fills up to 8 pages. | model server |
+| 4. Answer | `src/sfs_assistant/answer/prompt.py`, `generate.py` | One Apertus call returns JSON: status, answer, pages used. | Apertus (one call) |
+| 5. Check and cite | `src/sfs_assistant/answer/verify.py`, `cite.py` | Drops citations that were not in the context. Checks every number against the cited pages. Formats the sources. | nothing outside |
+
+## The parts around the two stages
+
+- **`src/sfs_assistant/cli.py`**: the commands `ingest`, `ask`, `batch`, `eval` and `smoke`.
+- **`src/sfs_assistant/config.py`**: typed settings from `config/settings.yaml` and the five environment variables.
+- **`src/sfs_assistant/llm.py`**: the only code that talks to Apertus.
+- **`src/sfs_assistant/model_client.py`**: the only code that talks to the model server.
+- **`src/sfs_assistant/store.py`**: the index on disk and its reader.
+
+Evaluation and the final test:
+
+- **`src/sfs_assistant/batch.py`**: answers a file of questions one at a time and writes XLSX and JSONL.
+- **`src/sfs_assistant/eval/`**: scores a practice set and saves every run under `data/eval/`.
+
+The helper models:
+
+- **`src/model_server/`**: a small web service with `/embed` (EmbeddingGemma 2) and `/rerank` (Qwen3-Reranker). It runs on a GPU server.
+
+## Where things live
+
+- **`config/`**: everything specific to SFS. Folder rules, settings, handoff texts, glossary, reading conventions. The code holds no product names.
+- **`data/`**: the documents, work files, the index and eval runs. Git ignores all of it.
+- **`practice_set/`**: the practice questions from SFS.
+- **`tests/`**: unit tests. They never call a real service.
+
+## Models at run time
+
+| Model | Job | Where it runs |
+|---|---|---|
+| Apertus v1.5 70B | Image pages, labels, the answer, the eval judge | CSCS gateway, Switzerland |
+| EmbeddingGemma 2 | Search vectors | Model server |
+| Qwen3-Reranker | Scores pages against the question | Model server |
+
+## Redraw the picture
+
+The picture is made with the archify skill from [flow.archify.json](flow.archify.json):
+
+```bash
+node ~/.claude/skills/archify/bin/archify.mjs finalize architecture docs/flow.archify.json docs/flow.html --quality showcase --json
+node ~/.claude/skills/archify/bin/export-svg.mjs docs/flow.html docs/flow.svg auto
+```
