@@ -324,8 +324,14 @@ def test_glossary_term_without_english_is_rejected(tmp_path: Path) -> None:
         load_glossary(path)
 
 
-def test_shipped_glossary_and_aliases_are_empty_and_valid() -> None:
-    assert load_glossary() == {"de": {}, "fr": {}, "it": {}}
+def test_shipped_glossary_is_filled_and_valid_and_aliases_are_empty() -> None:
+    glossary = load_glossary()
+    assert set(glossary) == {"de", "fr", "it"}
+    for language, terms in glossary.items():
+        assert terms, f"the shipped glossary has no terms for {language}"
+        for term, english in terms.items():
+            assert term == term.lower() and term.strip() == term
+            assert english and all(word.strip() for word in english)
     assert load_aliases() == []
 
 
