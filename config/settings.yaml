@@ -104,6 +104,13 @@ retrieval:
   # separate overrides): retrieval.pinned_doc_types=system_overview, or =a;b, or =[] for off.
   pinned_doc_types: []
   pinned_max_pages: 2               # a document of a pinned type with more pages than this is not pinned
+  # Own documents (search.py): for each product named in the question, the best page of its own
+  # documents of the highest source priority (the documents the registry links to the product by file
+  # name or label) comes first in its product pool's guarantees and counts as a top page for the small
+  # document rule. own_document_pages: how many such pages per product (0 = off). own_pool_pages: at most
+  # this many pages of those documents, by similarity, are added to the product pool to be re-ranked.
+  own_document_pages: 1
+  own_pool_pages: 10
   rerank_max_tokens: 1024           # each page is truncated to this many tokens for re-ranking
   # Small bonuses added to the re-ranker score (PRD 9.3). Initial values, tuned in M7.
   # bonus = doc_type_priority_weight * priority / (highest priority in the index)

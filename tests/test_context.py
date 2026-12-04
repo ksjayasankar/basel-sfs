@@ -309,3 +309,96 @@ def test_registry_page_round_robin_and_no_duplicates(synthetic: SyntheticIndex) 
     selection = select_pages([product, number, pool("broad", None, 0, [])], s.index, settings)
     # Rank 1: product #1, then the number pool's registry page; rank 2: the number pool's #1 is that same page.
     assert [(i.row, i.reason) for i in selection.pages] == [(s.row("fr_new", 1), "guarantee"), (s.row("sheet_ab", 2), "registry")]
+
+
+# --------------------------------------------------------------------------- own documents
+
+
+def test_product_pool_carries_its_own_pages(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings("retrieval.product_pool_size=1")
+    pools = search_pools(info_for("How long is the AB-6,1?", s, settings), QUERY, s.index, settings)
+    product = next(p for p in pools if p.kind == "product")
+    # Own documents of AB6.1: the sheet (priority 100) and two FR infos (50); only the highest priority counts.
+    assert product.own_rows == [s.row("sheet_ab", 1), s.row("sheet_ab", 2), s.row("sheet_ab", 3)]
+    # The pool had room for one page; the other own pages are added after it, to be re-ranked as well.
+    assert product.rows() == [s.row("sheet_ab", 1), s.row("sheet_ab", 2), s.row("sheet_ab", 3)]
+    off = make_settings("retrieval.product_pool_size=1,retrieval.own_document_pages=0")
+    plain = next(p for p in search_pools(info_for("How long is the AB-6,1?", s, off), QUERY, s.index, off) if p.kind == "product")
+    assert plain.own_rows == [] and plain.rows() == [s.row("sheet_ab", 1)]
+
+
+def test_best_own_page_first_even_when_the_reranker_puts_it_last(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings("context_pages=4,retrieval.product_guarantee=2,retrieval.small_document_top_pages=1")
+    info = info_for("How long is the AB-6,1?", s, settings)
+    pools = search_pools(info, QUERY, s.index, settings)
+    scores = {page.row: 0.5 for page in s.index.pages}
+    scores |= {s.row("fr_new", 1): 0.9, s.row("fr_old", 1): 0.8, s.row("sheet_ab", 3): 0.2, s.row("sheet_ab", 1): 0.1, s.row("sheet_ab", 2): 0.05}
+    rerank_pools(pools, info.question, s.index, FakeModelClient(s.index, scores), settings, {})
+    selection = select_pages(pools, s.index, settings)
+    rows = [(i.row, i.reason) for i in selection.pages]
+    # Own page first (the sheet's best page after re-ranking), then its document whole (it is short),
+    # then the pool's two guarantees.
+    assert rows[:3] == [(s.row("sheet_ab", 3), "own"), (s.row("sheet_ab", 1), "small_document"), (s.row("sheet_ab", 2), "small_document")]
+    assert [r for r, reason in rows if reason == "guarantee"] == [s.row("fr_new", 1), s.row("fr_old", 1)]
+    trace = build_trace(info, pools, selection, s.index)
+    assert trace.context[0].reason == "own" and trace.context[0].guaranteed
+
+
+def test_own_page_counts_as_top_page_after_other_products(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings("context_pages=4,retrieval.small_document_top_pages=1")
+    a = pool("product", "CD48", 1, [s.row("fr_new", 1)])
+    b = pool("product", "AB6.1", 1, [s.row("fr_old", 1), s.row("sheet_ab", 2)])
+    b.own_rows = [s.row("sheet_ab", 2)]
+    selection = select_pages([a, b, pool("broad", None, 0, [])], s.index, settings)
+    rows = [(i.row, i.reason) for i in selection.pages]
+    # Round 1: CD48 #1, then AB6.1's own page (third place, beyond the one top page) which still brings its sheet.
+    assert rows[:2] == [(s.row("fr_new", 1), "guarantee"), (s.row("sheet_ab", 2), "own")]
+    assert {r for r, reason in rows if reason == "small_document"} == {s.row("sheet_ab", 1), s.row("sheet_ab", 3)}
+
+
+def test_a_product_without_own_documents_changes_nothing(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    on, off = make_settings("context_pages=5"), make_settings("context_pages=5,retrieval.own_document_pages=0")
+    info = info_for("QX-9 length?", s, on)  # QX9 is named on a page but no document is linked to it
+    pools_on, pools_off = search_pools(info, QUERY, s.index, on), search_pools(info, QUERY, s.index, off)
+    assert [p.rows() for p in pools_on] == [p.rows() for p in pools_off]
+    assert [i.row for i in select_pages(pools_on, s.index, on).pages] == [i.row for i in select_pages(pools_off, s.index, off).pages]
+
+
+def test_an_own_page_does_not_take_a_top_place_from_the_guarantees(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings("context_pages=4,retrieval.small_document_top_pages=1")
+    b = pool("product", "AB6.1", 2, [s.row("sheet_cd", 1), s.row("sheet_ab", 2)])
+    b.own_rows = [s.row("sheet_ab", 2)]
+    selection = select_pages([b, pool("broad", None, 0, [])], s.index, settings)
+    rows = [(i.row, i.reason) for i in selection.pages]
+    # The own page comes first, yet the pool's rank-1 page keeps the one top place: its short document comes whole.
+    assert rows[0] == (s.row("sheet_ab", 2), "own")
+    assert (s.row("sheet_cd", 2), "small_document") in rows
+
+
+def test_token_cap_drops_the_pages_an_own_page_brought_first(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    own_page, rest = s.row("sheet_ab", 2), [s.row("sheet_ab", 1), s.row("sheet_ab", 3)]
+    fill = s.row("manual", 1)
+    pools = [pool("product", "AB6.1", 0, [own_page]), pool("broad", None, 0, [fill])]
+    pools[0].own_rows = [own_page]
+    tokens = {row: estimate_tokens(s.index.pages[row].text, make_settings()) for row in [own_page, *rest, fill]}
+    cap = tokens[own_page] + tokens[fill]  # room for the own page and the fill page only
+    settings = make_settings(f"context_pages=2,retrieval.context_max_tokens={cap}")
+    selection = select_pages(pools, s.index, settings)
+    assert [i.row for i in selection.pages] == [own_page, fill]
+    assert sorted(i.row for i in selection.dropped) == sorted(rest)
+
+
+def test_an_own_page_does_not_take_the_place_of_a_fill(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    own_page, fills = s.row("sheet_ab", 2), [s.row("manual", 1), s.row("manual", 2)]
+    pools = [pool("product", "AB6.1", 0, [own_page]), pool("broad", None, 0, fills)]
+    pools[0].own_rows = [own_page]
+    settings = make_settings("context_pages=2,retrieval.small_document_pages=0")
+    selection = select_pages(pools, s.index, settings)
+    assert [(i.row, i.reason) for i in selection.pages] == [(own_page, "own"), (fills[0], "fill"), (fills[1], "fill")]

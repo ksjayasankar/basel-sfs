@@ -263,6 +263,8 @@ class RetrievalSettings(_Strict):
     rerank_instruction: str = Field(min_length=1)
     pinned_doc_types: list[str]
     pinned_max_pages: int = Field(ge=1)
+    own_document_pages: int = Field(ge=0)
+    own_pool_pages: int = Field(ge=1)
 
     @field_validator("pinned_doc_types", mode="before")
     @classmethod

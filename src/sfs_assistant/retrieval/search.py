@@ -17,6 +17,13 @@ the product and size of its row. A number pool carries the pages of that number'
 product ('AB-6,1×300'), the pages of the registry entries of that product and size. context.py takes
 these pages first for their pool, as guaranteed pages, whatever their rank in the pool.
 
+Own documents: the registry links a document to a product when the product is named by the file name
+or the label (`DocRow.products`, the `product_documents` table), as opposed to products only mentioned
+on a page. With `retrieval.own_document_pages` above 0, a product pool also carries its own pages:
+the pages of the product's own documents with the highest source priority among them, at most
+`retrieval.own_pool_pages` by similarity; those not in the pool yet are added to it, so the re-ranker
+scores them too. context.py takes the best of them first (after the registry pages).
+
 Pools are never merged here; re-ranking (rerank.py) and page selection (context.py) keep them apart.
 """
 
@@ -177,6 +184,7 @@ class Pool:
     guarantee: int  # top pages always kept (PRD 9.3)
     candidates: list[Candidate] = field(default_factory=list)  # search order, then re-ranked order
     registry_rows: list[int] = field(default_factory=list)  # registry pages, kept first (module docstring)
+    own_rows: list[int] = field(default_factory=list)  # pages of the product's own documents (module docstring)
 
     @property
     def name(self) -> str:
@@ -258,6 +266,28 @@ def size_registry_rows(index: Index, key: str, sizes: Sequence[str]) -> list[int
     return list(dict.fromkeys(row for size in wanted for row in by_size.get(size, [])))
 
 
+def own_document_rows(index: Index, key: str) -> list[int]:
+    """Rows of the product's own documents of the highest source priority among them (module docstring)."""
+    own = [doc for doc in index.docs.values() if key in doc.products]
+    if not own:
+        return []
+    top = max(doc.priority for doc in own)
+    return [row for doc in sorted(own, key=lambda d: d.doc_id) if doc.priority == top for row in index.rows_for_doc(doc.doc_id)]
+
+
+def _add_own_pages(pool: Pool, index: Index, sims: np.ndarray, settings: Settings) -> None:
+    """Fill `pool.own_rows` and add those pages to the pool's candidates (after its own ranking)."""
+    if settings.retrieval.own_document_pages <= 0 or pool.key is None:
+        return
+    rows = np.array(own_document_rows(index, pool.key), dtype=np.int64)
+    ranked = _ranked(rows, sims[rows], settings.retrieval.own_pool_pages) if rows.size else []
+    pool.own_rows = [row for row, _ in ranked]
+    present = set(pool.rows())
+    for row, score in ranked:
+        if row not in present:
+            pool.candidates.append(Candidate(row=row, search_rank=len(pool.candidates) + 1, search_score=score))
+
+
 def search_pools(info: QuestionInfo, query_vec: np.ndarray, index: Index, settings: Settings) -> list[Pool]:
     """PRD 9.2. Returns the product pools (question order), the number pools, then the broad pool.
 
@@ -283,6 +313,7 @@ def search_pools(info: QuestionInfo, query_vec: np.ndarray, index: Index, settin
             ranked = _ranked(rows, sims[rows], retrieval.product_pool_size)
             pool = _pool("product", key, retrieval.product_guarantee, ranked)
             pool.registry_rows = size_registry_rows(index, key, [p.variant for p in info.products if p.key == key and p.variant])
+            _add_own_pages(pool, index, sims, settings)
             pools.append(pool)
 
         for number in info.numbers:
@@ -324,6 +355,7 @@ __all__ = [
     "check_search_features",
     "number_count",
     "number_registry_rows",
+    "own_document_rows",
     "read_question",
     "reciprocal_rank_fusion",
     "search_pools",

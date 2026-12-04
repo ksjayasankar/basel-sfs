@@ -342,7 +342,7 @@ def test_product_pool_holds_linked_pages_by_similarity(synthetic: SyntheticIndex
 
 
 def test_product_pool_size_setting(synthetic: SyntheticIndex) -> None:
-    settings = make_settings("retrieval.product_pool_size=2")
+    settings = make_settings("retrieval.product_pool_size=2,retrieval.own_document_pages=0")  # no own pages added
     pools = search_pools(info_for("AB-6,1?", synthetic, settings), QUERY, synthetic.index, settings)
     assert len(pool_by_name(pools, "product:AB6.1").candidates) == 2
 

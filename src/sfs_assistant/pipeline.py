@@ -274,7 +274,7 @@ def format_trace(trace: RetrievalTrace) -> str:
         lines.append(f"Translation for search: {trace.translation}")
     lines.append(f"Context ({len(trace.context)} pages, about {trace.estimated_tokens} tokens):")
     for item in trace.context:
-        mark = {"pinned": "P", "registry": "R", "guarantee": "G", "small_document": "S"}.get(item.reason, " ")
+        mark = {"pinned": "P", "registry": "R", "own": "O", "guarantee": "G", "small_document": "S"}.get(item.reason, " ")
         lines.append(f"  {mark} {_where(item.title, item.page, item.part)}  [{item.pool}, score {_score(item.score)}]")
     if trace.dropped:
         lines.append("Dropped by the token cap:")
