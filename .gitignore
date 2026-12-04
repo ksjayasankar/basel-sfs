@@ -25,3 +25,24 @@ build/
 .DS_Store
 .idea/
 .vscode/
+
+# SFS data and everything derived from it. Never commit (docs/PRD.md, hard rule 1).
+data/
+*.npy
+*.npz
+*.db
+*.sqlite
+*.sqlite3
+/answers*.xlsx
+/answers*.jsonl
+/answers*.csv
+
+# Python tooling
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Local agent and diagram tooling
+.claude/
+.archify/
