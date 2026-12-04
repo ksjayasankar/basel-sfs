@@ -116,7 +116,7 @@ def test_wordings_need_their_placeholder() -> None:
 def question(shape: str, expected_display: str = "AB-6,1×300", number: str = "2156413") -> LookupQuestion:
     return LookupQuestion(
         id="q", shape=shape, language="en", question="?", number=number, display=expected_display,  # type: ignore[arg-type]
-        expected=expected_display if shape == "product_of_number" else number, product_key="AB6.1", doc_id=1, page=2,
+        expected=expected_display if shape == "product_of_number" else number, product_key="AB6.1", size="300", doc_id=1, page=2,
         title="Sheet", neighbour_numbers=["2154925", "2154926"], neighbour_displays=["AB-6,1×35", "AB-6,1×35-B"],
     )  # fmt: skip
 
@@ -229,3 +229,68 @@ def test_run_saves_scores_and_compares(lookup_index: SyntheticIndex, tmp_path: P
     assert (counts["right_a_wrong_b"], counts["wrong_a_right_b"], counts["paired"]) == (1, 2, 4)
     listed = format_run_list(list_runs(tmp_path / "eval")).splitlines()[2:]
     assert len(listed) == 2 and all(line.split()[1] == "lookup" for line in listed)
+
+
+# --------------------------------------------------------------------------- code and size stated apart
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Article number 2156413 is the AB-6,1 fastener with a length of 300 mm.",
+        "Es ist die AB-6.1, Länge 300mm.",
+        "AB 6,1 – 300 mm",
+    ],
+)
+def test_code_and_size_apart_count_only_in_the_second_line(answer: str) -> None:
+    score = score_answer(question("product_of_number"), answer)
+    assert (score.correct, score.correct_or_apart) == (False, True)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "The AB-6,1 with a length of 3000 mm.",  # not the size as a whole number
+        "The AB-6,1 with a length of 300,5 mm.",
+        "The AB-6,1 with a length of 300 mm, or the AB-6,1×35.",  # a neighbour code
+        "The AB-6,1 with a length of 300 mm (see also 2154925).",  # a neighbour number
+        "The AB-6,1×35-B with a length of 300 mm.",  # no whole base code
+        "Length 300 mm.",
+    ],
+)
+def test_not_apart(answer: str) -> None:
+    assert not score_answer(question("product_of_number"), answer).correct_or_apart
+
+
+def test_apart_needs_a_plain_size_and_the_product_shape() -> None:
+    q = question("product_of_number").model_copy(update={"size": "35B"})
+    assert not score_answer(q, "The AB-6,1 in size 35B.").correct_or_apart
+    number_q = question("number_of_product")
+    assert not score_answer(number_q, "The AB-6,1 with a length of 300 mm.").correct_or_apart
+    assert score_answer(number_q, "2156413").correct_or_apart  # equals the strict count for this shape
+    decimal = question("product_of_number").model_copy(update={"size": "12.5"})
+    assert score_answer(decimal, "AB-6,1, length 12,5 mm").correct_or_apart
+
+
+def test_summary_shows_both_counts(lookup_index: SyntheticIndex, tmp_path: Path) -> None:
+    settings = lookup_settings("eval.lookup_max_per_product=3")
+    questions, _ = make_questions(lookup_index.index, settings)
+    by_text = {q.question: q for q in questions}
+
+    def answer(text: str) -> AnswerResult:
+        q = by_text[text]
+        base = lookup_index.index.product(q.product_key).display
+        said = f"{base}, length {q.size} mm" if q.shape == "product_of_number" else q.number
+        return AnswerResult(question=text, language="en", status="answer", answer=said, citations=[], sources=[],
+                            confidence="high")  # fmt: skip
+
+    lines: list[str] = []
+    run = run_lookup(index=lookup_index.index, answer_fn=answer, settings=settings, flags=None,
+                     out_root=tmp_path / "eval", echo=lines.append)  # fmt: skip
+    product_questions = sum(1 for q in questions if q.shape == "product_of_number")
+    assert product_questions >= 1
+    assert run.summary["accuracy"]["hit"] == len(questions) - product_questions
+    # A size with a letter ('35B') has no apart form; every other product question counts in the second line.
+    lettered = sum(1 for q in questions if q.shape == "product_of_number" and not (q.size or "").isdigit())
+    assert run.summary["accuracy_or_apart"]["hit"] == len(questions) - lettered
+    assert "Correct, or code and size stated apart" in "\n".join(lines)

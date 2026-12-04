@@ -753,3 +753,48 @@ def test_rescore_refuses_a_rebuilt_index() -> None:
     check_file_names(answered, {3: "Sheet A"})
     with pytest.raises(RescoreError, match="rebuilt"):
         check_file_names(answered, {3: "Another document"})
+
+
+# --------------------------------------------------------------------------- paired view of two judged runs
+
+from sfs_assistant.eval.report import compare_question, compare_runs  # noqa: E402
+
+
+def test_compare_question_outcomes() -> None:
+    base = {"status_match": True, "must_have_score": 0.5, "must_not_violations": 0,
+            "source": {"page_match": False}, "retrieval": {"page_in_context": True}, "response_time_s": 3.0}  # fmt: skip
+    assert compare_question(base, dict(base, response_time_s=9.0)) == ("same", [])  # seconds never decide
+    better_b = dict(base, must_have_score=1.0, source={"page_match": True})
+    assert compare_question(base, better_b) == ("better B", ["must-have: 0.50→1.00", "source page: no→yes"])
+    assert compare_question(better_b, base)[0] == "better A"
+    mixed = dict(base, status_match=False, must_not_violations=None, retrieval={"page_in_context": None})
+    mixed["must_have_score"] = 1.0
+    outcome, changes = compare_question(base, mixed)
+    assert outcome == "mixed" and "must-not: 0→n/a" in changes and "page in context: yes→n/a" in changes
+    assert compare_question(base, dict(base, must_not_violations=1))[0] == "better A"  # fewer violations is better
+
+
+def test_compare_two_judged_runs_lists_only_questions_that_differ(tmp_path: Path, settings: Settings) -> None:
+    items = load_eval_items(write_set(tmp_path / "train.jsonl", TRAIN_ROWS))
+
+    def worse(question: str) -> AnswerResult:  # T-1 loses its facts; the rest as in fake_answer
+        if question == TRAIN_ROWS[0]["Question"]:
+            return result(question, "answer", "It comes in several lengths.", [citation("Product_Sheet_XY-6.1", 2)])
+        return fake_answer(question)
+
+    a = run_eval(set_name="train", items=items, answer_fn=fake_answer, judge=make_judge(tmp_path), settings=settings,
+                 flags=None, out_root=tmp_path / "eval", echo=lambda _: None)  # fmt: skip
+    b = run_eval(set_name="train", items=items, answer_fn=worse, judge=make_judge(tmp_path), settings=settings,
+                 flags="use_bm25=false", out_root=tmp_path / "eval", echo=lambda _: None)  # fmt: skip
+    text = compare_runs([a.run_dir, b.run_dir])
+    assert "4 paired; better in A 1, better in B 0, mixed 0, same 3" in text
+    differing = [line for line in text.splitlines() if line.startswith("T-")]
+    assert len(differing) == 1 and differing[0].startswith("T-1") and "must-have: 1.00→0.00" in differing[0]
+
+
+def test_compare_question_on_extra_rows() -> None:
+    a = {"failed": False, "agreement": "partly", "reviewed_source": {"page_match": True}, "retrieval": {"page_in_context": True}}
+    assert compare_question(a, dict(a, agreement="agrees")) == ("better B", ["agreement: partly→agrees"])
+    failed = dict(a, failed=True, agreement=None, retrieval={"page_in_context": None})
+    outcome, changes = compare_question(a, failed)
+    assert outcome == "better A" and changes[:2] == ["failed: no→yes", "agreement: partly→n/a"]

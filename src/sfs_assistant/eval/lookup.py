@@ -28,6 +28,10 @@ Scoring (`score_answer`):
 - Neighbours: the other article numbers on the same page (the same table) and the other numbers of
   the same product, with their codes.
 - correct: the expected value is stated and no neighbour value of the same kind is stated.
+- correct_or_apart (product_of_number only; equal to correct for the other shape): correct, or the
+  code and size stated apart: the base code is stated as a whole code ('TI-T25-6,3'), the size as a
+  whole number ('200', also '200 mm'), and no neighbour code or neighbour number is stated. Sizes
+  that are not a plain number ('35B', '70-90') have no apart form.
 - wrong_row: a neighbour value is stated (whether or not the expected one is too).
 - citation_hit: a citation names the registry's page for the number.
 
@@ -84,6 +88,7 @@ TIMING_NOTE = "questions ran {workers} at a time: these timings are not response
 class LookupEntry:
     number: str
     product_key: str
+    size: str | None
     display: str  # code with size as the registry displays it
     doc_id: int
     page: int
@@ -98,6 +103,7 @@ class LookupQuestion(BaseModel):
     number: str
     display: str
     product_key: str
+    size: str | None = None  # the registry's size (variant), e.g. '300'
     doc_id: int
     page: int
     title: str
@@ -126,7 +132,7 @@ def _entries(index: Index) -> list[LookupEntry]:
             if info.row is None:
                 continue
             page = index.pages[info.row]
-            entries.append(LookupEntry(number, info.product_key, info.display, page.doc_id, page.page))
+            entries.append(LookupEntry(number, info.product_key, info.variant, info.display, page.doc_id, page.page))
     return entries
 
 
@@ -158,7 +164,7 @@ def eligible_entries(index: Index, doc_types: Sequence[str]) -> tuple[list[Looku
         if normalize_code(info.display) not in code_spans(info.display):
             skipped["code not readable as one token"] += 1
             continue
-        eligible.append(LookupEntry(number, info.product_key, info.display, page.doc_id, page.page))
+        eligible.append(LookupEntry(number, info.product_key, info.variant, info.display, page.doc_id, page.page))
     return eligible, skipped
 
 
@@ -224,6 +230,7 @@ def make_questions(index: Index, settings: Settings) -> tuple[list[LookupQuestio
                 number=entry.number,
                 display=entry.display,
                 product_key=entry.product_key,
+                size=entry.size,
                 doc_id=entry.doc_id,
                 page=entry.page,
                 title=index.docs[entry.doc_id].title,
@@ -293,10 +300,33 @@ def numbers_in(text: str, known: Sequence[str] | frozenset[str]) -> list[str]:
     return found
 
 
+_PLAIN_SIZE = re.compile(r"\d+(?:\.\d+)?")
+
+
+def size_stated(size: str, text: str) -> bool:
+    """The size as a whole number in the text; a decimal point may be written as a comma ('12,5')."""
+    whole, _, decimals = size.partition(".")
+    number = re.escape(whole) + (rf"[.,]{re.escape(decimals)}" if decimals else "")
+    return re.search(rf"(?<![\d.,]){number}(?![\d]|[.,]\d)", text) is not None
+
+
+def stated_apart(question: LookupQuestion, answer: str) -> bool:
+    """Base code and size stated apart, and no neighbour code or number stated (module docstring)."""
+    if question.shape != "product_of_number" or not question.size or not _PLAIN_SIZE.fullmatch(question.size):
+        return False
+    spans = code_spans(answer)
+    if question.product_key not in spans or not size_stated(question.size, answer):
+        return False
+    if any(normalize_code(d) in spans for d in question.neighbour_displays):
+        return False
+    return not numbers_in(answer, frozenset(question.neighbour_numbers))
+
+
 class LookupScore(BaseModel):
     expected_stated: bool
     neighbours_stated: list[str]
     correct: bool
+    correct_or_apart: bool  # correct, or code and size stated apart (product_of_number only)
     wrong_row: bool
 
 
@@ -310,7 +340,9 @@ def score_answer(question: LookupQuestion, answer: str) -> LookupScore:
         found = numbers_in(answer, known)
         stated = question.number in found
         others = [n for n in found if n != question.number]
-    return LookupScore(expected_stated=stated, neighbours_stated=others, correct=stated and not others, wrong_row=bool(others))
+    correct = stated and not others
+    return LookupScore(expected_stated=stated, neighbours_stated=others, correct=correct,
+                       correct_or_apart=correct or stated_apart(question, answer), wrong_row=bool(others))  # fmt: skip
 
 
 def score_question(question: LookupQuestion, answered: AnsweredQuestion) -> dict[str, Any]:
@@ -332,6 +364,7 @@ def score_question(question: LookupQuestion, answered: AnsweredQuestion) -> dict
         "status": result.status if result is not None else None,
         "error": answered.error,
         "correct": score.correct and not failed,
+        "correct_or_apart": score.correct_or_apart and not failed,
         "expected_stated": score.expected_stated,
         "wrong_row": score.wrong_row,
         "neighbours_stated": score.neighbours_stated,
@@ -368,6 +401,11 @@ def summarize_lookup(rows: Sequence[dict[str, Any]], *, percentile_q: float, wor
         "accuracy": _share(rows, "correct"),
         "by_shape": {shape: _share([r for r in rows if r["shape"] == shape], "correct") for shape in SHAPES},
         "by_language": {lang: _share([r for r in rows if r["language"] == lang], "correct") for lang in languages},
+        "accuracy_or_apart": _share(rows, "correct_or_apart"),
+        "by_shape_or_apart": {s: _share([r for r in rows if r["shape"] == s], "correct_or_apart") for s in SHAPES},
+        "by_language_or_apart": {
+            lang: _share([r for r in rows if r["language"] == lang], "correct_or_apart") for lang in languages
+        },
         "wrong_row": _share(rows, "wrong_row"),
         "expected_stated": _share(rows, "expected_stated"),
         "citation_hit": _share(rows, "citation_hit"),
@@ -393,6 +431,10 @@ def metric_lines(summary: dict[str, Any]) -> list[tuple[str, str]]:
     ]
     lines += [(f"  {shape}", _fmt_rate(value)) for shape, value in summary["by_shape"].items()]
     lines += [(f"  language {lang}", _fmt_rate(value)) for lang, value in summary["by_language"].items()]
+    if "accuracy_or_apart" in summary:  # runs saved before this count have only the strict one
+        lines.append(("Correct, or code and size stated apart", _fmt_rate(summary["accuracy_or_apart"])))
+        lines += [(f"  {shape}", _fmt_rate(value)) for shape, value in summary["by_shape_or_apart"].items()]
+        lines += [(f"  language {lang}", _fmt_rate(v)) for lang, v in summary["by_language_or_apart"].items()]
     lines += [
         ("Expected value stated", _fmt_rate(summary["expected_stated"])),
         ("Wrong row (a neighbouring row stated)", _fmt_rate(summary["wrong_row"])),
@@ -409,7 +451,8 @@ def metric_lines(summary: dict[str, Any]) -> list[tuple[str, str]]:
 def format_lookup_console(summary: dict[str, Any], rows: Sequence[dict[str, Any]]) -> str:
     table = _table(["metric", "result"], [list(line) for line in metric_lines(summary)])
     body = [
-        [row["id"], row["status"] or "ERROR", "yes" if row["correct"] else "NO", "yes" if row["wrong_row"] else "-",
+        [row["id"], row["status"] or "ERROR", "yes" if row["correct"] else ("apart" if row.get("correct_or_apart") else "NO"),
+         "yes" if row["wrong_row"] else "-",
          "yes" if row["citation_hit"] else "-", f"{row['seconds']:.1f}"]
         for row in rows
     ]  # fmt: skip
@@ -555,6 +598,7 @@ def comparison_rows(summary: dict[str, Any]) -> dict[str, str]:
         "questions": str(summary["questions"]),
         "errors": str(summary["errors"]),
         "lookup correct": _fmt_rate(summary["accuracy"]),
+        "lookup correct or apart": _fmt_rate(summary["accuracy_or_apart"]) if "accuracy_or_apart" in summary else NA,
     }
     values |= {f"lookup {shape}": _fmt_rate(v) for shape, v in summary["by_shape"].items()}
     values |= {f"lookup {lang}": _fmt_rate(v) for lang, v in summary["by_language"].items()}

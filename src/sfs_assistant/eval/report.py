@@ -536,7 +536,102 @@ def compare_runs(paths: Sequence[Path]) -> str:
         from sfs_assistant.eval.lookup import format_paired
 
         table += "\n\n" + format_paired([run.name for run in lookups], [run.path for run in lookups])
+    judged = [run for run in runs if run.summary is not None and run.summary.get("set_kind") in ("main", "extra")]
+    for other in judged[1:]:
+        if other.config.get("set") == judged[0].config.get("set"):
+            table += "\n\n" + format_paired_judged(judged[0], other)
     return table
+
+
+# --------------------------------------------------------------------------- paired view of judged runs
+
+# Per question: (label, how to read it from a metrics row, True when a higher value is better).
+# None means the field does not apply to the question; seconds are shown but never decide better or worse.
+_AGREEMENT_RANK = {"disagrees": 0, "partly": 1, "agrees": 2}  # extra set: agreement with the reviewed answer
+
+_PAIRED_FIELDS: list[tuple[str, Any, bool]] = [
+    ("failed", lambda r: r.get("failed"), False),
+    ("status", lambda r: r.get("status_match"), True),
+    ("agreement", lambda r: _AGREEMENT_RANK.get(r.get("agreement")) if r.get("agreement") else None, True),
+    ("must-have", lambda r: r.get("must_have_score"), True),
+    ("must-not", lambda r: r.get("must_not_violations"), False),
+    ("source page", lambda r: (r.get("source") or r.get("reviewed_source") or {}).get("page_match"), True),
+    ("page in context", lambda r: (r.get("retrieval") or {}).get("page_in_context"), True),
+]
+
+
+def read_metrics(run_dir: Path) -> dict[str, dict[str, Any]]:
+    """Question id to metrics row, from a saved run's metrics.jsonl."""
+    path = run_dir / "metrics.jsonl"
+    if not path.is_file():
+        return {}
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return {row["id"]: row for row in rows}
+
+
+def _show(value: Any) -> str:
+    if value is None:
+        return NA
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, float):
+        return f"{value:.2f}"
+    return str(value)
+
+
+def compare_question(a: dict[str, Any], b: dict[str, Any]) -> tuple[str, list[str]]:
+    """'same', 'better A', 'better B' or 'mixed' over the quality fields, and the fields that differ ('status: yes→no')."""
+    a_better = b_better = False
+    changes: list[str] = []
+    for label, read, higher_is_better in _PAIRED_FIELDS:
+        va, vb = read(a), read(b)
+        if va == vb:
+            continue
+        if label == "agreement":
+            changes.append(f"{label}: {a.get('agreement') or NA}→{b.get('agreement') or NA}")
+        else:
+            changes.append(f"{label}: {_show(va)}→{_show(vb)}")
+        if va is None or vb is None:
+            continue
+        if (va > vb) == higher_is_better:
+            a_better = True
+        else:
+            b_better = True
+    outcome = "mixed" if a_better and b_better else "better A" if a_better else "better B" if b_better else "same"
+    return outcome, changes
+
+
+def paired_judged(a_rows: dict[str, dict[str, Any]], b_rows: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    common = [key for key in a_rows if key in b_rows]
+    outcomes: dict[str, int] = {"better A": 0, "better B": 0, "mixed": 0, "same": 0}
+    differing: list[tuple[str, str, list[str]]] = []
+    for key in common:
+        outcome, changes = compare_question(a_rows[key], b_rows[key])
+        outcomes[outcome] += 1
+        if changes:
+            differing.append((key, outcome, changes))
+    return {"paired": len(common), "outcomes": outcomes, "differing": differing,
+            "only_a": len(a_rows.keys() - b_rows.keys()), "only_b": len(b_rows.keys() - a_rows.keys())}  # fmt: skip
+
+
+def format_paired_judged(a: RunInfo, b: RunInfo) -> str:
+    """Questions of two runs of one set side by side: what differs, and which run did better on each."""
+    a_rows, b_rows = read_metrics(a.path), read_metrics(b.path)
+    result = paired_judged(a_rows, b_rows)
+    o = result["outcomes"]
+    head = (
+        f"Paired questions, A={a.name}  B={b.name}: {result['paired']} paired; better in A {o['better A']}, "
+        f"better in B {o['better B']}, mixed {o['mixed']}, same {o['same']}"
+        f" (only in A {result['only_a']}, only in B {result['only_b']}). Seconds never decide better or worse."
+    )
+    if not result["differing"]:
+        return head + "\nNo question differs in failure, status, agreement, facts, must-not, source page or page in context."
+    body = [
+        [key, outcome, "; ".join(changes),
+         f"{_fmt_s(a_rows[key].get('response_time_s'))} / {_fmt_s(b_rows[key].get('response_time_s'))}"]
+        for key, outcome, changes in result["differing"]
+    ]  # fmt: skip
+    return head + "\n" + _table(["id", "outcome", "A→B", "seconds A / B"], body)
 
 
 def format_run_list(runs: Sequence[RunInfo]) -> str:
@@ -558,7 +653,11 @@ def format_run_list(runs: Sequence[RunInfo]) -> str:
 
 __all__ = [
     "RunInfo",
+    "compare_question",
     "compare_runs",
+    "format_paired_judged",
+    "paired_judged",
+    "read_metrics",
     "format_console",
     "format_run_list",
     "list_runs",
