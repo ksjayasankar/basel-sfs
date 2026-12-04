@@ -2,9 +2,17 @@
 
 **Next action:** open [flow.md](flow.md) to see the architecture picture. About 2 minutes.
 
-**State:** step 3 of 6 running. Done and committed: M0 (gateway), M1 (parse), M2 (model server, now on the GPU), M3 (registry and first index), the answering step, the eval harness and batch runner, [flow.md](flow.md). Running: last vision pages and labels, three fixes from review, search. Then the full index rebuild on the GPU and the first real answer, about 45 minutes. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
+**State:** step 4 of 6 running. Done and committed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and first index), the question pipeline and `sfs ask`, the eval harness and batch runner, [flow.md](flow.md), [state.md](state.md). M4 is not passed yet: two of the three example questions behave as the PRD says; on the third, Apertus once named the wrong longest length. Running: labels, two fixes from review, the first real eval. Then the full index rebuild on the GPU, about 30 minutes. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Question pipeline and code finding (4 Dec, 17:55)
+
+1. A size is one number. Numbers after a code, split off by a space, a slash or a dash, are not part of it. Reason: found in review, `BS-6,1×300 300 2156413` was read as size `3003002156413`. Measured on 153,131 page lines: 104 such sizes before, 0 after.
+2. Guaranteed pages are taken rank by rank across pools and are kept even when they exceed `context_pages`. Reason: PRD 9.3 promises the top pages of every product and number named in the question.
+3. The newest-date bonus needs at least two dated documents of one type that share a product. Reason: measured, a single dated report was lifted above undated product sheets.
+4. The token cap counts 2.7 characters per token. Reason: measured against the gateway's token counts; dense table pages have 2.4 to 3.0, prose more, so the cap errs on the safe side.
+5. A catalogue row with two known codes and one article number is registered as a combination. Catalogues still never create a product from an unknown code. Reason: about 1,270 pre-assembled items of the German catalogue had numbers no question could reach.
 
 ## GPU server and review fixes (4 Dec, 17:41)
 

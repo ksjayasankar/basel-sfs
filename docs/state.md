@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** review and commit the four running pieces of work, then rebuild the full index on the GPU and ask the first real question (`uv run sfs ask "..." --trace`). About 45 minutes.
+**Next action:** when the labels are finished, rebuild the full index on the GPU, then run `uv run sfs eval --set train`. About 30 minutes.
 
-Written 4 December 2026, 17:45. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 17:55. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -20,8 +20,8 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | M1 Read every page | Done, commit `cd2f601` | 819 files, 651 parsed, 167 skipped by rule, 1 duplicate, 0 failed. Page counts match PRD section 5 for every folder |
 | M2 Model server on the GPU | Done, commits `7bb22cd`, `7a8ceae` | All checks of `src/model_server/check_server.py` pass on the A10G. A German question ranks the matching English passage first |
 | M3 Labels, registry, index | Passed on a first index, commit `66d1b9f`. Full rebuild still to do | Article number 2156413 resolves to BS-6,1×300, page 2 of the product sheet |
-| M4 Question pipeline and `sfs ask` | Code written, not reviewed, not committed | Waiting: three example questions of PRD section 13 |
-| M5 Eval and batch | Code committed (`38336bd`), proven only with a fake pipeline | Waiting: `uv run sfs eval --set train` and `uv run sfs batch` on the real pipeline |
+| M4 Question pipeline and `sfs ask` | Code committed (`cbc410d`). **Not passed yet** | Price question: `not_documented` with the sales pointer. Vague sleeve question: `clarify`. Length question: right page and article number, but in one of my runs Apertus named 280 mm as the longest length (the table says 300 mm) |
+| M5 Eval and batch | Code committed (`38336bd`). First real eval run started 17:52 | Waiting: metric table of `uv run sfs eval --set train`, and `uv run sfs batch` on the real pipeline |
 | M6 Apertus reads image pages | Running, not committed | Waiting: hand check of ten table cells |
 | M7 Flag comparisons | Not started | Waiting: table of runs, defaults updated |
 | M8 UI and API | Teammates | |
@@ -44,17 +44,22 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `cd2f601` | Page parsing with Docling and the folder rules (M1) |
 | `66d1b9f` | Product registry, index, model server client (M3) |
 | `7a8ceae` | Decision log: GPU deployment and review fixes |
+| `d755711`, `557a50f` | This file; Space deploy script and corrected deploy steps |
+| `e2d5423` | Code finding: a size is one number; size after a code ending in a letter |
+| `7da7ddd` | Registry: tool and accessory items with names of several words |
+| `cbc410d` | Question pipeline: search, re-rank, context, `sfs ask` |
 
 ## Running now, not yet committed
 
-Four coders work in the same folder with separate file lists. Each one's work is reviewed, its checks are run again, and only then committed.
+Three coders work in the same folder with separate file lists. Each one's work is reviewed, its checks are run again, and only then committed.
 
-1. **Vision and labels.** Files: `src/sfs_assistant/ingest/vision.py`, `label.py`, `tests/test_vision.py`, `tests/test_label.py`. Finishing the real runs. Also checking three labels that failed as invalid JSON, labels dated "2026" that may be guesses (PRD 7.3 forbids guessed dates), and that pages with broken fonts go to vision.
-2. **Search and pipeline.** Files: `src/sfs_assistant/pipeline.py`, `retrieval/search.py`, `rerank.py`, `context.py`, their tests, and the `ask` part of `cli.py`. Running real questions against the GPU.
-3. **Code finder fix.** Files: `src/sfs_assistant/retrieval/normalize.py`, `entities.py`, their tests. Two defects found in review: numbers after a code were joined into the size (`BS-6,1×300 300 2156413` gave size `3003002156413`), and a size after a code ending in a letter (`R50-LN×100`) did not resolve.
-4. **Registry follow-up.** Files: `src/sfs_assistant/ingest/registry.py`, `tests/test_registry.py`, the `registry` settings. Tool and accessory items with names of several words (battery sets, chargers, cables) have article numbers but no registry entry: 37 table rows.
+1. **Vision and labels.** Files: `src/sfs_assistant/ingest/vision.py`, `label.py`, `tests/test_vision.py`, `tests/test_label.py` (all four still uncommitted). Finishing the real runs. Found: the download folder name carries "2026" and leaked into label dates; fixed with a setting. Also asked: titles that name the kind of document ("Product Sheet BS-6,1", not "BS-6,1"), and three labels that failed as invalid JSON.
+2. **Code finder follow-up.** Files: `src/sfs_assistant/retrieval/normalize.py`, `entities.py`, their tests. `R50-LNx100` (x glued to the letters) reads as the wrong product R50. Rule asked for: the x is the size sign when the base is a known product and base plus X is not.
+3. **Registry follow-up.** Files: `src/sfs_assistant/ingest/registry.py`, `tests/test_registry.py`, the `registry` settings. Register catalogue rows that join two known codes with one article number (about 1,270 pre-assembled items in the German catalogue). Report on 113 number conflicts between product sheets and catalogues.
 
-While they edit, the full test suite can fail to load (at 17:44, `tests/test_registry.py` did, because a settings change was half written). The last clean full run was 647 passed.
+Also running: the first real eval on the 10 training questions, on the first index (log in the session scratch folder).
+
+The last clean full test run: 702 passed (17:48).
 
 ## Measured facts
 
@@ -87,7 +92,10 @@ While they edit, the full test suite can fail to load (at 17:44, `tests/test_reg
 
 1. **Table columns merged.** On some product sheet tables two narrow columns come out as one (`L mm TL mm` with cells such as `60 45`). All values are present. Checked by eye against the page image.
 2. **Split header.** The "Products to combine with" tables show the header `Product | Description | code`. Cells are all present.
-3. **Response time.** Answer call 4.1 seconds plus re-ranking. The 5 second goal is at risk. Candidates for M7: the small re-ranker, smaller pools, shorter pages for the re-ranker, shorter reasoning field.
+3. **Response time.** Measured end to end on the GPU: 14 to 19 seconds per question (re-rank 6 to 7 seconds with the 4B model, answer call 5 to 12 seconds with about 8,600 prompt tokens and 150 output tokens). The goal is a median under 5 seconds (G5). Candidates for M7: the small re-ranker (1.9 seconds), smaller pools, shorter pages for the re-ranker, fewer context pages, a shorter reasoning field.
+3a. **Table reading.** Apertus sometimes reads a long product range table wrongly (280 mm as the longest length; the wrong row for a bare article number). The page text given to it is correct. Temperature is 0 but the gateway's answers still vary between runs. Being measured with repeat runs.
+3b. **Empty pack size cells.** The convention (take the value from the nearest filled row above) is in `config/domain_notes.md`, but a pack size question still came back as `not_documented`.
+3c. **Two products in one question.** Each product pool is ranked against the whole question, so a page that mentions both products can push a product's own sheet out of its three guaranteed pages. To decide in M7.
 4. **Clarify replies** sometimes list product facts and do not name what is missing. `not_documented` replies cite nothing.
 5. **Label types differ from folder types in 41 documents.** Checked: the changes are right (ETA files, catalogue chapters and operating instructions attached to FR Infos). PRD 7.3 allows it. The 2017 catalogue chapters now count as catalogues, so their article numbers enter the registry: watch the conflict count at the rebuild.
 6. **Label dates.** 49 labels are dated 2026 and 144 have no date. The label coder is checking whether the 2026 dates are printed in the documents or guessed.
@@ -95,7 +103,7 @@ While they edit, the full test suite can fail to load (at 17:44, `tests/test_reg
 
 ## Next steps, in order
 
-1. Review and commit the four running pieces. Run their tests and checks again first.
+1. Review and commit the three running pieces. Run their tests and checks again first.
 2. Rebuild the full index on the GPU: move `data/work/embeddings.sqlite` aside (its vectors came from the laptop), then `uv run sfs ingest --raw data/raw --out data/index --skip-parse`. Check article number 2156413 again.
 3. M4: ask the three example questions of PRD section 13 with `uv run sfs ask "..." --trace`.
 4. M5: `uv run sfs eval --set train`, then `uv run sfs batch` on a practice file.
@@ -140,4 +148,4 @@ uv run sfs smoke                       # Apertus gateway
 
 Then read the "Next steps" list above and the top of [decisions.md](decisions.md).
 
-**Next:** review and commit the four running pieces of work. About 30 minutes.
+**Next:** rebuild the full index on the GPU when the labels are finished. About 30 minutes.
