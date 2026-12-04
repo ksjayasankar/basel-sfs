@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** review and commit the log fix when its coder reports (question text must not reach the server log). Then the owner looks at the page: `uv run sfs serve`, open `http://127.0.0.1:8000/`. Then fine-tuning with the owner, starting from the comparison table below.
+**Next action:** the owner looks at the page: `uv run sfs serve`, open `http://127.0.0.1:8000/`. Then fine-tuning with the owner, starting from the comparison table (section "Flag comparison runs") and the parked list. Nothing is running and nothing is uncommitted.
 
-Written 4 December 2026, 17:45. Updated 23:57: the team's UI runs on the real pipeline (seen in a real browser); one defect in the server log is being fixed; the flag comparison table exists. Code freeze is Saturday 5 December, 12:00, about 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 23:59: every build step is done. The team's UI runs unchanged on the real pipeline; the log defect is fixed; the flag comparison table exists. Next is fine-tuning with the owner. Code freeze is Saturday 5 December, 12:00, about 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -24,7 +24,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | **Table exists** (23:10 to 23:53). Defaults not changed: that is fine-tuning with the owner | Section "Flag comparison runs" below: 15 runs, 6 configurations against the closing run |
-| M8 UI and API | **Connected 23:55** (`3dc863c`, `7410d66`, `03a2a48`, `6863f2c`). One log defect being fixed | `uv run sfs serve`, then `http://127.0.0.1:8000/`. Seen by me in a real headless browser: the page shows "Live"; the length question of the PRD gives "Antwort gefunden" with 35 to 300 mm, article number 2156413, a clickable mark and the source card "Product Sheet BS-6,1 \| EN \| V3.01, S. 2" with a link to the page image; the price question gives the red "Nicht dokumentiert" with no source; a bare article number with the UI set to English is answered in English. Screenshots: `data/work/ui_check/` |
+| M8 UI and API | **Done 23:59** (`3dc863c`, `7410d66`, `03a2a48`, `6863f2c`, log fix after it) | `uv run sfs serve`, then `http://127.0.0.1:8000/`. Seen by me in a real headless browser: the page shows "Live"; the length question of the PRD gives "Antwort gefunden" with 35 to 300 mm, article number 2156413, a clickable mark and the source card "Product Sheet BS-6,1 \| EN \| V3.01, S. 2" with a link to the page image; the price question gives the red "Nicht dokumentiert" with no source; a bare article number with the UI set to English is answered in English. Screenshots: `data/work/ui_check/` |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
 | M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates' | The README gets an "HTTP API" part with M8 |
 
@@ -70,14 +70,13 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `7410d66` | The team's chat UI, copied unchanged into `src/ui/` |
 | `03a2a48` | Local copy of three.js r149 beside the UI, with its licence |
 | `6863f2c` | The server speaks the UI's contract and serves the UI: reply shape, source marks, language fallback, redirect into live mode |
+| the commit after `bbe00c5` | Server log: no query strings, so no question from the UI's deep link |
 
 ## Running now
 
-Checked at 23:57. One thing runs.
+Checked at 23:59: nothing. No coder, no eval, no batch, no server. The working tree is clean. `uv run pytest -q` gives 914 passed.
 
-**A coder fixes a defect in the server log** (started 23:56, 10 minutes). My review found question text in the log: the web server's access log prints the address of every request, and the UI's deep link `/?q=<question>` carries the question in the address. The POST body was never logged. The commit message of `6863f2c` says "no question text in the server log"; that sentence is wrong for deep links. The fix: the web server's own access log is switched off and replaced by one line per request with method, path without the query string, status and duration.
-
-The flag comparison runs are finished (next section). No eval, no batch, no server is running.
+The log defect is fixed and committed. My review of `6863f2c` had found question text in the server log: the web server's access log prints the address of every request, and the UI's deep link `/?q=<question>` carries the question in the address. Now the web server's own access log is off and one line per request holds method, path without the query string, status and duration. Checked in a real browser through the deep link: 0 log lines with a question word or a query string. The message of commit `6863f2c` still says the log held no question text; for deep links that sentence was wrong.
 
 ## The team's UI and how it is connected (commit `6863f2c`, 4 December, 23:55)
 
@@ -375,4 +374,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** commit the log fix, then the owner opens the page. About 10 minutes.
+**Next:** the owner opens the page (`uv run sfs serve`, `http://127.0.0.1:8000/`). About 5 minutes. Then fine-tuning.
