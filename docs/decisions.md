@@ -2,11 +2,16 @@
 
 **Next action:** tell me where the UI code is: a teammate's branch to connect, or shall we build the Gradio page here. About 1 minute.
 
-**State:** step 6 of 7: the pipeline is built and committed, its closing run is going. Then UI integration, then perfecting. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Lookup check 79 of 80, training set status 8 of 10 and facts 23 of 28. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7.
+**State:** step 6 of 7 done: the pipeline is finished and measured. Next: UI integration, then perfecting. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7 and the response time.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
-## Registry line and glossary (4 Dec, 21:35)
+## Pipeline finished (4 Dec, 21:48)
+
+1. The closing run on commit `fae7a80` is the baseline that every later change is compared with. Reason: it ran alone on the gateway and the GPU, so its numbers and times are honest. They are in [state.md](state.md) under "Closing run".
+2. No fix is started before the UI works. Reason: the owner's order of work.
+
+## Registry line and glossary (4 Dec, 21:30)
 
 1. When documents show different article numbers for the same product and size, the answer follows the registry, where the product sheet wins. The evidence block says so in a line of its own and names the documents that differ. Reason: the length question took its number from the 2017 catalogue; with the line it is right three times of three and M4 passes.
 2. A size given apart from the product ("die 300 mm") counts only when it is a registered size of the product named in the question. Reason: it avoids reading a thickness or another quantity as a size.

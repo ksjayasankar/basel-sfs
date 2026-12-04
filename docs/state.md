@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** read the closing run (logs in `/private/tmp/claude-501/s/558536090568/scratchpad/closing/`, run folders under `data/eval/` from 21:30 on) and write its numbers into the section "Closing run" below. Then the pipeline is finished and the UI phase starts.
+**Next action:** the pipeline is finished. Start the UI phase: build `sfs serve` with `POST /ask` and the Gradio page of PRD section 10, or connect a teammate's UI if the owner names one. No fixing before the UI works.
 
-Written 4 December 2026, 17:45. Updated 21:35: all coder work is committed, the glossary is installed, M4 passes, the closing run is going. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 21:48: the pipeline is finished; the closing run is recorded below. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -67,24 +67,34 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 
 ## Running now
 
-No coder is running and nothing is uncommitted. The working tree is clean at `fae7a80`; `uv run pytest -q` gives 835 passed.
+Nothing. No coder is running and nothing is uncommitted. `uv run pytest -q` gives 835 passed.
 
-The closing run started at 21:30: the three example questions, `sfs eval --set train`, `--set extra`, `sfs batch` on the training file, `sfs eval --set lookup`, one after the other with nothing else on the gateway or the GPU.
+## Closing run: the pipeline's baseline (4 December, 21:30 to 21:48)
 
-## Closing run (to be filled in when it ends)
-
-The last measured round before the glossary was installed (commit `0edbfda`, quiet gateway, 21:06 to 21:27):
+Run on the committed state `fae7a80` (glossary installed), one job after the other, nothing else on the gateway or the GPU. Defaults: 4B re-ranker, 8 context pages, overview page not pinned.
 
 | Check | Result |
 |---|---|
-| Lookup check, 80 table lookups | 79 right |
-| Training set: status match | 8 of 10 |
+| Three example questions of PRD section 13 | all right: 35 to 300 mm with article number 2156413 from the product sheet; `not_documented` with the sales pointer; a question back |
+| Training set (`20261204-213050-train`): status match | 9 of 10 |
 | Training set: must-have facts | 23 of 28 |
 | Training set: must-not violations | 2 |
-| Training set: expected source cited | 3 of 6 |
+| Training set: expected document and page cited | 4 of 6 |
 | Training set: expected page in context | 5 of 6 |
-| Extra set: agrees, partly, disagrees | 3, 5, 2 |
-| Median response time, training set, run alone | 18.5 s (re-rank 6.6 s, answer call 10.7 s), 95th percentile 23.0 s |
+| Training set: no source expected and none cited | 4 of 4 |
+| Training set: answer language | 10 of 10 |
+| Training set: response time | median 17.2 s, 95th percentile 24.0 s (re-rank 6.6 s, answer call 9.6 s) |
+| Extra set (`20261204-213355-extra`): agrees, partly, disagrees | 4, 4, 2 |
+| Extra set: reviewed page cited | 2 of 10 |
+| Extra set: reviewed page in context | 5 of 10 |
+| Extra set: response time | median 15.0 s, 95th percentile 19.9 s |
+| Lookup check (`20261204-213926-lookup`): right | 78 of 80 |
+| Lookup check: neighbouring row named | 1 |
+| Lookup check: registry page cited | 80 of 80 |
+| Batch on the training file | 10 of 10 answered, 0 errors, median 14.6 s, 95th percentile 21.9 s |
+| Errors in all runs | 0 |
+
+Where the day started (first index, 17:52): status 7 of 10, must-have facts 20 of 28, expected page cited 3 of 6; lookup check 59 of 80 (18:19).
 
 ## First real eval (10 training questions, first index, 17:52)
 
@@ -187,7 +197,7 @@ The owner's words: "after they are done, dont work on any more fixing. finish th
 1. **Let the two running coders finish.** Review, run their checks again, commit. Nothing new is started.
 2. **Finish the pipeline.** My reading: everything built is committed, installed and proven end to end on the final state. No new fixes.
    1. Done (`fae7a80`): the glossary is installed.
-   2. One closing run on the committed state, one job at a time: `uv run pytest -q`; `uv run sfs ask` for the three example questions of PRD section 13; `uv run sfs eval --set train`; `uv run sfs eval --set extra`; `uv run sfs eval --set lookup`; `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx --force`. Write the numbers into this file as the pipeline's baseline.
+   2. Done (21:48, numbers in "Closing run"). It was: one closing run on the committed state, one job at a time: `uv run pytest -q`; `uv run sfs ask` for the three example questions of PRD section 13; `uv run sfs eval --set train`; `uv run sfs eval --set extra`; `uv run sfs eval --set lookup`; `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx --force`. Write the numbers into this file as the pipeline's baseline.
    3. Done (`461280e`, `a565134`): `flow.md` and the picture are redrawn. This file and `decisions.md` are updated when the closing run ends.
 3. **UI integration, with the owner.** `sfs serve`, `POST /ask` and the Gradio page (PRD section 10). The code interface is in the README.
 4. **Perfecting.** Everything in the next section.
@@ -209,7 +219,8 @@ Not to be worked on before steps 2 and 3 above are done.
 11. **Model server.** Embedding requests are not packed by token count: 32 long pages per request ran the A10G out of memory, so the client sends 4. Four jobs at once make every re-rank call take about 17 seconds.
 12. **Parsing.** On some tables two narrow columns come out as one (`L mm TL mm` with cells such as `60 45`); some headers are split. All values are present.
 13. **Goal G8.** Product names appear in code comments and docstrings as examples (about 30 places). No logic depends on them.
-14. **Laptop.** 16 GB memory, heavy swap. Do not run `uv cache prune` while `uv run` jobs are active.
+14. **Wording slips.** An internal document id can appear in an answer ("aus D1, V3.01" in the length question), and a question back can still carry example values in brackets.
+15. **Laptop.** 16 GB memory, heavy swap. Do not run `uv cache prune` while `uv run` jobs are active.
 
 ## Rules that must hold
 
