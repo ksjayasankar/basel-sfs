@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** wait for the report of the HTTP API coder (due by about 23:35), then review its code, repeat its live check and the tests, and commit. After that: connect the teammate's UI. The owner still has to say where that code is and what it calls. No fixing before the UI works.
+**Next action:** connect the teammate's browser page to the HTTP API. This waits for the owner: where is that code, and what does it call. The API is ready (`uv run sfs serve`, commit `3dc863c`). No fixing before the UI works.
 
-Written 4 December 2026, 17:45. Updated 23:03: the pipeline is finished and measured; the HTTP API for the UI is written and under its live check, not yet reviewed or committed. Code freeze is Saturday 5 December, 12:00, about 13 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 23:09: the pipeline is finished and measured; the HTTP API for the UI is built, checked and committed. Code freeze is Saturday 5 December, 12:00, about 13 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -24,7 +24,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | Moved to the perfecting phase by the owner's order of work | First retrieval-only numbers exist (section "Retrieval measured without LLM calls"). Still to do: judged comparison runs, defaults updated |
-| M8 UI and API | In progress since 22:56 | The HTTP API (`sfs serve`: `POST /ask`, page images, `/health`) is written in the working tree and under its live check; **not reviewed, not committed**. The browser page comes from a teammate; where its code is, is not known yet. The Python interface is in the README |
+| M8 UI and API | **API done 23:07** (`3dc863c`). Page: waiting for the teammate's code | `uv run sfs serve`, checked by me against the real services: `/health` gives 649 documents and 5,780 pages; the length question of the PRD came back over `POST /ask` in 13.5 s with article number 2156413 and the product sheet page as source; the cited page image was fetched (JPEG, 115,741 bytes); addresses that try to leave the image folder get 404 |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
 | M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates' | The README gets an "HTTP API" part with M8 |
 
@@ -64,21 +64,28 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `461280e`, `a565134` | `flow.md` and the picture redrawn for the day's additions |
 | `0edbfda` | Answering: the registry line settles which article number is current; size given apart; ask-back rule |
 | `fae7a80` | Search glossary installed: 457 terms from the documents |
-| `0b915b4`, `6974fd5`, `3e3e578` | This file and the decision log: M4 and glossary; the closing run; start of the UI phase |
+| `0b915b4`, `6974fd5`, `3e3e578`, `6db2afe` | This file and the decision log: M4 and glossary; the closing run; start of the UI phase |
+| `3dc863c` | HTTP API for the UI: `sfs serve` with `POST /ask`, page images, `/health` |
 
 ## Running now
 
-Checked at 23:02.
+Checked at 23:09: nothing. No coder, no eval, no batch, no server. The working tree is clean. `uv run pytest -q` gives 861 passed.
 
-**One coder is building the HTTP API.** Started about 22:55, report due by about 23:35. At 23:02 the code is written and its server is up for the live check.
+## The HTTP API (commit `3dc863c`, 4 December, 23:07)
 
-- Files in the working tree, **not reviewed and not committed**: `src/sfs_assistant/api.py` (new), `tests/test_api.py` (new), `src/sfs_assistant/cli.py` (the `serve` command), `src/sfs_assistant/config.py` and `config/settings.yaml` (a `serve` section), `README.md` (an "HTTP API" part).
-- `uv run pytest -q` on the working tree at 23:02: 861 passed (835 before).
-- What it builds: `POST /ask` (the `AnswerResult` as JSON plus an image address per cited page), `GET /page-image/...` addressed by document id and page number, `GET /health`, CORS for local origins, `sfs serve` listening on 127.0.0.1. No Gradio page is built here.
+Start it with `uv run sfs serve` (127.0.0.1, port 8000; `--host`, `--port`, `--flags`). It loads the pipeline once and warms up the services. When the GPU Space is asleep, the start takes up to about 5 minutes; otherwise about 1 second.
 
-**When it reports:** read `git diff` and `src/sfs_assistant/api.py`; check that the image address cannot reach any other file and that no question or answer text is logged; run `uv run pytest -q`; start `uv run sfs serve` and try `/health`, one `/ask` and one page image myself; make sure no server process is left (`ps -eo pid,etime,command | grep "sfs serve"`); then commit.
+| Address | Reply |
+|---|---|
+| `POST /ask` with `{"question": "..."}` | The `AnswerResult` as JSON: `status`, `answer`, `sources`, `citations`, `confidence`, `language`, `response_time_s`, `timings`, `retrieved` and more. Every entry of `citations` and `retrieved` has `image_url` (for example `/page-image/366/2`) or null. About 5 kB |
+| `GET /page-image/{doc_id}/{page}` | The JPEG of that page; 404 when there is none |
+| `GET /health` | `{"status": "ok", "pipeline_loaded": true, "documents": 649, "pages": 5780}`; calls no model |
 
-**Nothing else is running.** No eval, no batch, no other coder.
+- Errors: 422 for an empty or missing question, 503 when the model server or the gateway fails, 500 otherwise. No reply repeats the request body.
+- `image_url` is a path; the page puts the server address in front of it.
+- Pages on any port of `localhost` or `127.0.0.1` may call it from a browser (CORS, `serve.cors_origin_regex` in the settings). A page on another machine needs `--host 0.0.0.0` and its origin in that setting; that opens confidential documents to the network, so only with the owner's word.
+- The log has one line per request with status, stage timings and response time. Never the question or the answer.
+- A page with several parts (a spreadsheet sheet cut into chunks) has one image address; the first part that has an image is served.
 
 ## Open questions for the owner
 
@@ -220,7 +227,7 @@ The owner's words: "after they are done, dont work on any more fixing. finish th
    1. Done (`fae7a80`): the glossary is installed.
    2. Done (21:48, numbers in "Closing run"). It was: one closing run on the committed state, one job at a time: `uv run pytest -q`; `uv run sfs ask` for the three example questions of PRD section 13; `uv run sfs eval --set train`; `uv run sfs eval --set extra`; `uv run sfs eval --set lookup`; `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx --force`. Write the numbers into this file as the pipeline's baseline.
    3. Done (`461280e`, `a565134`): `flow.md` and the picture are redrawn. This file and `decisions.md` are updated when the closing run ends.
-3. **UI integration, with the owner.** In progress since 22:56. The owner's answer: a teammate's UI exists, so no Gradio page is built here. This repository provides the HTTP API (`sfs serve`, `POST /ask`, page images); see "Running now". Then the teammate's page is connected to it, once the owner says where it is.
+3. **UI integration, with the owner.** In progress since 22:56. The owner's answer: a teammate's UI exists, so no Gradio page is built here. This repository's part is done: the HTTP API (`3dc863c`), see "The HTTP API". Open: connect the teammate's page to it, once the owner says where it is.
 4. **Perfecting.** Everything in the next section.
 
 ## Parked for the perfecting phase
@@ -269,7 +276,7 @@ Not to be worked on before steps 2 and 3 above are done.
 | Eval runs | `data/eval/<time>-<set>/`; the baseline is the closing run: `20261204-213050-train`, `20261204-213355-extra`, `20261204-213926-lookup` |
 | Batch output | `data/batch/train_answers.xlsx` and `.jsonl` |
 | Python interface | `sfs_assistant.pipeline`: `default_pipeline()`, `.warm_up()`, `.answer(question)`; README section "Use it from code (UI and API)" |
-| HTTP API | `src/sfs_assistant/api.py`, started with `uv run sfs serve` (in the working tree, not committed at 23:02) |
+| HTTP API | `src/sfs_assistant/api.py`, started with `uv run sfs serve`; settings under `serve:` in `config/settings.yaml`; README part "HTTP API" |
 | Copy of the glossary candidate | `data/work/glossary.candidate.yaml` |
 | Scratch scripts and logs | `/private/tmp/claude-501/s/558536090568/scratchpad/` (`retrieval/`, `glossary/`, `answerfix/`, `closing/`); may be gone after a reboot |
 | Settings | `config/settings.yaml`, `sources.yaml`, `handoffs.yaml`, `glossary.yaml`, `domain_notes.md` |
@@ -289,4 +296,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** review and commit the HTTP API when its coder reports (due by about 23:35). About 20 minutes.
+**Next:** connect the teammate's page to the API, once the owner says where its code is. Time depends on that code.

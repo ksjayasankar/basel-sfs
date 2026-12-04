@@ -6,7 +6,7 @@ One picture, then the same thing as a list. The spec is [PRD.md](PRD.md). The re
 
 Open [flow.html](flow.html) in a browser for the interactive version: click a box to read what it does.
 
-> Status on 4 December 2026, 21:04: every box in the picture is built and runs on the full document set (649 documents, 5,780 pages). The UI and API (`sfs serve`) are the next phase. [state.md](state.md) says what is measured and what is still open; [decisions.md](decisions.md) gives the reasons.
+> Status on 4 December 2026, 23:10: every box in the picture is built and runs on the full document set (649 documents, 5,780 pages). The HTTP API (`sfs serve`) is built; the browser page that calls it comes from a teammate and is not connected yet. [state.md](state.md) says what is measured and what is still open; [decisions.md](decisions.md) gives the reasons.
 
 ## The two stages
 
@@ -22,7 +22,7 @@ Open [flow.html](flow.html) in a browser for the interactive version: click a bo
 
 Each step caches its results by hash under `data/work/`, so a rerun only does missing work.
 
-**Stage 2 runs once per question.** Command: `uv run sfs ask "..."`. Entry point: `pipeline.answer(question)`.
+**Stage 2 runs once per question.** Command: `uv run sfs ask "..."`, or `POST /ask` on the server started with `uv run sfs serve`. Entry point in code: `pipeline.answer(question)`.
 
 | Step | File | What it does | Calls |
 |---|---|---|---|
@@ -34,7 +34,8 @@ Each step caches its results by hash under `data/work/`, so a rerun only does mi
 
 ## The parts around the two stages
 
-- **`src/sfs_assistant/cli.py`**: the commands `ingest`, `ask`, `batch`, `eval` and `smoke`.
+- **`src/sfs_assistant/cli.py`**: the commands `ingest`, `ask`, `batch`, `eval`, `serve` and `smoke`.
+- **`src/sfs_assistant/api.py`**: the HTTP API for the browser page. `POST /ask` returns the answer with its sources as JSON, `GET /page-image/{doc_id}/{page}` the image of a cited page, `GET /health` the index counts. It listens on this machine only and never logs questions or answers.
 - **`src/sfs_assistant/config.py`**: typed settings from `config/settings.yaml` and the five environment variables.
 - **`src/sfs_assistant/llm.py`**: the only code that talks to Apertus.
 - **`src/sfs_assistant/model_client.py`**: the only code that talks to the model server.
@@ -72,3 +73,5 @@ The picture is made with the archify skill from [flow.archify.json](flow.archify
 node ~/.claude/skills/archify/bin/archify.mjs finalize architecture docs/flow.archify.json docs/flow.html --quality showcase --json
 node ~/.claude/skills/archify/bin/export-svg.mjs docs/flow.html docs/flow.svg auto
 ```
+
+The export does not overwrite an existing file: export to a new name and move it over `docs/flow.svg`.

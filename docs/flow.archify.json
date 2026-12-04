@@ -13,7 +13,7 @@
       "type": "external",
       "label": "User",
       "sublabel": "question or batch file",
-      "explanation": "A person asks one question with `sfs ask`, or hands over a file of questions for `sfs batch`. Questions come in German, English, French or Italian.",
+      "explanation": "A person asks one question with `sfs ask` or in the browser page, or hands over a file of questions for `sfs batch`. Questions come in German, English, French or Italian. The browser page is built by a teammate and calls the HTTP API.",
       "pos": [
         40,
         570
@@ -26,9 +26,9 @@
     {
       "id": "cli",
       "type": "frontend",
-      "label": "sfs CLI",
-      "sublabel": "cli.py",
-      "explanation": "src/sfs_assistant/cli.py. Commands: ingest (stage 1), ask (one question), batch (a file of questions), eval (score a practice set) and smoke (check the Apertus gateway). `sfs serve` is reserved for the teammates' API and UI (milestone M8).",
+      "label": "sfs CLI, API",
+      "sublabel": "cli.py, api.py",
+      "explanation": "src/sfs_assistant/cli.py. Commands: ingest (stage 1), ask (one question), batch (a file of questions), eval (score a practice set), smoke (check the Apertus gateway) and serve. `sfs serve` starts the HTTP API of src/sfs_assistant/api.py: POST /ask returns the answer with its sources as JSON, GET /page-image/{doc_id}/{page} returns the image of a cited page, GET /health the index counts. It listens on this machine only.",
       "pos": [
         40,
         690
@@ -453,7 +453,7 @@
       "items": [
         "config/: sources, settings, handoffs, glossary, domain notes",
         "data/: documents, work files, index, eval runs (never in git)",
-        "The answer returns to the user through the CLI with its sources"
+        "The answer returns through the CLI or the HTTP API, with its sources"
       ]
     }
   ]

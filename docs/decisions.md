@@ -2,9 +2,16 @@
 
 **Next action:** tell me where the teammate's UI code is (folder, branch or repository link) and what it calls: the HTTP API or the Python function. About 1 minute.
 
-**State:** step 6 of 7 done, step 7 (UI) started. The pipeline is finished and measured. The HTTP API for the UI is written and under its live check; it is not reviewed and not committed yet. The teammate's page is not located yet. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7 and the response time. Open for the owner: where the UI code is; whether the 5 second goal is hard.
+**State:** step 6 of 7 done, step 7 (UI) half done. The pipeline is finished and measured. The HTTP API for the UI is built, checked against the real services and committed (`uv run sfs serve`). The teammate's page is not located yet, so it is not connected. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7 and the response time. Open for the owner: where the UI code is; whether the 5 second goal is hard.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## HTTP API (4 Dec, 23:09)
+
+1. The reply of `POST /ask` is the pipeline's result unchanged, plus one image address per cited page. Reason: the page then needs no second format, and the eval, the batch file and the UI all show the same fields.
+2. An error reply never repeats the request body, and the log holds status and timings only. Reason: questions and answers carry document text (PRD section 8).
+3. The built-in documentation pages of the web framework are switched off. Reason: nothing but the three addresses should answer on a server that holds confidential documents.
+4. A page on another machine may call the API only when the owner starts it with `--host` and adds that origin to the settings. Reason: the default keeps the documents on this machine.
 
 ## UI phase (4 Dec, 22:56)
 
