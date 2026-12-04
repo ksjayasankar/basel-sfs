@@ -44,6 +44,9 @@ ingest:
   # Measured on 4 December 2026: with json_schema the label call often emitted whitespace until max_tokens
   # (no JSON at all); json_object gave valid labels for the same documents. doc_type is still validated in code.
   label_json_mode: json_object
+  # Leading path components that name the download folder, not the document (for example a folder named
+  # after the event and its year). Left out of the label prompt and of the date and version checks.
+  label_path_skip_components: 1
   vision_repeat_min_chars: 300      # a transcription that repeats a block this long verbatim is cut where the loop starts
   tables_workers: 2                 # files parsed in parallel with the `tables` profile (each worker holds about 2.5 GB of Docling models)
   min_free_disk_mb: 1500            # parsing stops starting new files when the work disk has less free space (rerun to resume)
@@ -91,7 +94,8 @@ retrieval:
   rerank_max_tokens: 1024           # each page is truncated to this many tokens for re-ranking
   # Small bonuses added to the re-ranker score (PRD 9.3). Initial values, tuned in M7.
   # bonus = doc_type_priority_weight * priority / (highest priority in the index)
-  #       + newest_date_bonus if the document has the newest date among documents of its type that share a product
+  #       + newest_date_bonus if the document has the newest date among at least two dated documents of its
+  #         type that share a product (a document alone in its group replaces nothing and gets no date bonus)
   # Re-ranker scores lie between 0 and 1, so the bonus is at most 0.07 (src/sfs_assistant/retrieval/rerank.py).
   doc_type_priority_weight: 0.02    # times the source priority from sources.yaml, scaled to 0..1
   newest_date_bonus: 0.05           # for the newest document among the same type and product
@@ -177,7 +181,16 @@ registry:
   # (source `table`), for items such as tools and accessories that have no sheet.
   new_product_doc_types: [product_sheet]
   code_cell_max_chars: 40           # a longer table cell is never taken as a new product code
-  code_cell_max_words: 1            # nor one with more whitespace-separated words
+  code_cell_max_words: 5            # nor one with more whitespace-separated words
+  # A first cell of several words ('Battery charger 18V') becomes a product only in a product
+  # table: above its first article number a header row whose first cell contains one of the code
+  # phrases, and whose cell above the number contains one of the number phrases (case ignored).
+  product_table_code_headers: [product code, produktcode, code produit, codice prodotto]
+  product_table_number_headers: [material no, mat. no, art.-nr, article no, artikel-nr]
+  # Such a name has a word of at least this many letters, so a unit ('18 V', 'kg') is no name.
+  name_min_letters: 3
+  # A number that reads as a compact date (YYYYMMDD or DDMMYYYY) in these years is no article number.
+  date_years: [1900, 2100]
   # New codes of one table that differ only in a trailing size ('X-4,8×100', 'X-4,8×120') become
   # one product with sizes as variants when at least this many share the base.
   new_product_min_sizes: 2

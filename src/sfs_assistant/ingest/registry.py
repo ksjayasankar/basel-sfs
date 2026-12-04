@@ -25,6 +25,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal, NamedTuple
 
 from sfs_assistant.config import Alias, RegistryBuildSettings, SourcesConfig
@@ -295,6 +296,57 @@ class _NumberRules:
         key = normalize_code(cell)
         return any(ch.isalpha() for ch in key) and (any(ch.isdigit() for ch in key) or "-" in cell)
 
+    def name_shaped(self, cell: str) -> bool:
+        """A short item name of several words ('Battery charger AB 18V'): not a sentence, list or unit."""
+        words = cell.split()
+        if len(words) < 2 or len(words) > self.settings.code_cell_max_words:
+            return False
+        if len(cell) > self.settings.code_cell_max_chars or not cell[0].isalnum():
+            return False
+        if cell[-1] in _SENTENCE_END or ", " in cell:
+            return False
+        return any(sum(ch.isalpha() for ch in word) >= self.settings.name_min_letters for word in words)
+
+    def plausible_number(self, number: str) -> bool:
+        """False for a number that is more likely a phone number or a date than an article number."""
+        if number.startswith("0"):  # a trunk prefix; article numbers are counted from 1
+            return False
+        first, last = self.settings.date_years
+        for pattern in _COMPACT_DATES:
+            try:
+                day = datetime.strptime(number, pattern)
+            except ValueError:
+                continue
+            # strptime also accepts one-digit months and days; only an exact compact date counts.
+            if day.strftime(pattern) == number and first <= day.year <= last:
+                return False
+        return True
+
+
+_SENTENCE_END = frozenset(".:;!?")
+_COMPACT_DATES = ("%Y%m%d", "%d%m%Y")
+
+
+def _names_any(cell: str, phrases: Sequence[str]) -> bool:
+    folded = cell.casefold()
+    return any(phrase.casefold() in folded for phrase in phrases)
+
+
+def _product_number_columns(rows: Sequence[Sequence[str]], rules: _NumberRules) -> frozenset[int]:
+    """Columns of article numbers when the table is a product table, else an empty set.
+
+    A product table has, above its first row with an article number, a header row whose first
+    cell names a code column and whose other cells name the article number column.
+    """
+    settings = rules.settings
+    columns: set[int] = set()
+    for row in rows:
+        if any(rules.cell_numbers(cell) for cell in row):
+            break
+        if row and _names_any(row[0], settings.product_table_code_headers):
+            columns.update(i for i, cell in enumerate(row) if _names_any(cell, settings.product_table_number_headers))
+    return frozenset(columns)
+
 
 class _NumberCollector:
     """Holds the state of step 2 while rows are read."""
@@ -354,6 +406,24 @@ def _code_column(rows: Sequence[Sequence[str]], rules: _NumberRules, keys: froze
     return min(index for index, v in values.items() if len(v) == best)
 
 
+def _is_named_item(
+    row: Sequence[str],
+    numbers: Sequence[str],
+    number_cells: set[int],
+    number_columns: frozenset[int],
+    rules: _NumberRules,
+) -> bool:
+    """A row of a product table whose first cell names one item and whose number is its article number."""
+    if len(numbers) != 1 or len(number_cells) != 1 or not row or 0 in number_cells:
+        return False
+    if not number_cells <= number_columns:
+        return False  # the number is not under an article number header (a date, a phone, a size)
+    name = row[0]
+    if _names_any(name, rules.settings.product_table_code_headers):
+        return False  # a repeated header row
+    return rules.name_shaped(name) and rules.plausible_number(numbers[0])
+
+
 def _read_table(
     rows: Sequence[Sequence[str]],
     ref: PageRef,
@@ -366,6 +436,7 @@ def _read_table(
     registry = collector.registry
     keys = registry.known_keys()
     code_column = _code_column(rows, rules, keys) if allow_new else None
+    number_columns = _product_number_columns(rows, rules) if allow_new else frozenset()
     pending: list[tuple[list[str], list[str]]] = []  # (codes, numbers) of rows that name new products
     for row in rows:
         numbers = [n for cell in row for n in (rules.cell_numbers(cell) or ())]
@@ -401,6 +472,10 @@ def _read_table(
             if parts is not None and len(parts) == len(numbers):
                 pending.append((parts, numbers))
                 continue
+        if _is_named_item(row, numbers, number_cells, number_columns, rules):
+            # An item named in words ('Battery charger 18V'), such as an accessory without a code.
+            pending.append(([row[0]], numbers))
+            continue
         registry.unresolved.append(UnresolvedRow(ref, doc_type, row_text, "no product code in the row"))
     return _add_new_products(pending, ref, doc_type, rules, collector)
 

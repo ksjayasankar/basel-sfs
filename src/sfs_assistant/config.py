@@ -207,6 +207,7 @@ class IngestSettings(_Strict):
     label_max_tokens: int = Field(gt=0)
     label_first_page_chars: int = Field(gt=0)
     label_json_mode: JsonMode
+    label_path_skip_components: int = Field(ge=0)
     vision_repeat_min_chars: int = Field(gt=0)
     tables_workers: int = Field(ge=1)
     min_free_disk_mb: int = Field(ge=0)
@@ -341,6 +342,10 @@ class RegistryBuildSettings(_Strict):
     new_product_doc_types: list[str] = Field(default_factory=list)
     code_cell_max_chars: int = Field(gt=0)
     code_cell_max_words: int = Field(ge=1)
+    product_table_code_headers: list[str]
+    product_table_number_headers: list[str]
+    name_min_letters: int = Field(ge=1)
+    date_years: tuple[int, int]
     new_product_min_sizes: int = Field(ge=1)
     doc_link_max_products: int = Field(ge=0)
 

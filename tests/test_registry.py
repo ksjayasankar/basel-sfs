@@ -28,7 +28,11 @@ SETTINGS = RegistryBuildSettings(
     article_number_doc_types=["product_sheet", "catalogue"],
     new_product_doc_types=["product_sheet"],
     code_cell_max_chars=40,
-    code_cell_max_words=1,
+    code_cell_max_words=5,
+    product_table_code_headers=["product code"],
+    product_table_number_headers=["mat. no", "material no"],
+    name_min_letters=3,
+    date_years=(1900, 2100),
     new_product_min_sizes=2,
     doc_link_max_products=3,
 )
@@ -145,7 +149,7 @@ def test_code_cells_without_a_known_product_become_products() -> None:
     assert registry.article_numbers["1500003"][0].product_key == "HX9X80"
     # A hyphenated code without digits is still a code.
     assert registry.article_numbers["1500004"][0].product_key == "FIQ"
-    assert registry.counts["table"] == 7
+    assert registry.counts["table"] == 8
 
 
 def test_known_code_with_an_unsplit_size_and_combinations() -> None:
@@ -162,11 +166,53 @@ def test_known_code_with_an_unsplit_size_and_combinations() -> None:
 def test_unresolved_rows_are_reported() -> None:
     registry = build(sample_docs())
     texts = [u.text for u in registry.unresolved]
-    assert any("Bit holder QQ" in t for t in texts)  # three words: not a code
     assert any("XY-99" in t for t in texts)  # catalogues never create products
     assert any("1111111" in t for t in texts)  # a line with two codes and two numbers is ambiguous
     assert "4444444" not in registry.article_numbers
     assert registry.counts["unresolved_rows"] == len(registry.unresolved)
+
+
+ACCESSORY_TABLE = """| Product code | Description | PU | Mat. No. |
+|---|---|---|---|
+| Battery charger QQ 18V | Charger, 230 V | 1 | 1700001 |
+| Product code | Description | PU | 1700002 |
+|  | Second cable |  | 1700003 |
+| Fits every drive bar. | Note |  | 1700004 |
+| Bits, sockets | Note |  | 1700005 |
+| 18 V | Battery voltage |  | 1700006 |
+| Printed on list | Date of issue |  | 20250131 |
+| Service desk line | Phone |  | 0717276 |
+| Spare cable set | Cable, length 2 m |  | 1700007 |
+"""
+
+
+def test_named_items_of_a_product_table_become_products() -> None:
+    docs = [
+        doc("t1", "Accessories.pdf", "product_sheet", [
+            ACCESSORY_TABLE,
+            # No code column header: not a product table, so a name with a number stays unresolved.
+            "| Name | Weight | No. |\n|---|---|---|\n| Battery pack large | 2 kg | 1700010 |",
+            # A size column under the number header's neighbour does not count: the number is a size.
+            "| Product code | Length | Mat. No. |\n|---|---|---|\n| Long drive bar | 1700011 | |"]),
+        doc("c2", "Catalogue_DE_2025.pdf", "catalogue",
+            ["| Product code | Mat. No. |\n|---|---|\n| Battery pack small | 1700020 |"]),
+    ]  # fmt: skip
+    registry = build(docs)
+    named = {n: (e[0].product_key, e[0].display) for n, e in registry.article_numbers.items()}
+    assert named["1700001"] == ("BATTERYCHARGERQQ18V", "Battery charger QQ 18V")
+    assert named["1700007"] == ("SPARECABLESET", "Spare cable set")
+    assert registry.products["BATTERYCHARGERQQ18V"].source == "table"
+    assert registry.article_numbers["1700001"][0].ref.page == 1
+    # Junk is never a product: a repeated header, an empty first cell, a sentence, a list, a unit,
+    # a date and a phone number; nor a name outside a product table, nor any name in a catalogue.
+    for number in ("1700002", "1700003", "1700004", "1700005", "1700006", "20250131", "0717276",
+                   "1700010", "1700011", "1700020"):  # fmt: skip
+        assert number not in registry.article_numbers, number
+    unresolved = " ".join(u.text for u in registry.unresolved)
+    for text in ("Second cable", "Fits every drive bar.", "18 V", "Battery pack large", "Battery pack small"):
+        assert text in unresolved
+    assert {k for k, p in registry.products.items() if p.source == "table"} == {
+        "BATTERYCHARGERQQ18V", "SPARECABLESET"}
 
 
 def test_catalogue_rows_and_lines_and_precedence() -> None:
@@ -230,5 +276,5 @@ def test_generations_stay_separate_and_related() -> None:
 
 def test_report_is_plain_data() -> None:
     report = build(sample_docs()).report()
-    assert report["products_by_source"]["table"] == 7
+    assert report["products_by_source"]["table"] == 8
     assert report["unresolved_rows"] == len(report["unresolved"])
