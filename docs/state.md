@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** when the labels are finished, rebuild the full index on the GPU, then run `uv run sfs eval --set train`. About 30 minutes.
+**Next action:** when the index build keeps native text, rebuild the full index on the GPU, then run `uv run sfs eval --set train` and the lookup check. About 40 minutes.
 
-Written 4 December 2026, 17:45. Updated 17:55. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 18:15, after an independent review. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -21,8 +21,8 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | M2 Model server on the GPU | Done, commits `7bb22cd`, `7a8ceae` | All checks of `src/model_server/check_server.py` pass on the A10G. A German question ranks the matching English passage first |
 | M3 Labels, registry, index | Passed on a first index, commit `66d1b9f`. Full rebuild still to do | Article number 2156413 resolves to BS-6,1×300, page 2 of the product sheet |
 | M4 Question pipeline and `sfs ask` | Code committed (`cbc410d`). **Not passed yet** | Price question: `not_documented` with the sales pointer. Vague sleeve question: `clarify`. Length question: right page and article number, but in one of my runs Apertus named 280 mm as the longest length (the table says 300 mm) |
-| M5 Eval and batch | Code committed (`38336bd`). First real eval run started 17:52 | Waiting: metric table of `uv run sfs eval --set train`, and `uv run sfs batch` on the real pipeline |
-| M6 Apertus reads image pages | Running, not committed | Waiting: hand check of ten table cells |
+| M5 Eval and batch | Eval half done on the real pipeline (`8f3e488`). Batch still to run | `uv run sfs eval --set train` prints the metric table (first run 17:52). Waiting: `uv run sfs batch` on a practice file |
+| M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | Not started | Waiting: table of runs, defaults updated |
 | M8 UI and API | Teammates | |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
@@ -48,18 +48,43 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `e2d5423` | Code finding: a size is one number; size after a code ending in a letter |
 | `7da7ddd` | Registry: tool and accessory items with names of several words |
 | `cbc410d` | Question pipeline: search, re-rank, context, `sfs ask` |
+| `d16f52b` | Code finding: an x glued to a code's last letter is the size sign |
+| `3df1abc` | Registry: catalogue combinations and side-by-side rows |
+| `8f3e488` | Eval: sources match on file names; `sfs eval --rescore` |
+| `6aadadf` | Vision transcription and document labels |
 
 ## Running now, not yet committed
 
-Three coders work in the same folder with separate file lists. Each one's work is reviewed, its checks are run again, and only then committed.
+Four coders work in the same folder with separate file lists. Each one's work is reviewed, its checks are run again, and only then committed.
 
-1. **Vision and labels.** Files: `src/sfs_assistant/ingest/vision.py`, `label.py`, `tests/test_vision.py`, `tests/test_label.py` (all four still uncommitted). Finishing the real runs. Found: the download folder name carries "2026" and leaked into label dates; fixed with a setting. Also asked: titles that name the kind of document ("Product Sheet BS-6,1", not "BS-6,1"), and three labels that failed as invalid JSON.
-2. **Code finder follow-up.** Files: `src/sfs_assistant/retrieval/normalize.py`, `entities.py`, their tests. `R50-LNx100` (x glued to the letters) reads as the wrong product R50. Rule asked for: the x is the size sign when the base is a known product and base plus X is not.
-3. **Registry follow-up.** Files: `src/sfs_assistant/ingest/registry.py`, `tests/test_registry.py`, the `registry` settings. Register catalogue rows that join two known codes with one article number (about 1,270 pre-assembled items in the German catalogue). Report on 113 number conflicts between product sheets and catalogues.
+1. **Index build: native text wins.** Files: `src/sfs_assistant/ingest/build_index.py`, its tests. A page with usable native text keeps it; vision text is used only where there is none.
+2. **Answer field order.** Files: `src/sfs_assistant/answer/schema.py`, `prompt.py`, `generate.py`, `llm.py`, their tests. The gateway writes JSON keys in alphabetical order, so the model wrote `answer` before `reasoning` and `status`. The fields get wire names that sort in the intended order. Scope: rename and measure only, no prompt tuning.
+3. **Lookup check.** Files: `src/sfs_assistant/eval/`, the eval command in `cli.py`. 80 questions generated from the registry (article number to product and back, four languages), scored by exact match, no judge.
+4. **OCR test for scanned table pages.** No code change yet: 45 minutes to compare an open OCR reader with Apertus vision on ten cells.
 
-Also running: the first real eval on the 10 training questions, on the first index (log in the session scratch folder).
+On hold after the review: the guarantee for a product's own document (built, then reverted), prompt tuning for statuses and completeness, any new table format.
 
-The last clean full test run: 702 passed (17:48).
+The last clean full test run: 754 passed (18:12).
+
+## First real eval (10 training questions, first index, 17:52)
+
+Run folder `data/eval/20261204-175153-train/`. The index had no catalogues and early labels, and the gateway was shared with other jobs, so times are too high.
+
+- Status match 7 of 10. Must-have facts 20 of 28. Must-not-say violations 2 (one is a judge error).
+- Expected document and page cited: 3 of 6 (after the scoring fix). Expected page in context: 3 of 6.
+- Median 15.8 seconds: re-rank 6.4, answer call 8.8.
+- The three source misses (FS-004, FS-030, FS-032) all need page 1 of the system overview, whose indexed text was an invented vision transcription.
+- Four of the eight missing facts were in the context: the answers are too short. Two statuses are wrong because of prompt rules (a load calculation question became `clarify`; "do you supply X" became `answer`).
+
+## Plan after the independent review, in order
+
+1. Native text wins in the index build, then the full rebuild with catalogues, final labels and vision only where needed.
+2. Pin the overview page for every question behind a flag (`pinned_doc_types` in settings), and measure it.
+3. Lookup check as the measuring tool for table reading; rerun after the field order fix.
+4. If the bare article number still fails: add the matching table row in code above the context (header repeated, empty cells filled from the row above).
+5. One prompt pass for statuses and completeness, measured with paired comparisons on train plus extra, each configuration run two or three times.
+6. Response time: measure on an idle gateway; small re-ranker with shorter pages and about 20 candidates; reasoning capped at about 40 words. A realistic result is 5 to 7 seconds; under 5 probably costs correctness. The owner decides.
+7. Sample ten vision pages that have no native text against their images.
 
 ## Measured facts
 
@@ -93,7 +118,7 @@ The last clean full test run: 702 passed (17:48).
 1. **Table columns merged.** On some product sheet tables two narrow columns come out as one (`L mm TL mm` with cells such as `60 45`). All values are present. Checked by eye against the page image.
 2. **Split header.** The "Products to combine with" tables show the header `Product | Description | code`. Cells are all present.
 3. **Response time.** Measured end to end on the GPU: 14 to 19 seconds per question (re-rank 6 to 7 seconds with the 4B model, answer call 5 to 12 seconds with about 8,600 prompt tokens and 150 output tokens). The goal is a median under 5 seconds (G5). Candidates for M7: the small re-ranker (1.9 seconds), smaller pools, shorter pages for the re-ranker, fewer context pages, a shorter reasoning field.
-3a. **Table reading.** Apertus sometimes reads a long product range table wrongly (280 mm as the longest length; the wrong row for a bare article number). The page text given to it is correct. Temperature is 0 but the gateway's answers still vary between runs. Being measured with repeat runs.
+3a. **Table reading.** Measured on a fixed, correct context: the longest length was wrong in 1 of 12 runs; a bare article number was mapped to the neighbouring row in 12 of 12 runs. Temperature is 0 but replies still vary between runs. One cause found: the gateway writes JSON keys in alphabetical order, so `answer` came before `reasoning`.
 3b. **Empty pack size cells.** The convention (take the value from the nearest filled row above) is in `config/domain_notes.md`, but a pack size question still came back as `not_documented`.
 3c. **Two products in one question.** Each product pool is ranked against the whole question, so a page that mentions both products can push a product's own sheet out of its three guaranteed pages. To decide in M7.
 4. **Clarify replies** sometimes list product facts and do not name what is missing. `not_documented` replies cite nothing.

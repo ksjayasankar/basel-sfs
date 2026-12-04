@@ -2,9 +2,19 @@
 
 **Next action:** open [flow.md](flow.md) to see the architecture picture. About 2 minutes.
 
-**State:** step 4 of 6 running. Done and committed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and first index), the question pipeline and `sfs ask`, the eval harness and batch runner, [flow.md](flow.md), [state.md](state.md). M4 is not passed yet: two of the three example questions behave as the PRD says; on the third, Apertus once named the wrong longest length. Running: labels, two fixes from review, the first real eval. Then the full index rebuild on the GPU, about 30 minutes. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
+**State:** step 4 of 6 running. Done and committed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and first index), the question pipeline and `sfs ask`, vision and labels, the eval harness with the first real run, [flow.md](flow.md), [state.md](state.md). Not passed: M4 (one example question misread once in 12 runs) and M6 (vision invents table content). Running: native text rule in the index build, answer field order, lookup check, OCR test. Then the full index rebuild on the GPU. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Independent review (4 Dec, 18:15)
+
+A second reviewer analysed the build from the evidence and looked up published solutions. These lines are what changed.
+
+1. Native page text wins over the vision transcription whenever it is usable. Reason: verified, the overview page has 46 product codes in its native text and the vision text that replaced it keeps none of them. Three of the 10 training questions need that page.
+2. M6 is not passed. Hand check of ten table cells read by Apertus vision: 1 of 10 right, with invented rows. Vision stays for prose pages without native text; scanned table pages get a test with an open OCR reader.
+3. Decisions are taken on a lookup check built from the registry (80 questions, exact match in code) and on paired comparisons over the train and extra sets. Reason: the judge gave 2 wrong verdicts out of about 50, and one verdict moves a 10-question score by 10 points.
+4. On hold: the guarantee for a product's own document, copying table rows into the reasoning, new table formats. Reason: the guarantee cannot reach the overview page; the row-copy variant measured worse (3 of 12 wrong against 1 of 12); the Enterprise RAG Challenge winner tried row-wise tables and dropped them.
+5. Response time follows output length: about 1.5 seconds plus output tokens divided by 35. Going from 8,600 to 13,300 prompt tokens added 0.3 seconds. So fewer context pages will not buy speed; the re-ranker and the reasoning length will.
 
 ## Question pipeline and code finding (4 Dec, 17:55)
 
