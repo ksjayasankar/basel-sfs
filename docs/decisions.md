@@ -20,7 +20,7 @@ Each line is one decision and its reason. Newest group first. Five lines per gro
 
 ## HTTP API (4 Dec, 23:09)
 
-1. The reply of `POST /ask` is the pipeline's result unchanged, plus one image address per cited page. Reason: the page then needs no second format, and the eval, the batch file and the UI all show the same fields. Changed at 23:45: the team's UI has its own format, see "The team's UI".
+1. The reply of `POST /ask` is the pipeline's result unchanged, plus one image address per cited page. Reason: the page then needs no second format, and the eval, the batch file and the UI all show the same fields. Changed at 23:41: the team's UI has its own format, see "The team's UI".
 2. An error reply never repeats the request body, and the log holds status and timings only. Reason: questions and answers carry document text (PRD section 8).
 3. The built-in documentation pages of the web framework are switched off. Reason: nothing but the three addresses should answer on a server that holds confidential documents.
 4. A page on another machine may call the API only when the owner starts it with `--host` and adds that origin to the settings. Reason: the default keeps the documents on this machine.

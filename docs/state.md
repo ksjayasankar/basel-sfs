@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** when the coder that connects the API to the team's UI reports (due by about 00:25), review, repeat its live check, look at the page in a real browser, commit. Then the read-out of the flag comparison runs. Then, with the owner: fine-tuning.
+**Next action:** when the coder that connects the API to the team's UI reports (due by about 00:20), review, repeat its live check, look at the page in a real browser, commit. Then the read-out of the flag comparison runs. Then, with the owner: fine-tuning.
 
 Written 4 December 2026, 17:45. Updated 23:42: the team's UI is copied unchanged into `src/ui/`; the API is being adapted to the contract that UI expects. Code freeze is Saturday 5 December, 12:00, about 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -24,7 +24,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | Moved to the perfecting phase by the owner's order of work | First retrieval-only numbers exist (section "Retrieval measured without LLM calls"). Still to do: judged comparison runs, defaults updated |
-| M8 UI and API | API built 23:07 (`3dc863c`). UI copied 23:44 (`7410d66`). **Connecting them: in progress** | The team's UI is in `src/ui/`, byte for byte (checksums compared). It expects its own reply shape from `POST /ask`; a coder is changing our API to that shape and making `sfs serve` serve the page. Not yet seen running in a browser |
+| M8 UI and API | API built 23:07 (`3dc863c`). UI copied 23:41 (`7410d66`). **Connecting them: in progress** | The team's UI is in `src/ui/`, byte for byte (checksums compared). It expects its own reply shape from `POST /ask`; a coder is changing our API to that shape and making `sfs serve` serve the page. Not yet seen running in a browser |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
 | M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates' | The README gets an "HTTP API" part with M8 |
 
@@ -73,7 +73,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 Checked at 23:42. Two things run.
 
-**1. A coder connects the API to the team's UI.** Started 23:45, report due by about 00:25. It may edit `src/sfs_assistant/api.py`, `cli.py` (the `serve` command), `config.py`, `config/settings.yaml`, `answer/cite.py`, `pipeline.py` and `retrieval/search.py` (only an optional language hint), their tests and `README.md`. It must not touch `src/ui/`. What it builds is in the next section.
+**1. A coder connects the API to the team's UI.** Started 23:41, report due by about 00:20. It may edit `src/sfs_assistant/api.py`, `cli.py` (the `serve` command), `config.py`, `config/settings.yaml`, `answer/cite.py`, `pipeline.py` and `retrieval/search.py` (only an optional language hint), their tests and `README.md`. It must not touch `src/ui/`. What it builds is in the next section.
 
 **2. The flag comparison runs** (PRD section 11, the table of milestone M7), started 23:10. Measurement only: no code and no default is changed. At 23:40, 10 of 15 runs were done, all without error. Script, logs and the list of run folders: `/private/tmp/claude-501/s/558536090568/scratchpad/m7/` (`run_m7.sh`, `runs.tsv`). To stop: `pkill -f run_m7.sh; pkill -f "sfs eval"`.
 
@@ -340,4 +340,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** review and commit the UI connection when its coder reports (due by about 00:25). About 20 minutes.
+**Next:** review and commit the UI connection when its coder reports (due by about 00:20). About 20 minutes.
