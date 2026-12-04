@@ -287,6 +287,20 @@ def test_shipped_handoffs_have_one_default() -> None:
     assert all("http" not in entry.pointer for entry in handoffs)
 
 
+def test_handoff_translations(tmp_path: Path) -> None:
+    data = {
+        "handoffs": [
+            {"id": "a", "applies_when": "x", "pointer": "Ask us.", "translations": {"DE ": "Fragen Sie uns."}},
+            {"id": "b", "applies_when": "y", "pointer": "Call us.", "translations": None, "default": True},
+        ]
+    }
+    first, second = load_handoffs(_write_yaml(tmp_path / "handoffs.yaml", data))
+    assert first.pointer_for("de") == "Fragen Sie uns." and first.pointer_for("it") == "Ask us."
+    assert second.translations == {} and second.pointer_for("de") == "Call us."
+    shipped = load_handoffs()
+    assert all(set(entry.translations) == {"de", "fr", "it"} for entry in shipped)
+
+
 def test_handoffs_need_exactly_one_default(tmp_path: Path) -> None:
     data = {
         "handoffs": [

@@ -1,0 +1,262 @@
+"""Tests for the answering call and the answer step, with a fake client (no network)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from sfs_assistant.answer.generate import VisionAtAnswerNotBuiltError, answer_question, generate, with_pointer
+from sfs_assistant.answer.prompt import CITATION_REQUIRED_NOTE
+from sfs_assistant.answer.schema import ContextDocument, ContextPage, ModelAnswer, UsedPage
+from sfs_assistant.config import Handoff, Settings, load_settings
+from sfs_assistant.llm import InvalidJSONError, LLMResult
+
+HANDOFFS = [
+    Handoff(id="shop", applies_when="Prices.", pointer="Use the shop."),
+    Handoff(id="support", applies_when="Anything.", pointer="Call support.", default=True),
+]
+NOTES = "Synthetic reading note."
+
+
+def reply(status: str = "answer", answer: str = "Up to 300 mm.", used: list[tuple[str, int]] | None = None,
+          confidence: str = "high", reasoning: str = "Page 2 has the table.", handoff: str = "") -> ModelAnswer:
+    return ModelAnswer.model_validate(
+        {
+            "reasoning": reasoning,
+            "status": status,
+            "handoff": handoff,
+            "answer": answer,
+            "used_pages": [{"doc": d, "page": p} for d, p in (used if used is not None else [("D1", 2)])],
+            "confidence": confidence,
+        }
+    )
+
+
+def metrics(prompt_tokens: int = 1000, completion_tokens: int = 80, attempts: int = 1) -> LLMResult:
+    return LLMResult(
+        text="{}", latency_s=0.5, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+        model="apertus-test", attempts=attempts, finish_reason="stop",
+    )
+
+
+class FakeClient:
+    """Stands in for ApertusClient.chat_json: returns scripted replies and records each call."""
+
+    def __init__(self, script: list[Any]) -> None:
+        self.script = list(script)
+        self.calls: list[dict[str, Any]] = []
+
+    def chat_json(self, messages: list[dict[str, Any]], **kwargs: Any) -> tuple[ModelAnswer, LLMResult]:
+        self.calls.append({"messages": messages, **kwargs})
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+@pytest.fixture
+def settings(fake_env: None) -> Settings:
+    return load_settings(load_env_file=False)
+
+
+@pytest.fixture
+def documents() -> list[ContextDocument]:
+    return [
+        ContextDocument(
+            doc_id=31, title="Sheet A-1", doc_type="product_sheet", version="V2.0", language="en",
+            pages=[ContextPage(page=2, text="| 35 | 300 | 2100007 |", image="page_images/a/p0002.jpg"),
+                   ContextPage(page=3, text="other")],
+        )
+    ]
+
+
+def run(client: FakeClient, settings: Settings, documents: list[ContextDocument], question: str = "How long?",
+        language: str = "en") -> Any:
+    return answer_question(question, language, documents, client=client, settings=settings,  # type: ignore[arg-type]
+                           handoffs=HANDOFFS, domain_notes=NOTES)
+
+
+def test_generate_call_parameters(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(), metrics())])
+    answer, id_map, result = generate("How long?", "en", documents, client=client, settings=settings,  # type: ignore[arg-type]
+                                      handoffs=HANDOFFS, domain_notes=NOTES)
+    call = client.calls[0]
+    assert call["schema"] is ModelAnswer
+    assert call["max_tokens"] == settings.llm.answer_max_tokens
+    assert call["temperature"] == settings.llm.temperature
+    assert call["model"] == "apertus-test"
+    assert id_map == {"D1": 31} and answer.status == "answer" and result.prompt_tokens == 1000
+
+
+def test_generate_with_no_context_still_calls(settings: Settings) -> None:
+    client = FakeClient([(reply("clarify", "Which product?", []), metrics())])
+    answer, id_map, _ = generate("Does it fit?", "en", [], client=client, settings=settings,  # type: ignore[arg-type]
+                                 handoffs=HANDOFFS, domain_notes=NOTES)
+    assert len(client.calls) == 1 and id_map == {} and answer.status == "clarify"
+
+
+def test_answer_with_valid_citation(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(answer="Up to 300 mm, no. 2100007.", used=[("D1", 2), ("D1", 2)]), metrics())])
+    result = run(client, settings, documents)
+    assert len(client.calls) == 1
+    assert result.status == "answer" and result.confidence == "high"
+    assert result.sources == ["Sheet A-1 | EN | V2.0, p. 2"]
+    assert result.citations[0].doc_id == 31 and result.citations[0].image == "page_images/a/p0002.jpg"
+    assert result.unsupported_numbers == []
+    assert result.reasoning == "Page 2 has the table."
+
+
+def test_timings_and_tokens_filled(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(), metrics(prompt_tokens=1200, completion_tokens=90, attempts=2))])
+    result = run(client, settings, documents)
+    assert set(result.timings) == {"generate", "verify"}
+    assert all(value >= 0 for value in result.timings.values())
+    assert (result.prompt_tokens, result.completion_tokens, result.llm_calls) == (1200, 90, 2)
+    assert result.response_time_s == 0.0  # set by the pipeline
+
+
+def test_invalid_citations_removed(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(used=[("D2", 2), ("D1", 9), ("D1", 2)]), metrics())])
+    result = run(client, settings, documents)
+    assert len(client.calls) == 1
+    assert [(c.doc_id, c.page) for c in result.citations] == [(31, 2)]
+
+
+def test_retry_when_answer_has_no_valid_citation(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([
+        (reply(used=[("D5", 2)]), metrics(prompt_tokens=1000, completion_tokens=50)),
+        (reply(used=[("D1", 2)]), metrics(prompt_tokens=1100, completion_tokens=60)),
+    ])
+    result = run(client, settings, documents)
+    assert len(client.calls) == 2
+    assert CITATION_REQUIRED_NOTE not in client.calls[0]["messages"][1]["content"]
+    assert CITATION_REQUIRED_NOTE in client.calls[1]["messages"][1]["content"]
+    assert result.status == "answer" and result.sources == ["Sheet A-1 | EN | V2.0, p. 2"]
+    assert (result.prompt_tokens, result.completion_tokens, result.llm_calls) == (2100, 110, 2)
+
+
+def test_retry_may_switch_to_not_documented(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([
+        (reply(used=[]), metrics()),
+        (reply("not_documented", "Not in the pages.", [], handoff="support"), metrics()),
+    ])
+    result = run(client, settings, documents)
+    assert result.status == "not_documented" and result.answer == "Not in the pages.\n\nCall support."
+
+
+def test_both_replies_uncited_end_as_not_documented(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(used=[]), metrics()), (reply(used=[("D1", 99)]), metrics())])
+    result = run(client, settings, documents, language="de")
+    assert len(client.calls) == 2
+    assert result.status == "not_documented"
+    # The fixed sentence, then the default handoff pointer (no German translation for this test entry).
+    assert result.answer == settings.answer.uncited_message["de"] + "\n\nCall support."
+    assert result.handoff == "support"
+    assert result.citations == [] and result.sources == [] and result.confidence == "low"
+
+
+def test_uncited_message_falls_back_to_english(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(used=[]), metrics()), (reply(used=[]), metrics())])
+    result = run(client, settings, documents, language="xx")
+    assert result.answer.startswith(settings.answer.uncited_message["en"])
+
+
+def test_retry_with_invalid_json_ends_as_not_documented(settings: Settings, documents: list[ContextDocument]) -> None:
+    failure = InvalidJSONError("bad", raw_text="", result=metrics(prompt_tokens=10, completion_tokens=5, attempts=2))
+    client = FakeClient([(reply(used=[]), metrics()), failure])
+    result = run(client, settings, documents)
+    assert result.status == "not_documented" and result.error and "citation retry" in result.error
+    assert result.llm_calls == 3
+
+
+def test_non_answer_statuses_do_not_retry(settings: Settings, documents: list[ContextDocument]) -> None:
+    for status in ("not_documented", "out_of_scope", "clarify"):
+        client = FakeClient([(reply(status, "Which one?", []), metrics())])
+        result = run(client, settings, documents)
+        assert len(client.calls) == 1 and result.status == status and result.citations == []
+        assert result.answer.startswith("Which one?")
+
+
+def test_not_documented_may_cite_a_fact(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply("not_documented", "No price. Article 2100007.", [("D1", 2)], handoff="shop"), metrics())])
+    result = run(client, settings, documents)
+    assert result.status == "not_documented" and result.sources == ["Sheet A-1 | EN | V2.0, p. 2"]
+    assert result.answer == "No price. Article 2100007.\n\nUse the shop." and result.handoff == "shop"
+    assert result.unsupported_numbers == [] and result.confidence == "high"
+
+
+def test_unsupported_number_lowers_confidence(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(answer="Up to 400 mm."), metrics())])
+    result = run(client, settings, documents)
+    assert result.status == "answer" and result.confidence == "low" and result.unsupported_numbers == ["400"]
+
+
+def test_vision_at_answer_fails_clearly(settings: Settings, documents: list[ContextDocument]) -> None:
+    switched = settings.with_overrides("vision_at_answer=true")
+    client = FakeClient([])
+    with pytest.raises(VisionAtAnswerNotBuiltError, match="M9"):
+        run(client, switched, documents)
+    with pytest.raises(NotImplementedError, match="vision_at_answer"):
+        generate("q", "en", documents, client=client, settings=switched,  # type: ignore[arg-type]
+                 handoffs=HANDOFFS, domain_notes=NOTES)
+    assert client.calls == []
+
+
+def test_used_page_model_round_trip() -> None:
+    assert UsedPage(doc="D1", page=2).model_dump() == {"doc": "D1", "page": 2}
+
+
+# --------------------------------------------------------------------------- handoff pointers
+
+
+@pytest.mark.parametrize(("status", "handoff", "expected_id"), [
+    ("not_documented", "shop", "shop"),
+    ("out_of_scope", " SHOP ", "shop"),
+    ("not_documented", "", "support"),  # empty id: the default entry
+    ("out_of_scope", "invented", "support"),  # unknown id: the default entry
+])
+def test_pointer_added_for_refusals(settings: Settings, documents: list[ContextDocument], status: str,
+                                    handoff: str, expected_id: str) -> None:
+    client = FakeClient([(reply(status, "Not covered.", [], handoff=handoff), metrics())])
+    result = run(client, settings, documents)
+    pointer = {"shop": "Use the shop.", "support": "Call support."}[expected_id]
+    assert result.answer == f"Not covered.\n\n{pointer}" and result.handoff == expected_id
+
+
+@pytest.mark.parametrize("status", ["answer", "clarify"])
+def test_no_pointer_for_answers_and_questions_back(settings: Settings, documents: list[ContextDocument],
+                                                   status: str) -> None:
+    used = [("D1", 2)] if status == "answer" else []
+    client = FakeClient([(reply(status, "Text.", used, handoff="shop"), metrics())])
+    result = run(client, settings, documents)
+    assert result.answer == "Text." and result.handoff is None
+
+
+def test_pointer_translated_from_handoff_entry(settings: Settings, documents: list[ContextDocument]) -> None:
+    handoffs = [
+        Handoff(id="shop", applies_when="Prices.", pointer="Use the shop.", translations={"de": "Bitte den Shop nutzen."}),
+        HANDOFFS[1],
+    ]
+    client = FakeClient([(reply("not_documented", "Kein Preis.", [], handoff="shop"), metrics())])
+    result = answer_question("Preis?", "de", documents, client=client, settings=settings,  # type: ignore[arg-type]
+                             handoffs=handoffs, domain_notes=NOTES)
+    assert result.answer == "Kein Preis.\n\nBitte den Shop nutzen."
+    client = FakeClient([(reply("not_documented", "No price.", [], handoff="shop"), metrics())])
+    result = answer_question("Prezzo?", "it", documents, client=client, settings=settings,  # type: ignore[arg-type]
+                             handoffs=handoffs, domain_notes=NOTES)
+    assert result.answer == "No price.\n\nUse the shop."  # no Italian translation: English pointer
+
+
+def test_pointer_not_doubled(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply("not_documented", "No price. Use the shop.", [], handoff="shop"), metrics())])
+    assert run(client, settings, documents).answer == "No price. Use the shop."
+
+
+def test_pointer_in_own_words_not_doubled() -> None:
+    pointer = "For wind load design, please use the Roof Calculator or the calculation service."
+    own_words = "No values here. Please use the Roof Calculator or the wind calculation service for the design."
+    assert with_pointer(own_words, pointer, overlap_skip=0.6, word_min_chars=4) == own_words
+    unrelated = "The sheet lists lengths only."
+    assert with_pointer(unrelated, pointer, overlap_skip=0.6, word_min_chars=4) == f"{unrelated}\n\n{pointer}"
+    assert with_pointer("", pointer, overlap_skip=0.6, word_min_chars=4) == pointer

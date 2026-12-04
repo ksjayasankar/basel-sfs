@@ -2,20 +2,35 @@
 # Each entry:
 #   id:           short identifier
 #   applies_when: one line saying which questions the entry is for
-#   pointer:      the text given to the user, in English; the answering model renders it in the question language
+#   pointer:      the text given to the user, in English
+#   translations: optional map from ISO 639-1 code to the pointer in that language
 #   default:      true for the one entry used when no other entry applies
+# The answering model only picks the entry id; the code adds the pointer after the answer, in the question
+# language from `translations`, or in English when that language has no translation.
 # Never add URLs, phone numbers or file names here that are not confirmed by SFS.
 
 handoffs:
   - id: sales
     applies_when: The question asks about prices, costs, discounts, delivery times or availability.
     pointer: For prices and availability, please use the SFS web shop or contact your SFS sales office.
+    translations:
+      de: Für Preise und Verfügbarkeit nutzen Sie bitte den SFS Webshop oder wenden Sie sich an Ihre SFS Verkaufsniederlassung.
+      fr: Pour les prix et la disponibilité, veuillez utiliser la boutique en ligne SFS ou contacter votre bureau de vente SFS.
+      it: Per prezzi e disponibilità, utilizzare il web shop SFS o contattare il proprio ufficio vendite SFS.
 
   - id: wind_design
     applies_when: The question asks for a wind load design or the number of fasteners per square metre for a specific roof.
     pointer: For wind load design and the number of fasteners per square metre, please use the SFS Roof Calculator or the SFS wind uplift calculation service.
+    translations:
+      de: Für die Windlastbemessung und die Anzahl der Befestiger pro Quadratmeter nutzen Sie bitte den SFS Roof Calculator oder den SFS Windsog-Berechnungsservice.
+      fr: Pour le dimensionnement au vent et le nombre de fixations par mètre carré, veuillez utiliser le SFS Roof Calculator ou le service de calcul au vent SFS.
+      it: Per il dimensionamento al vento e il numero di fissaggi per metro quadrato, utilizzare lo SFS Roof Calculator o il servizio SFS di calcolo del carico del vento.
 
   - id: technical_support
     applies_when: Any other question the documents do not answer.
     pointer: Please contact SFS technical support.
+    translations:
+      de: Bitte wenden Sie sich an den technischen Support von SFS.
+      fr: Veuillez contacter le support technique de SFS.
+      it: Si prega di contattare il supporto tecnico SFS.
     default: true

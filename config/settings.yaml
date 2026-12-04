@@ -14,6 +14,12 @@ paths:
 # Pages in other languages are dropped at ingest (PRD 7.1).
 languages:
   keep: [en, de, fr, it]
+  # Page language rule (PRD 7.1, src/sfs_assistant/ingest/parse.py). A page is dropped only when
+  # lingua is confident it is in a language outside `keep` and the page has enough letters to be
+  # sure; every other page is kept. Pages under ingest.vision_min_chars are always kept.
+  drop_min_confidence: 0.9          # lingua confidence (0 to 1) of the top language needed to drop a page
+  drop_min_letters: 200             # letters on the page needed before a drop is allowed
+  drop_min_letter_ratio: 0.5        # letters / non-space characters needed; mostly numeric pages are kept
 
 ingest:
   vision_min_chars: 60              # pages with fewer extracted characters go to Apertus vision (PRD 7.2)
@@ -22,10 +28,25 @@ ingest:
   xlsx_rows_per_page: 60            # an XLSX sheet is split every N rows, header rows repeated
   transcript_words_per_block: 400   # one transcript "page" is a block of about N words
   label_second_page_chars: 1500     # characters of page 2 sent with page 1 for document labelling (PRD 7.3)
-  parse_workers: 6                  # files parsed in parallel
+  parse_workers: 4                  # files parsed in parallel with the `fast` profile and the non-PDF readers (light workers)
   docling_threads: 4                # Docling accelerator threads per parse worker
   vision_workers: 4                 # parallel vision calls (also capped by llm.max_parallel_calls)
   label_workers: 4                  # parallel labelling calls (also capped by llm.max_parallel_calls)
+  vision_max_tokens: 4096           # output limit for one page transcription (PRD 7.2)
+  vision_retry_max_tokens: 12000    # one retry with this limit when a transcription is cut off
+  vision_timeout_s: 300.0           # per vision call; dense tables take far longer than llm.timeout_s
+  label_max_tokens: 800             # output limit for one document label (PRD 7.3)
+  label_first_page_chars: 8000      # safety cap on the first page text sent for labelling
+  vision_repeat_min_chars: 300      # a transcription that repeats a block this long verbatim is cut where the loop starts
+  tables_workers: 2                 # files parsed in parallel with the `tables` profile (each worker holds about 2.5 GB of Docling models)
+  min_free_disk_mb: 1500            # parsing stops starting new files when the work disk has less free space (rerun to resume)
+  pdf_pages_per_chunk: 20          # PDFs are converted in page ranges of this size, which bounds the memory for page images
+  image_jpeg_quality: 80            # JPEG quality of saved page images
+  table_cell_overlap_ratio: 0.5     # tables profile: cells in different grid columns (or rows) that overlap by more than this share count as a structure conflict
+  native_same_line_ratio: 0.5       # fast profile: text cells whose vertical centres differ by less than this share of the cell height form one line
+  native_paragraph_gap_ratio: 1.5   # fast profile: a vertical gap larger than this many line heights starts a new paragraph
+  transcript_empty_markers:         # a transcript holding only these lines has no content and is skipped
+    - "[No spoken narration in this video.]"
 
 llm:
   temperature: 0.0
@@ -62,11 +83,41 @@ retrieval:
   small_document_pages: 6           # a top page from a document this short brings the whole document
   rerank_max_tokens: 1024           # each page is truncated to this many tokens for re-ranking
   # Small bonuses added to the re-ranker score (PRD 9.3). Initial values, tuned in M7.
-  doc_type_priority_weight: 0.02    # times the source priority from sources.yaml
+  # bonus = doc_type_priority_weight * priority / (highest priority in the index)
+  #       + newest_date_bonus if the document has the newest date among documents of its type that share a product
+  # Re-ranker scores lie between 0 and 1, so the bonus is at most 0.07 (src/sfs_assistant/retrieval/rerank.py).
+  doc_type_priority_weight: 0.02    # times the source priority from sources.yaml, scaled to 0..1
   newest_date_bonus: 0.05           # for the newest document among the same type and product
+  fusion_list_size: 100             # pages each broad ranker (text vectors, BM25, image vectors) gives to the fusion
+  small_document_top_pages: 3       # the small document rule looks at this many top pages of the selection
+  chars_per_token: 3.0              # token estimate for the context cap: characters / this (no Apertus tokeniser locally)
+  translate_max_tokens: 200         # output limit of the translate_query call
+  # The re-rank instruction (Qwen3-Reranker format, PRD 8). One general sentence; names no product.
+  rerank_instruction: >-
+    Given a question about technical product documents, judge whether the document page contains
+    information that answers the question
 
 answer:
   number_check_min_digits: 3        # numbers this long in an answer must appear on a cited page (PRD 9.5)
+  # One line in the answering system prompt, so an out-of-scope reply can say what the documents cover
+  # even when no page was retrieved (PRD 9.4 rule 3). Describes the collection, not any product.
+  collection_description: >-
+    the technical documents of SFS flat roof fastening products: product sheets, catalogues, approvals,
+    declarations of performance, technical bulletins, warranties, tool operating instructions and certificates
+  # Reply used when the model insists on status "answer" twice without citing a page from the context
+  # (PRD 9.5). The default handoff pointer is added after it. Keyed by ISO 639-1 code; "en" is required
+  # and used for any language not listed.
+  uncited_message:
+    en: The answer could not be tied to a source page in the documents, so it is not given.
+    de: Die Antwort konnte keiner Quellseite in den Dokumenten zugeordnet werden und wird daher nicht gegeben.
+    fr: La réponse n'a pu être rattachée à aucune page source des documents ; elle n'est donc pas donnée.
+    it: Non è stato possibile collegare la risposta a una pagina dei documenti, quindi non viene fornita.
+  # The model picks a handoffs.yaml entry; the code adds its pointer after the answer (measured 4 December
+  # 2026: Apertus picks the right entry reliably but often leaves the pointer out of its answer). The pointer
+  # is not added when the model already wrote it in its own words: when at least this share of the
+  # pointer's words (of at least pointer_word_min_chars letters) already appear in the answer.
+  pointer_overlap_skip: 0.6
+  pointer_word_min_chars: 4
 
 # Feature flags (PRD section 11). Override per eval run: sfs eval --flags use_bm25=false,context_pages=6
 features:
@@ -82,3 +133,70 @@ features:
 smoke:
   burst_calls: 8                    # parallel calls in the rate-limit burst
   max_tokens: 200                   # cap for each smoke call
+
+# Evaluation harness (PRD section 11, src/sfs_assistant/eval/).
+eval:
+  practice_dir: practice_set        # relative to the repository root
+  set_files:                        # file per `sfs eval --set` value, inside practice_dir
+    train: SFS_training_set_10.jsonl
+    extra: SFS_extra_training_set_10.jsonl
+    test: SFS_test_set_5.jsonl
+  judge_model: null                 # null means LLM_NAME
+  judge_temperature: 0.0
+  judge_max_tokens: 200             # one verdict is a boolean plus a reason of a few words
+  judge_workers: 4                  # parallel judge calls (also capped by llm.max_parallel_calls)
+  judge_cache_file: judge_cache.jsonl  # inside paths.eval; verdicts keyed by model, prompt version and texts
+  time_percentile: 95               # reported next to the median response time
+
+# Batch runner (PRD section 10, src/sfs_assistant/batch.py).
+batch:
+  header_scan_rows: 20              # rows searched for the header row of an XLSX or CSV input
+  csv_fallback_encoding: cp1252     # used when a CSV file is not valid UTF-8 (Excel on Windows)
+  xlsx_min_column_width: 10         # output column width, in characters
+  xlsx_max_column_width: 80
+  xlsx_column_padding: 2            # added to the longest line of a column
+
+# Product registry (PRD 7.4, src/sfs_assistant/ingest/registry.py).
+registry:
+  # Doc types whose tables and text lines are read for article numbers. When the same number is
+  # found in several types, the entry from the type listed first is kept.
+  article_number_doc_types: [product_sheet, catalogue]
+  # Doc types where a code cell that names no known product becomes a product of its own
+  # (source `table`), for items such as tools and accessories that have no sheet.
+  new_product_doc_types: [product_sheet]
+  code_cell_max_chars: 40           # a longer table cell is never taken as a new product code
+  code_cell_max_words: 1            # nor one with more whitespace-separated words
+  # New codes of one table that differ only in a trailing size ('X-4,8×100', 'X-4,8×120') become
+  # one product with sizes as variants when at least this many share the base.
+  new_product_min_sizes: 2
+  # A document's label or file name links all its pages to its products only when it names at most
+  # this many products; catalogues naming the whole range rely on the page scan instead.
+  doc_link_max_products: 3
+
+# Index files (PRD 7.6, src/sfs_assistant/ingest/build_index.py and src/sfs_assistant/store.py).
+index:
+  bm25_k1: 1.5                      # bm25s defaults
+  bm25_b: 0.75
+  bm25_method: lucene
+  embed_workers: 2                  # /embed requests in flight while indexing
+  # Readable doc type names for the identity line (PRD 7.5). Types not listed are shown with their
+  # words capitalised: product_sheet -> Product Sheet.
+  doc_type_labels:
+    eta: ETA
+    dop: Declaration of Performance
+    fr_info: FR Info
+    fm_certificate: FM Certificate
+    epd: EPD
+
+# Client for the model server (PRD section 8, src/sfs_assistant/model_client.py).
+model_server:
+  timeout_s: 120.0                  # per request; a waking Space may take long for the first one
+  connect_timeout_s: 10.0
+  embed_batch_size: 32              # texts per /embed request (server limit EMBED_MAX_ITEMS, default 256)
+  image_batch_size: 8               # images per /embed request (server limit EMBED_MAX_IMAGES, default 32)
+  rerank_batch_size: 128            # documents per /rerank request (server limit RERANK_MAX_DOCUMENTS, default 256)
+  max_connections: 8                # HTTP connection pool size, shared by all threads
+  # A sleeping Hugging Face Space answers with 5xx or not at all for some minutes while it wakes.
+  retry_attempts: 8                 # extra attempts on connection errors, timeouts and 5xx
+  retry_base_delay_s: 2.0           # first backoff delay; doubles per attempt
+  retry_max_delay_s: 30.0           # upper bound for one backoff delay

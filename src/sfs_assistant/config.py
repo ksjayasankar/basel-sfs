@@ -124,6 +124,9 @@ class EnvConfig(BaseModel):
     llm_api_key: SecretStr | None = None
     model_server_url: str | None = None
     model_server_token: SecretStr | None = None
+    # Optional. Only for a model server behind a private Hugging Face Space, whose edge wants the
+    # Hugging Face token in `Authorization`; our own token then goes in `X-Model-Server-Token`.
+    hf_token: SecretStr | None = None
 
     @classmethod
     def from_environ(cls) -> EnvConfig:
@@ -137,6 +140,7 @@ class EnvConfig(BaseModel):
             llm_api_key=get("LLM_API_KEY"),
             model_server_url=get("MODEL_SERVER_URL"),
             model_server_token=get("MODEL_SERVER_TOKEN"),
+            hf_token=get("HF_TOKEN"),
         )
 
     def require(self, name: str) -> str:
@@ -157,6 +161,7 @@ class EnvConfig(BaseModel):
             "LLM_API_KEY_set": self.llm_api_key is not None,
             "MODEL_SERVER_URL": self.model_server_url,
             "MODEL_SERVER_TOKEN_set": self.model_server_token is not None,
+            "HF_TOKEN_set": self.hf_token is not None,
         }
 
 
@@ -173,6 +178,9 @@ class PathsSettings(_Strict):
 
 class LanguageSettings(_Strict):
     keep: list[str] = Field(min_length=1)
+    drop_min_confidence: float = Field(ge=0, le=1)
+    drop_min_letters: int = Field(ge=0)
+    drop_min_letter_ratio: float = Field(ge=0, le=1)
 
     @field_validator("keep")
     @classmethod
@@ -191,6 +199,20 @@ class IngestSettings(_Strict):
     docling_threads: int = Field(ge=1)
     vision_workers: int = Field(ge=1)
     label_workers: int = Field(ge=1)
+    vision_max_tokens: int = Field(gt=0)
+    vision_retry_max_tokens: int = Field(gt=0)
+    vision_timeout_s: float = Field(gt=0)
+    label_max_tokens: int = Field(gt=0)
+    label_first_page_chars: int = Field(gt=0)
+    vision_repeat_min_chars: int = Field(gt=0)
+    tables_workers: int = Field(ge=1)
+    min_free_disk_mb: int = Field(ge=0)
+    pdf_pages_per_chunk: int = Field(ge=1)
+    image_jpeg_quality: int = Field(ge=1, le=100)
+    table_cell_overlap_ratio: float = Field(gt=0, le=1)
+    native_same_line_ratio: float = Field(gt=0)
+    native_paragraph_gap_ratio: float = Field(gt=0)
+    transcript_empty_markers: list[str] = Field(default_factory=list)
 
 
 class LLMSettings(_Strict):
@@ -227,6 +249,11 @@ class RetrievalSettings(_Strict):
     rerank_max_tokens: int = Field(gt=0)
     doc_type_priority_weight: float = Field(ge=0)
     newest_date_bonus: float = Field(ge=0)
+    fusion_list_size: int = Field(gt=0)
+    small_document_top_pages: int = Field(ge=0)
+    chars_per_token: float = Field(gt=0)
+    translate_max_tokens: int = Field(gt=0)
+    rerank_instruction: str = Field(min_length=1)
 
     @model_validator(mode="after")
     def _digit_range(self) -> RetrievalSettings:
@@ -237,6 +264,23 @@ class RetrievalSettings(_Strict):
 
 class AnswerSettings(_Strict):
     number_check_min_digits: int = Field(gt=0)
+    collection_description: str = Field(min_length=1)
+    uncited_message: dict[str, str]
+
+    @field_validator("uncited_message")
+    @classmethod
+    def _uncited_has_english(cls, value: dict[str, str]) -> dict[str, str]:
+        cleaned = {code.strip().lower(): text.strip() for code, text in value.items()}
+        if not cleaned.get("en"):
+            raise ValueError("uncited_message needs an 'en' entry; it is used for languages not listed")
+        return cleaned
+
+    def uncited_message_for(self, language: str) -> str:
+        return self.uncited_message.get(language.strip().lower()) or self.uncited_message["en"]
+
+    pointer_overlap_skip: float = Field(gt=0, le=1)
+    pointer_word_min_chars: int = Field(ge=1)
+
 
 
 class FeatureFlags(_Strict):
@@ -256,6 +300,72 @@ class SmokeSettings(_Strict):
     max_tokens: int = Field(gt=0)
 
 
+EvalSetName = Literal["train", "extra", "test"]
+
+
+class EvalSettings(_Strict):
+    """Evaluation harness (PRD section 11)."""
+
+    practice_dir: Path
+    set_files: dict[EvalSetName, str]
+    judge_model: str | None = None
+    judge_temperature: float = Field(ge=0)
+    judge_max_tokens: int = Field(gt=0)
+    judge_workers: int = Field(ge=1)
+    judge_cache_file: str = Field(min_length=1)
+    time_percentile: float = Field(gt=0, lt=100)
+
+    def set_path(self, name: EvalSetName) -> Path:
+        """Practice file for a set name; a relative practice_dir is resolved against the repository root."""
+        directory = self.practice_dir if self.practice_dir.is_absolute() else base_dir() / self.practice_dir
+        return directory / self.set_files[name]
+
+
+class BatchSettings(_Strict):
+    """Batch runner (PRD section 10)."""
+
+    header_scan_rows: int = Field(ge=1)
+    csv_fallback_encoding: str = Field(min_length=1)
+    xlsx_min_column_width: int = Field(ge=1)
+    xlsx_max_column_width: int = Field(ge=1)
+    xlsx_column_padding: int = Field(ge=0)
+
+
+class RegistryBuildSettings(_Strict):
+    """Product registry rules (PRD 7.4). The file name patterns live in sources.yaml."""
+
+    article_number_doc_types: list[str] = Field(min_length=1)
+    new_product_doc_types: list[str] = Field(default_factory=list)
+    code_cell_max_chars: int = Field(gt=0)
+    code_cell_max_words: int = Field(ge=1)
+    new_product_min_sizes: int = Field(ge=1)
+    doc_link_max_products: int = Field(ge=0)
+
+
+class IndexSettings(_Strict):
+    """Index build (PRD 7.5, 7.6)."""
+
+    bm25_k1: float = Field(gt=0)
+    bm25_b: float = Field(ge=0, le=1)
+    bm25_method: Literal["robertson", "atire", "bm25l", "bm25+", "lucene"]
+    embed_workers: int = Field(ge=1)
+    doc_type_labels: dict[str, str] = Field(default_factory=dict)
+
+
+class ModelServerClientSettings(_Strict):
+    """Client side of the model server (PRD section 8). Batch sizes must stay within the server's limits."""
+
+    timeout_s: float = Field(gt=0)
+    connect_timeout_s: float = Field(gt=0)
+    embed_batch_size: int = Field(ge=1)
+    image_batch_size: int = Field(ge=1)
+    rerank_batch_size: int = Field(ge=1)
+    max_connections: int = Field(ge=1)
+    retry_attempts: int = Field(ge=0)
+    retry_base_delay_s: float = Field(ge=0)
+    retry_max_delay_s: float = Field(ge=0)
+
+
 class Settings(_Strict):
     paths: PathsSettings
     languages: LanguageSettings
@@ -266,12 +376,20 @@ class Settings(_Strict):
     answer: AnswerSettings
     features: FeatureFlags
     smoke: SmokeSettings
+    eval: EvalSettings
+    batch: BatchSettings
+    registry: RegistryBuildSettings
+    index: IndexSettings
+    model_server: ModelServerClientSettings
     env: EnvConfig = Field(default_factory=EnvConfig, exclude=True)
 
     # ---- model ids, resolved against LLM_NAME
 
     def answer_model(self) -> str:
         return self.env.require("LLM_NAME")
+
+    def judge_model(self) -> str:
+        return self.eval.judge_model or self.answer_model()
 
     def label_model(self) -> str:
         return self.llm.label_model or self.answer_model()
@@ -373,8 +491,23 @@ def _validate_file(model: type[BaseModel], data: Any, path: Path) -> Any:
 class Handoff(_Strict):
     id: str = Field(min_length=1)
     applies_when: str = Field(min_length=1)
-    pointer: str = Field(min_length=1)
+    pointer: str = Field(min_length=1)  # English
+    translations: dict[str, str] = Field(default_factory=dict)  # ISO 639-1 code -> pointer in that language
     default: bool = False
+
+    @field_validator("translations", mode="before")
+    @classmethod
+    def _clean_translations(cls, value: Any) -> Any:
+        # YAML `translations:` with nothing after it loads as None.
+        if value is None:
+            return {}
+        if isinstance(value, dict):
+            return {str(code).strip().lower(): str(text).strip() for code, text in value.items()}
+        return value
+
+    def pointer_for(self, language: str) -> str:
+        """The pointer in the given language, or the English pointer if there is no translation."""
+        return self.translations.get(language.strip().lower()) or self.pointer
 
 
 class HandoffsFile(_Strict):
@@ -459,10 +592,17 @@ _GLOB_CHARS = re.compile(r"[*?\[]")
 
 
 class SourceRule(_Strict):
+    id: str = ""  # stable name recorded in the parse manifest; derived from the pattern when left out
     pattern: str = Field(min_length=1)
     doc_type: str
     priority: int
     parse_profile: ParseProfile
+
+    @model_validator(mode="after")
+    def _default_id(self) -> SourceRule:
+        if not self.id:
+            self.id = re.sub(r"[^a-z0-9]+", "_", self.pattern.lower()).strip("_") or "rule"
+        return self
 
     def matches(self, relative_path: str) -> bool:
         """True if the path (relative to the raw data directory) falls under this rule."""
@@ -509,6 +649,9 @@ class SourcesConfig(_Strict):
     def _check_doc_types(self) -> SourcesConfig:
         if len(self.doc_types) != len(set(self.doc_types)):
             raise ValueError("doc_types must be unique")
+        rule_ids = [rule.id for rule in self.rules]
+        if len(rule_ids) != len(set(rule_ids)):
+            raise ValueError("rule ids must be unique")
         known = set(self.doc_types)
         for index, rule in enumerate(self.rules):
             if rule.doc_type not in known:
