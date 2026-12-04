@@ -105,6 +105,11 @@ def ask(
         raise typer.Exit(code=1) from None
     pipeline = _load_pipeline(settings)
     try:
+        # Start-up (index, language detector, first service calls) is paid here, so the timings
+        # printed below are those of a running assistant.
+        started = time.perf_counter()
+        pipeline.warm_up()
+        typer.echo(f"Start-up: {time.perf_counter() - started:.2f} s", err=True)
         if trace:
             result, retrieval_trace = pipeline.answer_with_trace(question)
         else:
