@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SFS Product Knowledge Assistant</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <!-- ================= Sidebar: new chat, history, batch, language ================= -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-head">
+      <a class="wordmark" href="./"><b>SFS</b><span data-i18n="brand"></span></a>
+      <button class="icon-btn sb-close" id="close-nav" data-i18n-aria="menu">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <button class="sb-new" id="new-chat">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5v11M1.5 7h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <span data-i18n="newChat"></span>
+    </button>
+    <nav class="sb-nav">
+      <button class="sb-link" data-view="chat" aria-current="true">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v8h-7L3 13.5v-3h-.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <span data-i18n="chatTab"></span>
+      </button>
+      <button class="sb-link" data-view="batch">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <span data-i18n="batchTab"></span>
+      </button>
+    </nav>
+    <div class="sb-label" data-i18n="recent"></div>
+    <ul class="history" id="history"></ul>
+    <div class="sb-foot">
+      <div class="langs" role="group" data-i18n-aria="language">
+        <button data-lang="de">DE</button><button data-lang="en">EN</button><button data-lang="fr">FR</button><button data-lang="it">IT</button>
+      </div>
+      <span class="mode-text"></span>
+      <span class="sb-note">Apertus v1.5<br>SFS | Hack Apertus Basel | 4–5 December 2026</span>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <!-- ================= Main ================= -->
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="menu" data-i18n-aria="menu">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <b class="top-sfs">SFS</b>
+      <div class="top-title" id="top-title"></div>
+      <span class="mode-text top-mode"></span>
+      <button class="icon-btn top-new" id="new-chat-top" data-i18n-aria="newChat">
+        <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5v11M1.5 7h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <!-- Chat -->
+    <section id="view-chat" class="view active">
+      <div class="scroll" id="scroll">
+        <!-- Welcome: scroll-driven 3D roof. Street -> flat roof -> cutaway with the three SFS fastening systems -->
+        <div class="welcome" id="welcome">
+          <div class="stage" id="stage">
+            <div class="stage-sticky" id="stage-sticky" data-stage="0">
+              <canvas id="scene" aria-hidden="true"></canvas>
+
+              <div class="pins">
+                <button class="pin" data-id="zoom" data-side="right" tabindex="-1" aria-hidden="true"><span class="pin-in"><span class="dot"></span><span class="lbl"><span class="n">1</span><span data-i18n="pinZoom"></span></span></span></button>
+                <button class="pin" data-id="examples" data-side="left" tabindex="-1" aria-hidden="true"><span class="pin-in"><span class="dot"></span><span class="lbl"><span class="n">2</span><span data-i18n="pinExamples"></span></span></span></button>
+                <button class="pin" data-id="batch" data-side="right" tabindex="-1" aria-hidden="true"><span class="pin-in"><span class="dot"></span><span class="lbl"><span class="n">3</span><span data-i18n="batchTab"></span></span></span></button>
+                <button class="pin" data-id="ask" data-side="right" tabindex="-1" aria-hidden="true"><span class="pin-in"><span class="dot"></span><span class="lbl"><span class="n">4</span><span data-i18n="pinAsk"></span></span></span></button>
+              </div>
+
+              <!-- parts (buttons) put a question into the composer; data-sys: only shown for that system.
+                   Layers named in the SFS deck (membrane, insulation, deck) are plain labels. -->
+              <div class="callouts">
+                <button class="callout part" data-id="plate" data-sys="isofast" data-side="right" tabindex="-1" aria-hidden="true"><span class="c-in"><span class="dot"></span><span class="line"></span><span class="lbl"><b data-i18n="partPlate"></b><i data-i18n="askAbout"></i></span></span></button>
+                <button class="callout part" data-id="sleeve" data-sys="isotak" data-side="right" tabindex="-1" aria-hidden="true"><span class="c-in"><span class="dot"></span><span class="line"></span><span class="lbl"><b data-i18n="partSleeve"></b><i data-i18n="askAbout"></i></span></span></button>
+                <button class="callout part" data-id="wplate" data-sys="isoweld" data-side="right" tabindex="-1" aria-hidden="true"><span class="c-in"><span class="dot"></span><span class="line"></span><span class="lbl"><b data-i18n="partWplate"></b><i data-i18n="askAbout"></i></span></span></button>
+                <button class="callout part" data-id="screw" data-side="right" tabindex="-1" aria-hidden="true"><span class="c-in"><span class="dot"></span><span class="line"></span><span class="lbl"><b data-i18n="partScrew"></b><i data-i18n="askAbout"></i></span></span></button>
+                <div class="callout info" data-id="membrane" data-side="left" aria-hidden="true"><span class="c-in"><span class="dot"></span><span class="line"></span><span class="lbl"><b data-i18n="partMembrane"></b></span></span></div>
+                <div class="callout info" data-id="insulation" data-side="left" aria-hidden="true"><span class="c-in"><span class="dot"></span><span class="line"></span><span class="lbl"><b data-i18n="partInsulation"></b></span></span></div>
+                <div class="callout info" data-id="deck" data-side="right" aria-hidden="true"><span class="c-in"><span class="dot"></span><span class="line"></span><span class="lbl"><b data-i18n="partDeck"></b></span></span></div>
+              </div>
+
+              <div class="stage-ui">
+                <div class="cap cap-0">
+                  <div class="bot-id"><span class="avatar" aria-hidden="true"></span><span data-i18n="greet"></span></div>
+                  <h1 data-i18n="title"></h1>
+                  <p class="sub" data-i18n="greetSub"></p>
+                  <p data-i18n="emptyBody"></p>
+                  <button class="hint" data-go="1"><span data-i18n="scrollHint"></span><span class="arr" aria-hidden="true">↓</span></button>
+                </div>
+                <div class="cap cap-1 panel">
+                  <h2 data-i18n="roofTitle"></h2><p class="sub" data-i18n="roofSub"></p><p data-i18n="roofBody"></p>
+                  <div class="legend">
+                    <button data-pin="zoom"><span class="n">1</span><span data-i18n="pinZoom"></span></button>
+                    <button data-pin="examples"><span class="n">2</span><span data-i18n="pinExamples"></span></button>
+                    <button data-pin="batch"><span class="n">3</span><span data-i18n="batchTab"></span></button>
+                    <button data-pin="ask"><span class="n">4</span><span data-i18n="pinAsk"></span></button>
+                  </div>
+                </div>
+                <div class="cap cap-2 panel">
+                  <h2 data-i18n="fastTitle"></h2><p class="sub" data-i18n="fastSub"></p>
+                  <div class="seg" role="group" data-i18n-aria="fastTitle">
+                    <button data-system="isofast" aria-pressed="false">isofast</button>
+                    <button data-system="isotak" aria-pressed="true">isotak</button>
+                    <button data-system="isoweld" aria-pressed="false">isoweld</button>
+                  </div>
+                  <p class="sys-desc" id="sys-desc"></p>
+                  <p class="muted" data-i18n="fastBody"></p>
+                </div>
+                <nav class="steps">
+                  <button data-go="0" aria-current="true"><span class="k">1</span><span data-i18n="stageBuilding"></span></button>
+                  <button data-go="1"><span class="k">2</span><span data-i18n="stageRoof"></span></button>
+                  <button data-go="2"><span class="k">3</span><span data-i18n="stageFastener"></span></button>
+                  <span class="steps-bar" aria-hidden="true"><span id="steps-fill"></span></span>
+                </nav>
+              </div>
+            </div>
+          </div>
+
+          <div class="suggest" id="suggest">
+            <!-- what the assistant promises (from the SFS deep dive: "correct, cited and honest") -->
+            <div class="promises">
+              <div class="promise">
+                <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
+                <div><b data-i18n="pCitedT"></b><p data-i18n="pCitedB" data-codes></p></div>
+              </div>
+              <div class="promise">
+                <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
+                <div><b data-i18n="pHonestT"></b><p data-i18n="pHonestB"></p></div>
+              </div>
+              <div class="promise">
+                <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18 9 9 0 000-18z M3 12h18 M12 3c2.5 2.7 3.6 5.7 3.6 9s-1.1 6.3-3.6 9c-2.5-2.7-3.6-5.7-3.6-9S9.5 5.7 12 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+                <div><b data-i18n="pLangT"></b><p data-i18n="pLangB"></p></div>
+              </div>
+            </div>
+            <div class="suggest-head">
+              <span class="avatar" aria-hidden="true"></span>
+              <span data-i18n="examples"></span>
+            </div>
+            <div class="chips" id="chips"></div>
+          </div>
+        </div>
+
+        <div class="thread" id="thread" hidden></div>
+      </div>
+
+      <form class="composer" id="form">
+        <div class="composer-in">
+          <div class="field" id="field">
+            <textarea id="input" rows="1" data-i18n-ph="placeholder" aria-label="Question"></textarea>
+            <button type="submit" class="send" id="send" data-i18n-aria="send">
+              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 15V3.5M4 8.5L9 3.5l5 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+          <p class="fine"><span class="warn-txt" data-i18n="disclaimer"></span><span class="mode-text"></span></p>
+        </div>
+      </form>
+    </section>
+
+    <!-- Batch run: the final SFS test -->
+    <section id="view-batch" class="view">
+      <div class="scroll">
+        <div class="batch">
+          <header class="b-head">
+            <h2 class="headline" data-i18n="batchTitle"></h2>
+            <p class="sub" data-i18n="batchSub"></p>
+          </header>
+          <ol class="b-steps">
+            <li><span class="num">1</span><div><b data-i18n="step1T"></b><span data-i18n="step1B"></span></div></li>
+            <li><span class="num">2</span><div><b data-i18n="step2T"></b><span data-i18n="step2B"></span></div></li>
+            <li><span class="num">3</span><div><b data-i18n="step3T"></b><span data-i18n="step3B"></span></div></li>
+          </ol>
+          <div class="card">
+            <p class="lede" data-i18n="batchHint"></p>
+            <textarea id="batch-input" spellcheck="false" placeholder="Bis zu welcher Länge gibt es die BS-6,1?&#10;What is the difference between isofast, isotak and isoweld?&#10;Was kostet die BS-6,1×100?"></textarea>
+            <div class="row">
+              <label class="btn ghost"><span data-i18n="loadFile"></span><input type="file" id="batch-file" accept=".jsonl,.txt,.csv,.json" hidden></label>
+              <button class="btn" id="batch-run"><span data-i18n="run"></span> <span aria-hidden="true">→</span></button>
+              <button class="btn ghost" id="batch-csv" data-i18n="downloadCsv" disabled></button>
+              <button class="btn ghost" id="batch-json" data-i18n="downloadJson" disabled></button>
+              <span class="progress" id="batch-progress"></span>
+            </div>
+          </div>
+          <div class="b-summary" id="batch-summary" hidden>
+            <div class="stat s-answer"><b id="sum-answer">0</b><span data-i18n="sumAnswer"></span></div>
+            <div class="stat s-clarify"><b id="sum-clarify">0</b><span data-i18n="sumClarify"></span></div>
+            <div class="stat s-nf"><b id="sum-nf">0</b><span data-i18n="sumNotFound"></span></div>
+            <div class="stat s-time"><b id="sum-time">–</b><span data-i18n="sumTime"></span></div>
+          </div>
+          <div class="table-wrap" id="batch-table-wrap" hidden>
+            <table>
+              <thead><tr><th>#</th><th data-i18n="colQuestion"></th><th data-i18n="colStatus"></th><th data-i18n="colAnswer"></th><th data-i18n="colSources"></th><th data-i18n="colTime"></th></tr></thead>
+              <tbody id="batch-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+<script src="mock.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
