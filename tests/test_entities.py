@@ -177,6 +177,57 @@ def test_known_keys_can_be_any_collection() -> None:
     assert [m.key for m in find_products("RP48N?", ["RP48", "RP48N"])] == ["RP48N"]
 
 
+# --- find_products: size written before a generation letter --------------------------
+
+BOTH_GENERATIONS = frozenset({"FIR20", "FIR20N", "BS6.1", "RP50N"})
+
+
+def test_infix_size_with_both_generations_known() -> None:
+    question = "Die Artikelnummer 1814780 lautet FI-R-20×70n"
+    mentions = find_products(question, BOTH_GENERATIONS)
+    assert mentions == [ProductMention("FIR20N", "70", "FI-R-20×70n", 33, 44)]
+    assert question[33:44] == "FI-R-20×70n"
+
+
+def test_infix_size_with_only_the_generation_key_known() -> None:
+    mentions = find_products("FI-R-20×70n", {"FIR20N"})
+    assert keys_and_variants(mentions) == [("FIR20N", "70")]
+
+
+def test_infix_size_with_only_the_base_known_keeps_the_letter_in_the_variant() -> None:
+    mentions = find_products("FI-R-20×70n", {"FIR20"})
+    assert keys_and_variants(mentions) == [("FIR20", "70N")]
+    assert mentions[0].surface == "FI-R-20×70n"
+
+
+def test_infix_size_mixed_with_trailing_size() -> None:
+    mentions = find_products("RP50×210n und BS-6,1×300", BOTH_GENERATIONS)
+    assert keys_and_variants(mentions) == [("RP50N", "210"), ("BS6.1", "300")]
+    assert [m.surface for m in mentions] == ["RP50×210n", "BS-6,1×300"]
+
+
+def test_trailing_size_without_letter_stays_on_the_base() -> None:
+    mentions = find_products("FI-R-20×70", BOTH_GENERATIONS)
+    assert keys_and_variants(mentions) == [("FIR20", "70")]
+
+
+@pytest.mark.parametrize("written", ["FI-R-20 x 70n", "FI-R-20×70 n", "FI-R-20 × 70n"])
+def test_infix_size_spaced_forms(written: str) -> None:
+    mentions = find_products(f"Länge von {written}?", BOTH_GENERATIONS)
+    assert keys_and_variants(mentions) == [("FIR20N", "70")]
+    assert mentions[0].surface == written
+
+
+def test_generation_key_alone_still_resolves_whole() -> None:
+    assert keys_and_variants(find_products("Gibt es RP50N?", BOTH_GENERATIONS)) == [("RP50N", None)]
+    assert keys_and_variants(find_products("Gibt es RP48N?", KEYS)) == [("RP48N", None)]
+
+
+def test_infix_letter_of_unknown_generation_and_unknown_base_matches_nothing() -> None:
+    # Neither 'XY30' nor 'XY30Q' is known, so the whole code is not a product.
+    assert find_products("XY-30×70q", BOTH_GENERATIONS) == []
+
+
 # --- find_article_numbers ----------------------------------------------------------
 
 

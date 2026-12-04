@@ -46,6 +46,9 @@ _DECIMAL_MARK = "\x00"
 # have one decimal part, at the very end of the key.
 _TRAILING_SIZE = re.compile(r"^(?P<base>.*\d)X(?P<size>\d+(?:\.\d+)?)$")
 
+# Size written before a generation letter: 'FIR20X70N' is base 'FIR20', size 70, letter 'N'.
+_INFIX_SIZE = re.compile(r"^(?P<base>.*\d)X(?P<size>\d+(?:\.\d+)?)(?P<letter>[A-Z])$")
+
 # A base key that ends in a digit, followed by one generation letter.
 _GENERATION_SUFFIX = re.compile(r"^(?P<base>.*\d)(?P<letter>[A-Z])$")
 
@@ -89,6 +92,28 @@ def split_variant(key: str) -> tuple[str, str | None]:
     return match.group("base"), match.group("size")
 
 
+def split_infix_variant(key: str) -> tuple[str, str, str] | None:
+    """Split a size written before a generation letter: 'FIR20X70N' -> ('FIR20', '70', 'N'); else None.
+
+    Some codes put the size between the product and its generation letter
+    ('FI-R-20×70n' is product 'FI-R-20n' with length 70). The key must have the
+    shape `<base ending in a digit>X<size><one letter A-Z>`, with the same
+    guards as `split_variant`: the `X` follows a digit, the base is not empty
+    and contains a letter, and the size may have one decimal part
+    ('FIR20X70.5N' -> ('FIR20', '70.5', 'N')). Every other shape gives None.
+
+    Whether 'FIR20N' (or only 'FIR20') is a product is decided by the caller
+    (`entities.find_products`) against the registry.
+    """
+    match = _INFIX_SIZE.match(key)
+    if match is None:
+        return None
+    base = match.group("base")
+    if not any(ch.isalpha() for ch in base):
+        return None
+    return base, match.group("size"), match.group("letter")
+
+
 def generation_base(key: str) -> tuple[str, str] | None:
     """'RP48N' -> ('RP48', 'N') when the key is a base key ending in a digit plus one trailing letter; else None.
 
@@ -112,7 +137,9 @@ def display_variant(code: str, variant: str | None) -> str:
     `code` is kept as written (only surrounding whitespace is removed). A
     decimal point in the variant is shown as a comma when the code itself
     writes its decimal with a comma, so 'BS-6,1' with '12.5' reads
-    'BS-6,1×12,5'. Without a variant the code is returned unchanged.
+    'BS-6,1×12,5'. A variant that keeps a generation letter ('70N') is joined
+    as given, without changing its letter case. Without a variant the code is
+    returned unchanged.
     """
     code = code.strip()
     if not variant:

@@ -8,6 +8,7 @@ from sfs_assistant.retrieval.normalize import (
     display_variant,
     generation_base,
     normalize_code,
+    split_infix_variant,
     split_variant,
 )
 
@@ -123,6 +124,7 @@ def test_empty_or_punctuation_only_gives_empty_key(written: str) -> None:
         "Isotak™",
         "DT-4,8×60",
         "RP48n.",
+        "FI-R-20×70n",
         "ＢＳ－６，１",
         "Straße 4,5",
         "",
@@ -167,6 +169,35 @@ def test_split_variant_after_normalize_of_written_size() -> None:
     assert split_variant(normalize_code("BS-6,1 x 300")) == ("BS6.1", "300")
 
 
+# --- split_infix_variant ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("FIR20X70N", ("FIR20", "70", "N")),
+        ("RP50X210N", ("RP50", "210", "N")),
+        ("FIR20X70.5N", ("FIR20", "70.5", "N")),  # size with a decimal part
+        ("FIR20X70", None),  # no letter after the size: that is split_variant's shape
+        ("FIR20X70NN", None),  # two letters after the size
+        ("FIR20N", None),  # no size
+        ("FIRX70N", None),  # 'X' after a letter
+        ("X70N", None),  # nothing before the size
+        ("20X70N", None),  # base without a letter
+        ("", None),
+    ],
+)
+def test_split_infix_variant(key: str, expected: tuple[str, str, str] | None) -> None:
+    assert split_infix_variant(key) == expected
+
+
+def test_split_infix_variant_after_normalize_of_written_code() -> None:
+    assert normalize_code("FI-R-20×70n") == "FIR20X70N"
+    assert split_infix_variant(normalize_code("FI-R-20×70n")) == ("FIR20", "70", "N")
+    # The trailing-size rule does not apply to this shape.
+    assert split_variant("FIR20X70N") == ("FIR20X70N", None)
+
+
 # --- generation_base ------------------------------------------------------------------
 
 
@@ -198,6 +229,8 @@ def test_generation_base(key: str, expected: tuple[str, str] | None) -> None:
         ("BS-6,1", "12.5", "BS-6,1×12,5"),  # decimal style follows the code
         ("BS-6.1", "12.5", "BS-6.1×12.5"),
         ("IF/IG-C-82×40", "100", "IF/IG-C-82×40×100"),
+        ("FI-R-20", "70N", "FI-R-20×70N"),  # generation letter kept as given
+        ("FI-R-20", "70n", "FI-R-20×70n"),
     ],
 )
 def test_display_variant(code: str, variant: str | None, expected: str) -> None:

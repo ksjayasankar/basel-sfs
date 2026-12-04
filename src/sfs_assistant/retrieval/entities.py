@@ -13,7 +13,11 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sfs_assistant.retrieval.normalize import normalize_code, split_variant
+from sfs_assistant.retrieval.normalize import (
+    normalize_code,
+    split_infix_variant,
+    split_variant,
+)
 
 if TYPE_CHECKING:
     from lingua import LanguageDetector
@@ -58,9 +62,14 @@ def _atoms_can_join(text: str, left: re.Match[str], right: re.Match[str]) -> boo
 def _resolve_span(span_text: str, keys: Collection[str]) -> tuple[str, str | None] | None:
     """Registry key and variant for a span, or None when the span is not a known product.
 
-    The full key is tried first so that a registered code that ends in a size
-    (for example 'IFIGC82X40') stays whole. Only when the full key is unknown
-    is a trailing size split off and the base looked up.
+    Resolution order:
+    1. The full key is known: that product, no variant. This keeps a
+       registered code that ends in a size (for example 'IFIGC82X40') whole.
+    2. A trailing size is split off and the base is known: base, size.
+    3. A size sits before a generation letter ('FIR20X70N') and base plus
+       letter is known: 'FIR20N' with variant '70'.
+    4. Same shape, but only the base is known: 'FIR20' with variant '70N', so
+       the generation letter is kept and two generations are never merged.
     """
     key = normalize_code(span_text)
     if not key:
@@ -70,6 +79,13 @@ def _resolve_span(span_text: str, keys: Collection[str]) -> tuple[str, str | Non
     base, variant = split_variant(key)
     if variant is not None and base in keys:
         return base, variant
+    infix = split_infix_variant(key)
+    if infix is not None:
+        infix_base, size, letter = infix
+        if infix_base + letter in keys:
+            return infix_base + letter, size
+        if infix_base in keys:
+            return infix_base, size + letter
     return None
 
 
@@ -77,8 +93,9 @@ def find_products(text: str, known_keys: Collection[str], *, max_products: int =
     """Products named in the question, in order of position, at most `max_products`.
 
     Every span of one to eight consecutive atoms joined by code connectors is
-    normalised and must equal a known key exactly (or a known key plus a
-    trailing size). There is no substring or fuzzy matching, so ordinary words
+    normalised and must equal a known key exactly, or a known key plus a size
+    (trailing, or written before a generation letter as in 'FI-R-20×70n';
+    see `_resolve_span`). There is no substring or fuzzy matching, so ordinary words
     match only when they are a registry key. Where matches overlap, the longest
     span wins (the earlier one on a tie). The same (key, variant) pair is
     returned once; the same product with two different sizes gives two
