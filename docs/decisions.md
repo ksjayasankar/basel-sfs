@@ -1,10 +1,16 @@
 # Decisions
 
-**Next action:** nothing needed from you right now. When the UI connection is committed: open `http://127.0.0.1:8000/` after `uv run sfs serve` and look at it. About 5 minutes.
+**Next action:** look at the page: `uv run sfs serve`, then open `http://127.0.0.1:8000/` and ask two or three questions. About 5 minutes.
 
-**State:** step 7 of 7 (UI) in progress. The pipeline is finished and measured. The HTTP API is built. The team's UI is copied unchanged into `src/ui/`; the API is being adapted to the reply shape that UI expects, and `sfs serve` will serve the page. After that: fine-tuning with the owner. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Running: the flag comparison runs of M7, measurement only.
+**State:** all 7 build steps done; fine-tuning is next. The team's UI runs unchanged on the real pipeline: seen in a real browser with a right answer, its source card and a refusal. One defect found in review is being fixed: question text reached the server log through the UI's deep link. The flag comparison table (M7) exists; no default was changed. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked).
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## UI connected, comparison table read (4 Dec, 23:57)
+
+1. The web server's own access log is switched off; our own line per request holds method, path without the query string, status and duration. Reason: found in review, the UI's deep link `/?q=...` put the question into the log. The message of commit `6863f2c` says the log holds no question text; for deep links that was wrong.
+2. A re-ranker stays. Reason: measured, without one the training answers hold 18 of 28 must-have facts instead of 23.
+3. No default is changed from the comparison table yet. Reason: one run per configuration; the differences between the 4B re-ranker, the small one at 512 tokens, the pinned overview page and the translated question are within noise. The small re-ranker saves about 5 seconds per question; a confirming run comes first, with the owner.
 
 ## Calls handed to me by the owner (4 Dec, 23:47)
 
@@ -193,4 +199,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** open the page after the UI connection is committed. About 5 minutes.
+**Next:** look at the page: `uv run sfs serve`, then `http://127.0.0.1:8000/`. About 5 minutes.

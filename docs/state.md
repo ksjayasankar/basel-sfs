@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** when the coder that connects the API to the team's UI reports (due by about 00:20), review, repeat its live check, look at the page in a real browser, commit. Then the read-out of the flag comparison runs. Then, with the owner: fine-tuning.
+**Next action:** review and commit the log fix when its coder reports (question text must not reach the server log). Then the owner looks at the page: `uv run sfs serve`, open `http://127.0.0.1:8000/`. Then fine-tuning with the owner, starting from the comparison table below.
 
-Written 4 December 2026, 17:45. Updated 23:42: the team's UI is copied unchanged into `src/ui/`; the API is being adapted to the contract that UI expects. Code freeze is Saturday 5 December, 12:00, about 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 23:57: the team's UI runs on the real pipeline (seen in a real browser); one defect in the server log is being fixed; the flag comparison table exists. Code freeze is Saturday 5 December, 12:00, about 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -23,8 +23,8 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | M4 Question pipeline and `sfs ask` | **Passed 21:28** (`cbc410d`, `74cac27`, `0edbfda`) | All three example questions of PRD section 13, asked by me: the length question gives 35 to 300 mm and article number 2156413 from page 2 of the product sheet (the coder got the same three times of three); the price question gives `not_documented` with the sales pointer; the vague sleeve question gives a question back |
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
-| M7 Flag comparisons | Moved to the perfecting phase by the owner's order of work | First retrieval-only numbers exist (section "Retrieval measured without LLM calls"). Still to do: judged comparison runs, defaults updated |
-| M8 UI and API | API built 23:07 (`3dc863c`). UI copied 23:41 (`7410d66`). **Connecting them: in progress** | The team's UI is in `src/ui/`, byte for byte (checksums compared). It expects its own reply shape from `POST /ask`; a coder is changing our API to that shape and making `sfs serve` serve the page. Not yet seen running in a browser |
+| M7 Flag comparisons | **Table exists** (23:10 to 23:53). Defaults not changed: that is fine-tuning with the owner | Section "Flag comparison runs" below: 15 runs, 6 configurations against the closing run |
+| M8 UI and API | **Connected 23:55** (`3dc863c`, `7410d66`, `03a2a48`, `6863f2c`). One log defect being fixed | `uv run sfs serve`, then `http://127.0.0.1:8000/`. Seen by me in a real headless browser: the page shows "Live"; the length question of the PRD gives "Antwort gefunden" with 35 to 300 mm, article number 2156413, a clickable mark and the source card "Product Sheet BS-6,1 \| EN \| V3.01, S. 2" with a link to the page image; the price question gives the red "Nicht dokumentiert" with no source; a bare article number with the UI set to English is answered in English. Screenshots: `data/work/ui_check/` |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
 | M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates' | The README gets an "HTTP API" part with M8 |
 
@@ -69,72 +69,100 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `793f2c8`, `414121b` | This file, the decision log and `flow.md` for the API; the comparison runs |
 | `7410d66` | The team's chat UI, copied unchanged into `src/ui/` |
 | `03a2a48` | Local copy of three.js r149 beside the UI, with its licence |
+| `6863f2c` | The server speaks the UI's contract and serves the UI: reply shape, source marks, language fallback, redirect into live mode |
 
 ## Running now
 
-Checked at 23:42. Two things run.
+Checked at 23:57. One thing runs.
 
-**1. A coder connects the API to the team's UI.** Started 23:41, report due by about 00:20. It may edit `src/sfs_assistant/api.py`, `cli.py` (the `serve` command), `config.py`, `config/settings.yaml`, `answer/cite.py`, `pipeline.py` and `retrieval/search.py` (only an optional language hint), their tests and `README.md`. It must not touch `src/ui/`. What it builds is in the next section.
+**A coder fixes a defect in the server log** (started 23:56, 10 minutes). My review found question text in the log: the web server's access log prints the address of every request, and the UI's deep link `/?q=<question>` carries the question in the address. The POST body was never logged. The commit message of `6863f2c` says "no question text in the server log"; that sentence is wrong for deep links. The fix: the web server's own access log is switched off and replaced by one line per request with method, path without the query string, status and duration.
 
-**2. The flag comparison runs** (PRD section 11, the table of milestone M7), started 23:10. Measurement only: no code and no default is changed. At 23:40, 10 of 15 runs were done, all without error. Script, logs and the list of run folders: `/private/tmp/claude-501/s/558536090568/scratchpad/m7/` (`run_m7.sh`, `runs.tsv`). To stop: `pkill -f run_m7.sh; pkill -f "sfs eval"`.
+The flag comparison runs are finished (next section). No eval, no batch, no server is running.
 
-| Name | Flags | Sets |
-|---|---|---|
-| (baseline) | defaults: 4B re-ranker, BM25 on, 8 pages | the closing run |
-| small | `reranker=Qwen/Qwen3-Reranker-0.6B` | train, extra, lookup |
-| norerank | `use_rerank=false` | train, extra, lookup |
-| nobm25 | `use_bm25=false` | train, extra, lookup |
-| small512 | small re-ranker and `retrieval.rerank_max_tokens=512` | train, extra |
-| pinned | `retrieval.pinned_doc_types=system_overview` | train, extra |
-| translate | `translate_query=true` | train, extra |
-
-The response times of the last runs (pinned, translate) may be too high: the coder's live check uses the model server at the same time.
-
-## The team's UI and how it is connected (in progress)
+## The team's UI and how it is connected (commit `6863f2c`, 4 December, 23:55)
 
 The owner's words (4 December, 23:38): "this is the ui, copy it exactly as it is, and connect our api to it. then we finetune everything after".
 
-**The UI** (`src/ui/`, commit `7410d66`): plain HTML, CSS and JavaScript, no build step. Chat with source cards, four UI languages, a batch run with CSV and JSON export, a 3D welcome screen. It came from the team's UI repository at its commit `51c8186`; the address is in the session memory, not in this file. Its own description is `src/ui/README.md`.
+**Start:** `uv run sfs serve`, then open `http://127.0.0.1:8000/`. When the GPU Space is asleep the start takes up to about 5 minutes.
+
+**The UI** (`src/ui/`, commit `7410d66`): plain HTML, CSS and JavaScript, no build step. Chat with source cards, four UI languages, a batch run with CSV and JSON export, a 3D welcome screen. It came from the team's UI repository at its commit `51c8186`; the address is in the session memory, not in this file. Its own description is `src/ui/README.md`. The eight files are byte for byte the originals; `src/ui/vendor/` (three.js and its licence) is added beside them.
 
 What the UI does, read from its code:
 
 - It calls `POST {api}/ask` with `{"question": "...", "language": "de"}`. `language` is the UI's language switch.
-- The API address is the URL parameter `api`, else `apiBase` in `src/ui/config.js`, which is empty. Empty means **mock mode: canned answers, marked as mock, not the assistant's answers.**
+- The API address is the URL parameter `api`, else `apiBase` in `src/ui/config.js`, which is empty. Empty means **mock mode: canned answers, marked as mock, not the assistant's answers.** Opened through `sfs serve` the page is always live; opened as a file or through another web server it is in mock mode unless `?api=` is given.
 - From the reply it reads `status` (`answer`, `clarify` or `not_found`; any other value is shown as a green "answer found"), `answer`, `sources` (objects with `id`, `file`, `page` and optional `section`, `snippet`, `url`), `response_time_ms` and `llm_used`.
-- `[n]` marks in the answer become buttons that open source card n. Our answers carry no such marks yet.
-- It loads three.js from `vendor/three.min.js`, else from a public CDN. No other outside address is used. The local copy is in place since `03a2a48`.
+- `[n]` marks in the answer become buttons that open source card n.
+- Its request timeout is 60 seconds; our answers take 13 to 25.
+- Chats are kept in the browser's local storage only.
 
-**What our side changes** (the coder's task; the UI files stay untouched):
+What our side does (`src/sfs_assistant/api.py`):
 
-- `POST /ask` answers in the UI's shape: `not_documented` and `out_of_scope` become `not_found`; each citation becomes a source object with the document as `file`, the page, and the address of the page image as `url`. Our full result moves under `result`.
-- The UI's `language` is used only when the question's own language cannot be detected (a bare article number, for example).
-- `sfs serve` also serves the UI. `http://127.0.0.1:8000/` redirects to itself with `api=` set, so the unchanged page comes up in live mode.
-
-**Not done in this step, for the fine-tuning with the owner:** `[n]` marks per sentence (marks at the end of the answer are being added now); a `snippet` (quote) and a `section` per source; a warning in the page when an answer rests on an image transcription or holds a number that is on no cited page (the UI has no place for it).
-
-## The HTTP API (commit `3dc863c`, 4 December, 23:07)
-
-This describes the API as committed. The reply shape of `POST /ask` is being changed to the UI's contract (previous section); the page-image and health addresses stay.
-
-Start it with `uv run sfs serve` (127.0.0.1, port 8000; `--host`, `--port`, `--flags`). It loads the pipeline once and warms up the services. When the GPU Space is asleep, the start takes up to about 5 minutes; otherwise about 1 second.
-
-| Address | Reply |
+| UI field | Filled from |
 |---|---|
-| `POST /ask` with `{"question": "..."}` | The `AnswerResult` as JSON: `status`, `answer`, `sources`, `citations`, `confidence`, `language`, `response_time_s`, `timings`, `retrieved` and more. Every entry of `citations` and `retrieved` has `image_url` (for example `/page-image/366/2`) or null. About 5 kB |
-| `GET /page-image/{doc_id}/{page}` | The JPEG of that page; 404 when there is none |
-| `GET /health` | `{"status": "ok", "pipeline_loaded": true, "documents": 649, "pages": 5780}`; calls no model |
+| `status` | `answer` and `clarify` unchanged; `not_documented` and `out_of_scope` become `not_found`. Another status is an error, never a default |
+| `answer` | The pipeline's text. With status `answer` and at least one source, the marks of all sources are added at the end (`[1] [2]`); switch `serve.append_source_marks` |
+| `sources` | One per citation: `id` 1, 2, ...; `file` is title, language and version; `page`; `url` is the full address of the page image, left out when there is none |
+| `response_time_ms`, `llm_used` | The pipeline's response time; whether Apertus was called |
+| `result` | Our full result (status in our words, citations, retrieved pages, confidence, timings) |
 
-- Errors: 422 for an empty or missing question, 503 when the model server or the gateway fails, 500 otherwise. No reply repeats the request body.
-- `image_url` is a path; the page puts the server address in front of it.
-- Pages on any port of `localhost` or `127.0.0.1` may call it from a browser (CORS, `serve.cors_origin_regex` in the settings). A page on another machine needs `--host 0.0.0.0` and its origin in that setting; that opens confidential documents to the network, so only with the owner's word.
-- The log has one line per request with status, stage timings and response time. Never the question or the answer.
-- A page with several parts (a spreadsheet sheet cut into chunks) has one image address; the first part that has an image is served.
+- The UI's `language` is used only when the question's own language cannot be detected (a bare article number). Without it nothing changes, so the eval and the batch runner behave as before.
+- `GET /` without `api` redirects to itself with `api=<this server>`; `lang` and `q` are kept. Files outside `serve.ui_dir` cannot be reached (two attempts on `.env` gave 404).
+
+Other addresses and behaviour of the server:
+
+- `GET /page-image/{doc_id}/{page}`: the JPEG of that page, looked up through the index by document id and page number; 404 when there is none. A page with several parts (a spreadsheet sheet cut into chunks) has one address; the first part with an image is served.
+- `GET /health`: `{"status": "ok", "pipeline_loaded": true, "documents": 649, "pages": 5780, "ui": true}`; calls no model.
+- Errors of `POST /ask`: 422 for an empty or missing question, 503 when the model server or the gateway fails, 500 otherwise. No reply repeats the request body. The UI shows them as "HTTP 503" and so on.
+- It listens on 127.0.0.1. A page opened on another machine needs `--host 0.0.0.0`; that opens confidential documents to the network, so only with the owner's word. Pages served from another local port may call the API (CORS, `serve.cors_origin_regex`).
+- Settings: `serve:` in `config/settings.yaml` (`host`, `port`, `cors_origin_regex`, `ui_dir`, `append_source_marks`).
+
+**Not done, for the fine-tuning with the owner:** `[n]` marks per sentence; a `snippet` (quote) and a `section` per source; a warning in the page when an answer rests on an image transcription or holds a number that is on no cited page (the UI has no place for it); a favicon (the browser asks for one and gets 404).
+
+## Flag comparison runs (4 December, 23:10 to 23:53): the table of milestone M7
+
+One run per configuration, one job at a time, on commit `414121b` (the pipeline of the closing run). The baseline is the closing run. Measurement only; no default was changed.
+
+Training set (10 questions):
+
+| Configuration | Status | Must-have facts | Must-not | Expected page cited | Expected page in context | Median s | Re-rank s | Answer call s |
+|---|---|---|---|---|---|---|---|---|
+| baseline (4B re-ranker) | 9 | 23 of 28 | 2 | 4 of 6 | 5 of 6 | 17.2 | 6.6 | 9.6 |
+| small (0.6B re-ranker) | 8 | 22 | 2 | 3 | 4 | 7.9 | 1.9 | 5.6 |
+| small512 (0.6B, pages cut to 512 tokens) | 9 | 23 | 2 | 3 | 4 | 8.8 | 1.3 | 7.1 |
+| norerank | 8 | 18 | 1 | 2 | 4 | 8.1 | 0 | 7.6 |
+| nobm25 | 9 | 22 | 2 | 4 | 5 | 11.8 | 6.5 | 5.0 |
+| pinned (overview page in every context) | 9 | 24 | 2 | 4 | 6 | 15.2 | 6.6 | 8.5 |
+| translate (question translated for search) | 9 | 23 | 1 | 4 | 5 | 16.8 | 6.9 | 9.2 |
+
+Extra set (10 questions) and lookup check (80 lookups):
+
+| Configuration | Agrees, partly, disagrees | Reviewed page cited | Reviewed page in context | Median s | Lookup right | Neighbouring row |
+|---|---|---|---|---|---|---|
+| baseline | 4, 4, 2 | 2 of 10 | 5 of 10 | 15.0 | 78 of 80 | 1 |
+| small | 3, 5, 2 | 3 | 4 | 9.4 | 79 | 0 |
+| small512 | 3, 5, 2 | 2 | 4 | 12.3 | not run | |
+| norerank | 3, 4, 3 | 1 | 4 | 12.9 | 77 | 2 |
+| nobm25 | 3, 4, 3 | 2 | 5 | 11.2 | 77 | 1 |
+| pinned | 3, 6, 1 | 3 | 6 | 18.0 | not run | |
+| translate | 3, 5, 2 | 4 | 6 | 16.8 | not run | |
+
+How to read it:
+
+- **One run each, so small differences are noise.** Two identical training runs differed on 2 questions by 0.25 of the must-have score, and one judge verdict moves a count by 1.
+- **Clear:** without a re-ranker the answers lose facts (18 against 23 of 28). A re-ranker stays.
+- **Clear:** the small re-ranker saves about 5 seconds per question (re-rank 1.3 to 1.9 seconds instead of 6.6). Its accuracy is within one count of the 4B on every line; the expected page reached the context 4 times instead of 5 of 6.
+- **Not separable from noise:** BM25 on or off, the pinned overview page (it brought the expected page into the context 6 of 6 times and one more fact), the translated question.
+- **The answer call** took 4 to 12 seconds at the median depending on the hour; that is the gateway, not the configuration. The median of the whole question can not go under about 7 to 9 seconds while that holds.
+- The response times of the last two configurations (pinned, translate) include moments when the UI coder's live check used the model server.
+
+My proposal for the first fine-tuning step, not done: one confirming run of "small re-ranker at 512 tokens plus pinned overview page" on train, extra and lookup; if it holds, make it the default. Run folders are under `data/eval/`; the list is `/private/tmp/claude-501/s/558536090568/scratchpad/m7/runs.tsv`.
 
 ## Calls the owner handed to me (4 December, 23:46: "You can take the call for me")
 
 1. **Mock mode stays, untouched.** `src/ui/mock.js` also holds the example list of the welcome screen, so removing it would break the page. The only question IDs in the UI files are FS-003, FS-004 and FS-017, all from the training set (checked by ID, without reading the canned answers). With `sfs serve` the page always runs on the real pipeline. To do for the submission: the README and the technical report say that mock mode is a frontend aid, never used for the demo, the batch run or any score.
 2. **A local copy of three.js is added** (`03a2a48`): `src/ui/vendor/three.min.js`, version 0.149.0, MIT licence with its text beside it. The page now calls no outside address. The eight copied UI files are unchanged.
-3. **Source marks go at the end of the answer, in the API** (the coder's task, in progress): an answer with sources ends with `[1]`, `[1] [2]`, and so on, so the UI's citation buttons work. Marks per sentence would need a prompt change and a measurement round: that is fine-tuning. A quote per source and a section name are left out: nothing vetted exists to fill them.
+3. **Source marks go at the end of the answer, in the API** (done, `6863f2c`): an answer with sources ends with `[1]`, `[1] [2]`, and so on, so the UI's citation buttons work. Marks per sentence would need a prompt change and a measurement round: that is fine-tuning. A quote per source and a section name are left out: nothing vetted exists to fill them.
 
 ## Open questions for the owner
 
@@ -283,7 +311,7 @@ The owner's words: "after they are done, dont work on any more fixing. finish th
 Not to be worked on before steps 2 and 3 above are done.
 
 1. **Registry conflicts in the answer.** The length question is settled (M4 passes). But when the registry and a catalogue disagree, the answer often names both numbers instead of the registry's number and the document it follows.
-2. **M7 comparison table.** Re-ranker (none, 0.6B, 4B), overview page pinned or not, number of context pages; set the defaults to the best run. First numbers are in "Retrieval measured without LLM calls".
+2. **Defaults after the M7 table.** The table exists ("Flag comparison runs"). Open: a confirming run of the small re-ranker at 512 tokens with the pinned overview page, then the defaults; the number of context pages was not compared.
 3. **Response time.** Closing run, alone on the gateway and the GPU: median 17.2 seconds on the training set and 15.0 on the extra set (re-rank 6.4 to 6.6 with the 4B model, answer call 7.4 to 9.6 for about 200 output tokens; the gateway was slower in the evening than in the afternoon). Goal G5 says a median under 5 seconds. Needed: one honest measurement on an idle gateway, then the re-ranker choice. The owner still has to say whether 5 seconds is hard or about 6 seconds with correctness first is acceptable.
 4. **Ask-back replies** still list product codes from the pages as examples in three questions, although the rule forbids it. Two answers that hold all the facts got a refusal status (FS-009, FS-X02). One answer swapped two materials (FS-006).
 5. **A value for the wrong use.** Training question FS-032 is answered with pull-out values on a substrate the product is not meant for.
@@ -325,7 +353,9 @@ Not to be worked on before steps 2 and 3 above are done.
 | Batch output | `data/batch/train_answers.xlsx` and `.jsonl` |
 | Python interface | `sfs_assistant.pipeline`: `default_pipeline()`, `.warm_up()`, `.answer(question)`; README section "Use it from code (UI and API)" |
 | Browser UI | `src/ui/` (the team's frontend, unchanged); its description is `src/ui/README.md` |
-| HTTP API | `src/sfs_assistant/api.py`, started with `uv run sfs serve`; settings under `serve:` in `config/settings.yaml`; README part "HTTP API" |
+| HTTP API and UI server | `src/sfs_assistant/api.py`, started with `uv run sfs serve`; settings under `serve:` in `config/settings.yaml`; README parts "HTTP API" and "Browser UI" |
+| Screenshots of the page on the real pipeline | `data/work/ui_check/` (ignored by git: they show answers) |
+| Browser check script | `/private/tmp/claude-501/s/558536090568/scratchpad/uicheck/uicheck.mjs URL OUT.png` (headless Chrome; scratch) |
 | Copy of the glossary candidate | `data/work/glossary.candidate.yaml` |
 | Scratch scripts and logs | `/private/tmp/claude-501/s/558536090568/scratchpad/` (`retrieval/`, `glossary/`, `answerfix/`, `closing/`); may be gone after a reboot |
 | Settings | `config/settings.yaml`, `sources.yaml`, `handoffs.yaml`, `glossary.yaml`, `domain_notes.md` |
@@ -345,4 +375,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** review and commit the UI connection when its coder reports (due by about 00:20). About 20 minutes.
+**Next:** commit the log fix, then the owner opens the page. About 10 minutes.
