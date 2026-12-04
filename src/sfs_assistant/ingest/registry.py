@@ -356,23 +356,37 @@ class _NumberCollector:
         self.precedence = precedence
 
     def add(self, number: str, product_key: str, variant: str | None, display: str, ref: PageRef, doc_type: str) -> None:
-        entry = ArticleEntry(number, product_key, variant, display.strip(), ref, doc_type)
+        self.add_group(number, [(product_key, variant)], display, ref, doc_type)
+
+    def add_group(
+        self,
+        number: str,
+        components: Sequence[tuple[str, str | None]],
+        display: str,
+        ref: PageRef,
+        doc_type: str,
+    ) -> None:
+        """One article number for one product, or for a combination of several (one entry per component)."""
+        entries = [ArticleEntry(number, key, variant, display.strip(), ref, doc_type) for key, variant in components]
         existing = self.registry.article_numbers.get(number)
         if not existing:
-            self.registry.article_numbers[number] = [entry]
+            self.registry.article_numbers[number] = entries
             return
-        if any(e.product_key == product_key and e.variant == variant for e in existing):
+        known = {(e.product_key, e.variant) for e in existing}
+        if all((key, variant) in known for key, variant in components):
             return
         rank = self.precedence[doc_type]
         best = min(self.precedence[e.doc_type] for e in existing)
         self.registry.conflicts.append(
-            {"number": number, "kept": [(e.product_key, e.variant, e.doc_type) for e in existing],
-             "other": (product_key, variant, doc_type), "sha256": ref.sha256, "page": ref.page}
+            {"number": number,
+             "kept": [(e.product_key, e.variant, e.doc_type, e.display, e.ref.sha256, e.ref.page) for e in existing],
+             "other": [(key, variant, doc_type, display.strip(), ref.sha256, ref.page) for key, variant in components]}
         )  # fmt: skip
         if rank < best:
-            self.registry.article_numbers[number] = [entry]  # the earlier listed doc type wins
+            self.registry.article_numbers[number] = entries  # the earlier listed doc type wins
         elif rank == best:
-            existing.append(entry)  # same kind of source disagrees: keep both, the conflict is reported
+            # Same kind of source disagrees: keep both, the conflict is reported.
+            existing.extend(e for e in entries if (e.product_key, e.variant) not in known)
 
 
 def _code_parts(cell: str, numbers: int, rules: _NumberRules) -> list[str] | None:
@@ -438,22 +452,37 @@ def _read_table(
     code_column = _code_column(rows, rules, keys) if allow_new else None
     number_columns = _product_number_columns(rows, rules) if allow_new else frozenset()
     pending: list[tuple[list[str], list[str]]] = []  # (codes, numbers) of rows that name new products
+    number_rows = []
     for row in rows:
-        numbers = [n for cell in row for n in (rules.cell_numbers(cell) or ())]
-        if not numbers:
-            continue
         number_cells = {i for i, cell in enumerate(row) if rules.cell_numbers(cell) is not None}
-
-        resolved: list[tuple[str, str | None, str]] | None = None
-        resolved_cell = ""
-        for index, cell in enumerate(row):
-            if index in number_cells:
-                continue
-            resolved = _resolve_cell(cell, keys)
-            if resolved is not None:
-                resolved_cell = cell
-                break
+        if number_cells:
+            number_rows.append((row, number_cells, _side_by_side(row, number_cells, keys, rules)))
+    layout = _side_layout(pairs for _row, _cells, pairs in number_rows)
+    for row, number_cells, pairs in number_rows:
+        numbers = [n for i in sorted(number_cells) for n in (rules.cell_numbers(row[i]) or ())]
+        code_cells = [
+            (index, cell, found) for index, cell in enumerate(row)
+            if index not in number_cells and (found := _resolve_cell(cell, keys)) is not None
+        ]  # fmt: skip
+        code_index, resolved_cell, resolved = code_cells[0] if code_cells else (-1, "", None)
         row_text = " | ".join(row)
+        if pairs is not None:
+            # Several items side by side, each code cell followed by its own number ('sleeve | PU |
+            # number | fastener | PU | number').
+            for pair in pairs:
+                key, variant, surface = pair.code
+                collector.add(pair.number, registry.resolve(key), variant, surface, ref, doc_type)
+            continue
+        if len(code_cells) > 1:
+            # Codes in several cells that do not each have their own number: which number belongs
+            # to which code cannot be told.
+            registry.unresolved.append(UnresolvedRow(ref, doc_type, row_text, "codes and numbers do not pair up"))
+            continue
+        if code_index in layout and number_cells != {layout[code_index]}:
+            # In a side-by-side table this code's number belongs in another column; a number found
+            # elsewhere is another item's, shifted into this row when the table was read.
+            registry.unresolved.append(UnresolvedRow(ref, doc_type, row_text, "number not in the code's column"))
+            continue
         if resolved is not None:
             if len(resolved) == len(numbers):
                 for (key, variant, surface), number in zip(resolved, numbers, strict=True):
@@ -462,6 +491,11 @@ def _read_table(
                 # Several known codes joined in one code with one number ('PLATE-40/SCREW-5×25'):
                 # a pre-assembled combination, which is an item of its own.
                 pending.append(([resolved_cell], numbers))
+            elif len(numbers) == 1 and _joined_by_slash(resolved_cell, resolved):
+                # The same combination where no new product may be made: the number belongs to
+                # each known component, with the combination as written for its display.
+                components = [(registry.resolve(key), variant) for key, variant, _surface in resolved]
+                collector.add_group(numbers[0], components, resolved_cell, ref, doc_type)
             else:
                 registry.unresolved.append(UnresolvedRow(ref, doc_type, row_text, "codes and numbers do not pair up"))
             continue
@@ -480,9 +514,82 @@ def _read_table(
     return _add_new_products(pending, ref, doc_type, rules, collector)
 
 
-# A known code followed by a size that the general code rules do not split off: after a letter
-# ('R-LN×100') or as a range after a slash ('AB50/130-170').
-_KNOWN_PLUS_SIZE = re.compile(r"^(?P<base>.+?)\s*[×xX*∗/]\s*(?P<size>\d[\d.,/\-]*[A-Za-z]?)$")
+_Code = tuple[str, str | None, str]  # (key, variant, surface)
+
+
+class _SidePair(NamedTuple):
+    code_column: int
+    number_column: int
+    code: _Code
+    number: str
+
+
+def _side_by_side(
+    row: Sequence[str],
+    number_cells: set[int],
+    keys: frozenset[str],
+    rules: _NumberRules,
+) -> list[_SidePair] | None:
+    """(code, number) pairs of a row that lists two or more items side by side, else None.
+
+    Each cell of known codes opens a segment that runs to the next one; every segment must hold
+    exactly one code and exactly one article number, and no number may stand before the first code.
+    """
+    pairs: list[_SidePair] = []
+    code: tuple[int, _Code] | None = None
+    numbers: list[tuple[int, str]] = []
+    for index, cell in enumerate(row):
+        if index in number_cells:
+            if code is None:
+                return None
+            numbers.extend((index, n) for n in rules.cell_numbers(cell) or ())
+            continue
+        resolved = _resolve_cell(cell, keys)
+        if resolved is None:
+            continue
+        if len(resolved) != 1:
+            return None
+        if code is not None:
+            if len(numbers) != 1:
+                return None
+            pairs.append(_SidePair(code[0], numbers[0][0], code[1], numbers[0][1]))
+        code, numbers = (index, resolved[0]), []
+    if code is None or len(numbers) != 1:
+        return None
+    pairs.append(_SidePair(code[0], numbers[0][0], code[1], numbers[0][1]))
+    return pairs if len(pairs) >= 2 else None
+
+
+def _side_layout(side_rows: Iterable[list[_SidePair] | None]) -> dict[int, int | None]:
+    """Code column -> its number column, as the side-by-side rows of a table show it (None if they disagree)."""
+    layout: dict[int, int | None] = {}
+    for pairs in side_rows:
+        for pair in pairs or ():
+            if layout.setdefault(pair.code_column, pair.number_column) != pair.number_column:
+                layout[pair.code_column] = None
+    return layout
+
+
+def _joined_by_slash(cell: str, resolved: Sequence[tuple[str, str | None, str]]) -> bool:
+    """True when the cell is two or more codes, each joined to the next by a slash ('A×60/B-4,8×70')."""
+    if len(resolved) < 2:
+        return False
+    stripped = cell.strip()
+    position = 0
+    gaps: list[str] = []
+    for _key, _variant, surface in resolved:
+        start = stripped.find(surface, position)
+        if start < 0:
+            return False
+        gaps.append(stripped[position:start])
+        position = start + len(surface)
+    # The first gap is before the first code; every gap between two codes must hold a slash.
+    return all("/" in gap for gap in gaps[1:])
+
+
+# A known code followed by a range after a slash ('AB50/130-170'), which the general code rules
+# do not read as a size.
+_KNOWN_PLUS_SIZE = re.compile(r"^(?P<base>.+?)\s*/\s*(?P<size>\d[\d.,/\-]*[A-Za-z]?)$")
 
 
 def _resolve_cell(cell: str, keys: frozenset[str]) -> list[tuple[str, str | None, str]] | None:
@@ -557,14 +664,7 @@ def _read_line(line: str, ref: PageRef, doc_type: str, rules: _NumberRules, coll
         return
     registry = collector.registry
     keys = registry.known_keys()
-    # Codes are read word by word, so a following length or number never becomes part of the size.
-    mentions: list[ProductMention] = []
-    for word in line.split():
-        if rules.pattern.fullmatch(word):
-            continue
-        found = _resolve_whole(word, keys)
-        if found:
-            mentions.extend(found)
+    mentions = find_products(line, keys, max_products=len(line))
     if not mentions:
         return
     if len(mentions) == 1 and len(numbers) == 1:

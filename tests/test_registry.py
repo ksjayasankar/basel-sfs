@@ -226,6 +226,59 @@ def test_catalogue_rows_and_lines_and_precedence() -> None:
     assert registry.article_numbers["1814780"][0].doc_type == "product_sheet"
 
 
+CATALOGUE_COMBINATIONS = """| Kombination | VPE | Art.-Nr. |
+|---|---|---|
+| CD-20×70n/AB-6,1×110 | 250 | 1900001 |
+| CD-20×70n / AB-6,1×140 | 250 | 1900002 |
+| CD-20×70n/ZZ-4,8×110 | 250 | 1900003 |
+| CD-20×70n AB-6,1×110 | 250 | 1900004 |
+"""
+
+CATALOGUE_SIDE_BY_SIDE = """| CL | Sleeve | PU | Sleeve No. | Fastener | PU | Fastener No. |
+|---|---|---|---|---|---|---|
+| 115 | CD-20×70n | 1.500 | 1900011 | AB-6,1×90 | 500 | 1900012 |
+| 135 | YY-40-LN | 500 | 1900013 | AB-6,1×110 | 500 | 1900014 |
+| 140 | CD-20×100n | 500 | 25624 | AB-6,1×120 | 750 | 1900015 |
+| 150 | CD-20×130n | 500 |  |  |  | 1900016 |
+| 160 | CD-20×130n | 500 | 1900017 |  |  |  |
+"""
+
+
+def test_catalogue_combinations_and_side_by_side_rows() -> None:
+    docs = sample_docs() + [
+        doc("c3", "Katalog_DE.pdf", "catalogue",
+            [CATALOGUE_COMBINATIONS, CATALOGUE_SIDE_BY_SIDE, "Set CD-20n x 70 Art. 1900021\nAB-6,1 CD-20n 1900022"]),
+    ]  # fmt: skip
+    registry = build(docs)
+    numbers = registry.article_numbers
+    # Known codes joined by a slash with one number: one entry per component, the combination as display.
+    assert [(e.product_key, e.variant, e.display, e.ref.page) for e in numbers["1900001"]] == [
+        ("CD20N", "70", "CD-20×70n/AB-6,1×110", 1), ("AB6.1", "110", "CD-20×70n/AB-6,1×110", 1)]  # fmt: skip
+    assert {e.product_key for e in numbers["1900002"]} == {"CD20N", "AB6.1"}
+    assert not any(c["number"] in ("1900001", "1900002") for c in registry.conflicts)
+    # A catalogue never makes a product: an unknown component leaves the row unresolved,
+    # and codes not joined by a slash do not form a combination.
+    assert "1900003" not in numbers and "ZZ4.8" not in registry.products
+    assert "1900004" not in numbers
+    # Items side by side, each code with its own number, pair in order.
+    assert [(e.product_key, e.variant) for e in numbers["1900011"]] == [("CD20N", "70")]
+    assert [(e.product_key, e.variant) for e in numbers["1900012"]] == [("AB6.1", "90")]
+    # An unknown code before its number: no pairing at all, so its number never goes to the next code.
+    assert "1900013" not in numbers and "1900014" not in numbers
+    # A segment whose own number is too short: the only number is not given to the first code.
+    assert "1900015" not in numbers
+    # A lone number in another item's column was shifted there when the table was read: not paired.
+    assert "1900016" not in numbers
+    assert any(u.reason == "number not in the code's column" and "1900016" in u.text for u in registry.unresolved)
+    # A lone number in the code's own column pairs as usual.
+    assert [(e.product_key, e.variant) for e in numbers["1900017"]] == [("CD20N", "130")]
+    unresolved = [u.text for u in registry.unresolved if u.ref.sha256 == "c3"]
+    assert sum("1900003" in t or "1900004" in t or "1900014" in t or "1900015" in t for t in unresolved) == 4
+    # Text lines are read whole: a size after a spaced 'x' belongs to the code.
+    assert [(e.product_key, e.variant) for e in numbers["1900021"]] == [("CD20N", "70")]
+    assert "1900022" not in numbers  # two codes, one number
+
+
 def test_catalogue_conflict_keeps_product_sheet_entry() -> None:
     docs = sample_docs() + [
         doc("c2", "Catalogue_FR.pdf", "catalogue", ["| Code | No |\n|---|---|\n| CD-20×40n | 2154925 |"])
