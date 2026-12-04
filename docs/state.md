@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** when the prompt pass reports (due 21:00), rerun its checks and commit; install the glossary (`cp` the candidate from the scratch folder named below to `config/glossary.yaml`); then run the final comparison: `uv run sfs eval --set train`, `--set extra`, `--set lookup` for the re-ranker choices, one job at a time.
+**Next action:** two coders finish their last tasks (due 20:45 and 21:20). Review and commit them. After that no new fixes: go through "Finish the pipeline" in the section "Order of work" below, starting with `cp data/work/glossary.candidate.yaml config/glossary.yaml`.
 
-Written 4 December 2026, 17:45. Updated 19:45: registry page first, pinned pages behind a setting, glossary ready, re-ranker measured on retrieval. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 20:30: the owner set the order of work (finish the pipeline, then the UI, then perfecting); the prompt pass is committed. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -20,11 +20,11 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | M1 Read every page | Done, commit `cd2f601` | 819 files, 651 parsed, 167 skipped by rule, 1 duplicate, 0 failed. Page counts match PRD section 5 for every folder |
 | M2 Model server on the GPU | Done, commits `7bb22cd`, `7a8ceae` | All checks of `src/model_server/check_server.py` pass on the A10G. A German question ranks the matching English passage first |
 | M3 Labels, registry, index | Done on the full index (built 18:32) | Article number 2156413 resolves to BS-6,1×300, page 2 of "Product Sheet BS-6,1". 649 documents, 5,780 pages, 463 products, 789 article numbers. Opens in 0.13 s |
-| M4 Question pipeline and `sfs ask` | Code committed (`cbc410d`). **Not passed yet** | Price question: `not_documented` with the sales pointer. Vague sleeve question: `clarify`. Length question: right page and article number, but in one of my runs Apertus named 280 mm as the longest length (the table says 300 mm) |
+| M4 Question pipeline and `sfs ask` | Code committed (`cbc410d`, `74cac27`). **Not passed yet** | Checked 20:20: price question gives `not_documented` with the sales pointer; the vague sleeve question gives `clarify`; the bare article number 2156413 gives BS-6,1×300 with page 2 of its product sheet. The length question gives the right range (35 to 300 mm) but takes the article number of the 300 mm length from the 2017 catalogue (1747789) instead of the product sheet (2156413). A fix is in flight (registry line in the evidence block) |
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
-| M7 Flag comparisons | Not started | Waiting: table of runs, defaults updated |
-| M8 UI and API | Teammates | |
+| M7 Flag comparisons | Moved to the perfecting phase by the owner's order of work | First retrieval-only numbers exist (section "Retrieval measured without LLM calls"). Still to do: judged comparison runs, defaults updated |
+| M8 UI and API | Next phase, with the owner, after the pipeline is finished | `sfs serve` prints a clear "not built" message today. The code interface is in the README |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
 | M10 Report, README run steps | README run steps are ours, after M4. Report is the teammates' | |
 
@@ -59,17 +59,18 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `b7ca251` | README: run steps and the interface for the UI and API |
 | `e8fa1a7` | Eval: second lookup count; per-question view in `sfs eval --compare` |
 | `1d7b6dc` | Retrieval: the registry's own page first; pinned documents behind a setting (off) |
+| `74cac27` | Answering: table rows found in code, column names, 40-word reasoning, retry for cut-off replies |
 
 ## Running now, not yet committed
 
 Two coders work in the same folder with separate file lists. Each has a deadline and a fixed number of measurement rounds; at most two jobs use the GPU server at once. Each one's work is reviewed, its checks are run again, and only then committed.
 
-1. **A product's own data sheet missing from the context** (report due 20:45). Files: `src/sfs_assistant/retrieval/search.py`, `context.py`. For training question FS-032 page 1 of the named product's own sheet does not reach the context. Diagnose, then the smallest general fix, measured without LLM calls.
-2. **Prompt pass, decided by measurement** (report due 21:00, at most four measurement rounds). Files: `src/sfs_assistant/answer/`, `llm.py`, `config/domain_notes.md`, the `answer` settings; uncommitted lines also in `pipeline.py`, `retrieval/context.py`, `config.py`, `config/settings.yaml`. Steps: table rows for the asked article number or code found in code and shown before the context; column names in the domain notes; status rules; two more sentences of neighbouring facts; reasoning of at most 40 words; pages read from images marked as transcriptions; a reply cut off at the token limit is retried with a larger limit (one extra-set question failed 4 times for this reason).
+1. **A product's own data sheet missing from the context** (report due 20:45; last task of this coder). Files: `src/sfs_assistant/retrieval/search.py`, `context.py`, their tests, the `retrieval` settings, one trace mark in `pipeline.py`. For training question FS-032 page 1 of the named product's own sheet does not reach the context. New settings `retrieval.own_document_pages` and `own_pool_pages` are in the working tree, not committed.
+2. **Registry line in the evidence block and the ask-back rule** (report due 21:20; last task of this coder, one measurement round). Files: `src/sfs_assistant/answer/`, one line in the `answer_question` call of `pipeline.py`. The evidence block states the registry's article number for a code and size with its page and names documents that show a different number; a size given apart from the product ("die 300 mm") is matched; rule 4 goes back to its earlier wording.
 
-On hold after the review: the guarantee for a product's own document (built, then reverted), prompt tuning for statuses and completeness, any new table format.
+Nothing else is started after these two (owner's order of work, 20:26).
 
-The last clean full test run: 794 passed, 1 skipped, on the committed state (19:38).
+The last clean full test run: 819 passed, 1 skipped, on the state of commit `74cac27` (20:22).
 
 ## First real eval (10 training questions, first index, 17:52)
 
@@ -93,6 +94,22 @@ Run folder `data/eval/20261204-181944-lookup/`. 59 of 80 correct. The right page
 - 6 named a neighbouring row of the table.
 - 3 gave code and length apart (counted wrong by the strict rule).
 - 3 answered `not_documented`.
+
+## Prompt pass (commit `74cac27`, measured 18:37 to 20:10)
+
+| Check | Before | After |
+|---|---|---|
+| Lookup check, 80 table lookups, exact match | 55 | 76 |
+| Product from article number | 28 of 40 | 40 of 40 |
+| Article number from product | 27 of 40 | 36 of 40 |
+| Lookup answers naming a neighbouring row | 10 | 2 |
+| Training set: status match | 9 of 10 | 9 of 10 |
+| Training set: must-have facts | 22 of 28 | 21 of 28 |
+| Training set: must-not violations | 2 | 1 |
+| Extra set: answers judged as agreeing | 5 of 10 | 3 of 10 |
+| Median reply length, training set | 223 tokens | 209 tokens |
+
+The evidence rows alone took the lookup check from 55 to 68. The extra set got worse because two plain questions now get a question back; the rewritten ask-back rule is the suspect. The four lookup misses left: two sizes where the 2025 catalogues and the product sheet show different article numbers, and two sizes written as a range (460-560) that the code finder does not read as a size. Run folders are under `data/eval/`; the final round is `20261204-194450-lookup`, `20261204-200204-train`, `20261204-200743-extra`.
 
 ## Retrieval measured without LLM calls (19:00 to 19:45)
 
@@ -149,29 +166,36 @@ Training set on the full index with the field order fix (run `20261204-190042-tr
 - Vision: 473 pages selected, 471 done, 2 failed with HTTP 502 from the gateway, none cut short. About 22 seconds per page.
 - Labels: 648 of 650 documents labelled, 0 failed, 3 provisional, 2 skipped because they have no kept pages. 3 dates and 20 versions were rejected because the source does not show them.
 
-## Known defects and open points
+## Order of work (decided by the owner, 4 December, 20:26)
 
-1. **Table columns merged.** On some product sheet tables two narrow columns come out as one (`L mm TL mm` with cells such as `60 45`). All values are present. Checked by eye against the page image.
-2. **Split header.** The "Products to combine with" tables show the header `Product | Description | code`. Cells are all present.
-3. **Response time.** Measured end to end on the GPU: 14 to 19 seconds per question (re-rank 6 to 7 seconds with the 4B model, answer call 5 to 12 seconds with about 8,600 prompt tokens and 150 output tokens). The goal is a median under 5 seconds (G5). Candidates for M7: the small re-ranker (1.9 seconds), smaller pools, shorter pages for the re-ranker, fewer context pages, a shorter reasoning field.
-3a. **Table reading.** Measured on a fixed, correct context: the longest length was wrong in 1 of 12 runs; a bare article number was mapped to the neighbouring row in 12 of 12 runs. Temperature is 0 but replies still vary between runs. One cause found: the gateway writes JSON keys in alphabetical order, so `answer` came before `reasoning`.
-3b. **Empty pack size cells.** The convention (take the value from the nearest filled row above) is in `config/domain_notes.md`, but a pack size question still came back as `not_documented`.
-3c. **Two products in one question.** Each product pool is ranked against the whole question, so a page that mentions both products can push a product's own sheet out of its three guaranteed pages. To decide in M7.
-4. **Clarify replies** sometimes list product facts and do not name what is missing. `not_documented` replies cite nothing.
-5. **Label types differ from folder types in 41 documents.** Checked: the changes are right (ETA files, catalogue chapters and operating instructions attached to FR Infos). PRD 7.3 allows it. The 2017 catalogue chapters now count as catalogues, so their article numbers enter the registry: watch the conflict count at the rebuild.
-6. **Label dates.** 49 labels are dated 2026 and 144 have no date. The label coder is checking whether the 2026 dates are printed in the documents or guessed.
-6a. **Model server memory.** The first full rebuild failed at 5,184 of 5,778 pages: with 32 pages per embedding request the longest pages ran the A10G out of memory (the server answers 503 and recovers). With 4 per request it finished; the setting is now 4. Still to do in the server: pack embedding batches by token count as the re-ranker does.
-7. **Laptop.** 16 GB memory, heavy swap. Disk had 0.12 GB free once today; now about 22 GB. Do not run `uv cache prune` while `uv run` jobs are active.
+The owner's words: "after they are done, dont work on any more fixing. finish the entire pipeline, then we will work on integrating with the ui, then we will work on perfecting everything."
 
-## Next steps, in order
+1. **Let the two running coders finish.** Review, run their checks again, commit. Nothing new is started.
+2. **Finish the pipeline.** My reading: everything built is committed, installed and proven end to end on the final state. No new fixes.
+   1. Install the glossary: `cp data/work/glossary.candidate.yaml config/glossary.yaml`, run `uv run pytest -q`, commit.
+   2. One closing run on the committed state, one job at a time: `uv run pytest -q`; `uv run sfs ask` for the three example questions of PRD section 13; `uv run sfs eval --set train`; `uv run sfs eval --set extra`; `uv run sfs eval --set lookup`; `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx --force`. Write the numbers into this file as the pipeline's baseline.
+   3. Redraw `flow.md` for what was added today (registry page first, evidence rows, pinned pages, lookup check). Update this file and `decisions.md`.
+3. **UI integration, with the owner.** `sfs serve`, `POST /ask` and the Gradio page (PRD section 10). The code interface is in the README.
+4. **Perfecting.** Everything in the next section.
 
-1. Review and commit the three running pieces. Run their tests and checks again first.
-2. Rebuild the full index on the GPU: move `data/work/embeddings.sqlite` aside (its vectors came from the laptop), then `uv run sfs ingest --raw data/raw --out data/index --skip-parse`. Check article number 2156413 again.
-3. M4: ask the three example questions of PRD section 13 with `uv run sfs ask "..." --trace`.
-4. M5: `uv run sfs eval --set train`, then `uv run sfs batch` on a practice file.
-5. M6: compare ten table cells from vision pages with their page images.
-6. M7: flag comparisons with `uv run sfs eval --compare`. Include the re-ranker, pool sizes, the glossary and response time. Update the defaults to the best run.
-7. Finish: README run steps, fill `config/glossary.yaml`, remove the status note in `flow.md`, remove product names from code comments.
+## Parked for the perfecting phase
+
+Not to be worked on before steps 2 and 3 above are done.
+
+1. **M4, the length question**, if the fix in flight does not settle it: the article number of a size is taken from an old catalogue instead of the product sheet.
+2. **M7 comparison table.** Re-ranker (none, 0.6B, 4B), overview page pinned or not, number of context pages; set the defaults to the best run. First numbers are in "Retrieval measured without LLM calls".
+3. **Response time.** Measured today only on a shared gateway and GPU: 9 to 13 seconds per question when quiet (re-rank 6 to 7 with the 4B model, answer call 3 to 5), far more when shared. Goal G5 says a median under 5 seconds. Needed: one honest measurement on an idle gateway, then the re-ranker choice. The owner still has to say whether 5 seconds is hard or about 6 seconds with correctness first is acceptable.
+4. **Ask-back replies** list product codes from the pages as examples, and the rule fires on plain comparison and list questions (in flight).
+5. **A value for the wrong use.** Training question FS-032 is answered with pull-out values on a substrate the product is not meant for.
+6. **Neighbouring facts** are still missing in some answers (the pack unit, the second condition in the same table).
+7. **Sizes written as a range** (460-560) are not read as a size by the code finder: 2 of 80 lookups.
+8. **Fill pages of low relevance.** For a bare article number the context holds 14 pages, most of them unrelated. A relevance floor for fill pages is not built.
+9. **Pages read from images.** The rule and the marking exist but no real question has exercised them. Vision misreads tables (M6: 1 of 10 cells right). The OCR table rebuilder is parked.
+10. **Glossary matching.** No whole-word option per term, so some useful terms had to be left out.
+11. **Model server.** Embedding requests are not packed by token count: 32 long pages per request ran the A10G out of memory, so the client sends 4. Four jobs at once make every re-rank call take about 17 seconds.
+12. **Parsing.** On some tables two narrow columns come out as one (`L mm TL mm` with cells such as `60 45`); some headers are split. All values are present.
+13. **Goal G8.** Product names appear in code comments and docstrings as examples (about 30 places). No logic depends on them.
+14. **Laptop.** 16 GB memory, heavy swap. Do not run `uv cache prune` while `uv run` jobs are active.
 
 ## Rules that must hold
 

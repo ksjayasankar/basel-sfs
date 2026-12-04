@@ -1,10 +1,25 @@
 # Decisions
 
-**Next action:** open [flow.md](flow.md) to see the architecture picture. About 2 minutes.
+**Next action:** tell me where the UI code is: a teammate's branch to connect, or shall we build the Gradio page here. About 1 minute.
 
-**State:** step 5 of 6 running (measure and tune). Done and committed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), the question pipeline and `sfs ask`, vision and labels, M5 (eval harness, lookup check, batch runner), README run steps, [flow.md](flow.md), [state.md](state.md). Not passed: M4 (answers to the three example questions are not reliable yet; a prompt pass is running) and M6 (vision misreads tables; such pages will be marked). Open: M7 (comparison table, defaults).
+**State:** step 5 of 7. Order of work: finish the two running fixes, finish the pipeline, UI integration, perfecting. Done and committed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), the question pipeline and `sfs ask`, vision and labels, M5 (eval harness, lookup check, batch runner), README run steps. Lookup check 76 of 80, training set status 9 of 10. Not passed: M4 (the length question takes an article number from an old catalogue) and M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Order of work (4 Dec, 20:26)
+
+1. After the two running coders finish, no new fixes are started. Reason: the owner's instruction: "after they are done, dont work on any more fixing. finish the entire pipeline, then we will work on integrating with the ui, then we will work on perfecting everything."
+2. "Finish the pipeline" is read as: everything built is committed, the glossary is installed, and one closing run proves the whole chain on the final state. Reason: that gives the UI a fixed, measured base. This reading is mine; the owner can change it.
+3. The comparison runs of M7 and every open defect move to the perfecting phase. They are listed in [state.md](state.md) under "Parked for the perfecting phase". Reason: they are tuning, not building.
+4. The UI comes before perfecting. Reason: the owner's order; a working demo matters more than the last points of accuracy.
+
+## Answering (4 Dec, 20:20)
+
+1. Table rows for an article number or a sized code named in the question are found in code and shown to Apertus before the context. Reason: measured on 80 lookups, 55 right before and 68 with this step alone; a second review had advised against asking the model to copy rows itself.
+2. Empty cells are filled from the row above only in pack unit columns. Reason: in other columns the cells are truly empty (thread length in 77 of 108 cells), so filling them would state wrong values.
+3. Reasoning is limited to 40 words. Reason: accuracy did not drop (37 to 38 on the same 40 lookups) and replies are 14 to 38 tokens shorter, about half a second to a second.
+4. A reply cut off at the token limit is retried once with a larger limit and a request to be brief. Reason: one question failed four times because the retry had the same limit.
+5. The ask-back rule goes back to its earlier wording. Reason: with the rewritten rule two plain questions of the extra set got a question back and agreement fell from 5 to 3 of 10.
 
 ## Retrieval, glossary and working rules (4 Dec, 19:45)
 
@@ -126,4 +141,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** open [flow.md](flow.md). About 2 minutes.
+**Next:** tell me where the UI code is. About 1 minute.
