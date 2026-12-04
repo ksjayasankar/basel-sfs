@@ -22,7 +22,7 @@ languages:
   drop_min_letter_ratio: 0.5        # letters / non-space characters needed; mostly numeric pages are kept
   # Only these languages can cause a drop. Text with a broken font encoding is sometimes "detected"
   # as a far-away language (Sesotho, Yoruba) with high confidence; such pages are kept.
-  drop_languages: [bg, bs, ca, cs, da, el, es, et, eu, fi, ga, hr, hu, is, lt, lv, mk, nb, nl, nn, pl, pt, ro, ru, sk, sl, sq, sr, sv, tr, uk]
+  drop_languages: [ar, be, bg, bs, ca, cs, da, el, es, et, eu, fa, fi, ga, he, hi, hr, hu, hy, id, is, ja, ka, kk, ko, lt, lv, mk, ms, nb, nl, nn, pl, pt, ro, ru, sk, sl, sq, sr, sv, th, tr, uk, vi, zh]
   max_unreadable_ratio: 0.02        # pages with a larger share of unreadable characters (U+FFFD, private use, control) are kept and marked garbled
 
 ingest:
@@ -34,8 +34,8 @@ ingest:
   label_second_page_chars: 1500     # characters of page 2 sent with page 1 for document labelling (PRD 7.3)
   parse_workers: 4                  # files parsed in parallel with the `fast` profile and the non-PDF readers (light workers)
   docling_threads: 4                # Docling accelerator threads per parse worker
-  vision_workers: 4                 # parallel vision calls (also capped by llm.max_parallel_calls)
-  label_workers: 4                  # parallel labelling calls (also capped by llm.max_parallel_calls)
+  vision_workers: 8                 # parallel vision calls (also capped by llm.max_parallel_calls)
+  label_workers: 8                  # parallel labelling calls (also capped by llm.max_parallel_calls)
   vision_max_tokens: 4096           # output limit for one page transcription (PRD 7.2)
   vision_retry_max_tokens: 12000    # one retry with this limit when a transcription is cut off
   vision_timeout_s: 300.0           # per vision call; dense tables take far longer than llm.timeout_s
@@ -97,7 +97,12 @@ retrieval:
   newest_date_bonus: 0.05           # for the newest document among the same type and product
   fusion_list_size: 100             # pages each broad ranker (text vectors, BM25, image vectors) gives to the fusion
   small_document_top_pages: 3       # the small document rule looks at this many top pages of the selection
-  chars_per_token: 3.0              # token estimate for the context cap: characters / this (no Apertus tokeniser locally)
+  # Token estimate for the context cap: characters / this (there is no Apertus tokeniser locally).
+  # Measured 4 Dec 2026 from the gateway's prompt_tokens, 4 random pages per folder and language:
+  # product sheets EN 2.6-3.0, ETA EN 2.8, FR Infos EN 2.4-2.7 and DE 2.5, manuals DE 3.3 and EN 3.8-4.1,
+  # DoPs DE 3.5 and EN 6.2, warranties DE 4.1-4.2 and EN 4.5. Set near the dense table pages, so the
+  # cap errs on the safe side for prose.
+  chars_per_token: 2.7
   translate_max_tokens: 200         # output limit of the translate_query call
   # The re-rank instruction (Qwen3-Reranker format, PRD 8). One general sentence; names no product.
   rerank_instruction: >-

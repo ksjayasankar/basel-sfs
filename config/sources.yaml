@@ -1,31 +1,36 @@
 # Folder rules for the SFS dataset (PRD 7.1 to 7.4). Loaded by src/sfs_assistant/config.py.
 #
-# STATUS: the structure, document types and system names are filled in. The `rules` list,
-# `vision_always` and `registry.filename_patterns` are left empty on purpose: the parsing coder
-# completes them once the dataset has finished unpacking into data/raw/ and the real folder and
-# file names can be checked. Until then ingest has no rules to apply.
-#
 # Schema:
 #
 # doc_types:          closed list of document types. Rules use these, and Apertus may only pick
 #                     from this list when it labels a document (PRD 7.3).
 #
 # rules:              list, first match wins. Each rule:
-#   pattern:          folder or glob, relative to the raw data directory, matched case-insensitively.
+#   id:               stable rule name, recorded as `rule_id` in data/work/manifest.json
+#   pattern:          folder or glob, relative to the dataset root, matched case-insensitively.
 #                     Without glob characters (* ? [) it matches that folder and everything below it,
 #                     for example "Product Sheets". With them it is matched against the whole relative
-#                     path, for example "Others/*cover board*".
+#                     path, for example "FR Infos/*.transcript.txt" (`*` also crosses folders).
+#                     The parser also tries the path with leading folders removed, so the rules work
+#                     whether or not the download's wrapper folder sits inside the raw directory.
+#                     Do not add a catch-all pattern such as "*": a file without a rule is reported
+#                     as skipped, which is how new folders get noticed.
 #   doc_type:         one of doc_types
-#   priority:         integer, higher is more trusted; used for the re-ranking bonus (PRD 9.3)
-#   parse_profile:    tables | fast | skip (PRD 7.1)
+#   priority:         integer, higher is more trusted; used for the re-ranking bonus (PRD 9.3) and to
+#                     choose which copy of a duplicate file is kept
+#   parse_profile:    tables | fast | skip (PRD 7.1). The profile picks the Docling PDF pipeline;
+#                     XLSX, DOCX, PPTX and TXT files are read by file type unless the profile is skip.
 #
 # vision_always:      file name patterns (glob, case-insensitive) whose pages always go to Apertus
-#                     vision, whatever their native text (PRD 7.2). Start with the system overview
-#                     and the ETA.
+#                     vision, whatever their native text (PRD 7.2).
 #
 # registry:
 #   filename_patterns: regular expressions keyed by doc type. Each must have a named group `code`
-#                     that captures the product code from the file name (PRD 7.4 step 1).
+#                     that captures the product code from the file name (PRD 7.4 step 1). The code is
+#                     the last word before the suffix that starts with a letter, plus a following
+#                     number word ("Sarnabar 6-10"); brand prefixes such as "Sarnafast " are not part
+#                     of it. Deliberately not matched: the system overview and the tools and
+#                     accessories sheet, which are about many products.
 #
 # systems:            fastening system names, registered as products of kind `system` (PRD 7.4).
 
@@ -44,14 +49,128 @@ doc_types:
   - contact_sheet
   - training
   - transcript
+  - epd
+  - pull_through_values
   - other
 
-rules: []
+rules:
+  # Not a product document.
+  - id: disclaimer
+    pattern: "DISCLAIMER_READ_FIRST.txt"
+    doc_type: other
+    priority: 0
+    parse_profile: skip
 
-vision_always: []
+  # Best source: product sheets and the system overview.
+  - id: system_overview
+    pattern: "Product Sheets/01 System & Product Overview"
+    doc_type: system_overview
+    priority: 100
+    parse_profile: tables
+  - id: product_sheets
+    pattern: "Product Sheets"
+    doc_type: product_sheet
+    priority: 100
+    parse_profile: tables
+
+  # The approval and the declarations of performance.
+  - id: eta
+    pattern: "ETA"
+    doc_type: eta
+    priority: 90
+    parse_profile: fast
+  - id: dops
+    pattern: "DoPs"
+    doc_type: dop
+    priority: 85
+    parse_profile: fast
+
+  # Catalogues and cover board tables.
+  - id: catalogues
+    pattern: "Catalogues"
+    doc_type: catalogue
+    priority: 80
+    parse_profile: tables
+  - id: cover_board_tables
+    pattern: "Hardboard recommendations"
+    doc_type: cover_board_table
+    priority: 80
+    parse_profile: tables
+
+  # Internal bulletins with their attachments. Video transcripts get their own type.
+  - id: fr_info_transcripts
+    pattern: "FR Infos/*.transcript.txt"
+    doc_type: transcript
+    priority: 50
+    parse_profile: fast
+  - id: fr_infos
+    pattern: "FR Infos"
+    doc_type: fr_info
+    priority: 60
+    parse_profile: fast
+
+  # The rest.
+  - id: safety_factors
+    pattern: "Partial safety factors Ym"
+    doc_type: safety_factors
+    priority: 50
+    parse_profile: tables
+  - id: pull_through_values
+    pattern: "isoweld Pull-through Values"
+    doc_type: pull_through_values
+    priority: 50
+    parse_profile: tables
+  - id: operating_instructions
+    pattern: "Operating instructions"
+    doc_type: operating_instructions
+    priority: 50
+    parse_profile: fast
+  - id: fm_certificates
+    pattern: "FM CoC documents"
+    doc_type: fm_certificate
+    priority: 50
+    parse_profile: fast
+  - id: epds
+    pattern: "EPDs"
+    doc_type: epd
+    priority: 50
+    parse_profile: fast
+  - id: roof_calculator_training
+    pattern: "Roof Calculator FM calculations"
+    doc_type: training
+    priority: 50
+    parse_profile: fast
+  - id: contact_sheet
+    pattern: "International contact sheet"
+    doc_type: contact_sheet
+    priority: 40
+    parse_profile: fast
+
+  # Warranties: near-identical two-page files, low priority.
+  - id: warranties
+    pattern: "Warranties"
+    doc_type: warranty
+    priority: 20
+    parse_profile: fast
+
+  # Photos without text: skipped in version 1.
+  - id: fr_images
+    pattern: "FR Images"
+    doc_type: other
+    priority: 0
+    parse_profile: skip
+
+vision_always:
+  - "system and product overview*.pdf"
+  - "eta *.pdf"
+  - "z-00924*.pdf"
 
 registry:
-  filename_patterns: {}
+  filename_patterns:
+    product_sheet:
+      - '^(?:.*[ _])?(?P<code>[A-Za-z][^ _]*(?: \d[^ _]*)?)_Product Sheet_'
+    dop:
+      - '^(?:.*[ _])?(?P<code>[A-Za-z][^ _]*(?: \d[^ _]*)?)_Declaration of Performance\.pdf$'
 
 systems:
   - name: isofast
