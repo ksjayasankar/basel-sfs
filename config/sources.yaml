@@ -1,0 +1,62 @@
+# Folder rules for the SFS dataset (PRD 7.1 to 7.4). Loaded by src/sfs_assistant/config.py.
+#
+# STATUS: the structure, document types and system names are filled in. The `rules` list,
+# `vision_always` and `registry.filename_patterns` are left empty on purpose: the parsing coder
+# completes them once the dataset has finished unpacking into data/raw/ and the real folder and
+# file names can be checked. Until then ingest has no rules to apply.
+#
+# Schema:
+#
+# doc_types:          closed list of document types. Rules use these, and Apertus may only pick
+#                     from this list when it labels a document (PRD 7.3).
+#
+# rules:              list, first match wins. Each rule:
+#   pattern:          folder or glob, relative to the raw data directory, matched case-insensitively.
+#                     Without glob characters (* ? [) it matches that folder and everything below it,
+#                     for example "Product Sheets". With them it is matched against the whole relative
+#                     path, for example "Others/*cover board*".
+#   doc_type:         one of doc_types
+#   priority:         integer, higher is more trusted; used for the re-ranking bonus (PRD 9.3)
+#   parse_profile:    tables | fast | skip (PRD 7.1)
+#
+# vision_always:      file name patterns (glob, case-insensitive) whose pages always go to Apertus
+#                     vision, whatever their native text (PRD 7.2). Start with the system overview
+#                     and the ETA.
+#
+# registry:
+#   filename_patterns: regular expressions keyed by doc type. Each must have a named group `code`
+#                     that captures the product code from the file name (PRD 7.4 step 1).
+#
+# systems:            fastening system names, registered as products of kind `system` (PRD 7.4).
+
+doc_types:
+  - product_sheet
+  - system_overview
+  - catalogue
+  - eta
+  - dop
+  - fr_info
+  - warranty
+  - operating_instructions
+  - fm_certificate
+  - cover_board_table
+  - safety_factors
+  - contact_sheet
+  - training
+  - transcript
+  - other
+
+rules: []
+
+vision_always: []
+
+registry:
+  filename_patterns: {}
+
+systems:
+  - name: isofast
+    kind: system
+  - name: isotak
+    kind: system
+  - name: isoweld
+    kind: system

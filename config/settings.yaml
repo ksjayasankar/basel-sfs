@@ -1,0 +1,84 @@
+# Settings for the SFS Product Knowledge Assistant.
+# Loaded by src/sfs_assistant/config.py. Unknown keys are rejected.
+# Secrets and endpoints never go here: they come from environment variables
+# (LLM_NAME, LLM_BASE_URL, LLM_API_KEY, MODEL_SERVER_URL, MODEL_SERVER_TOKEN), see .env.example.
+
+# Relative paths are resolved against the repository root (the parent of the config directory).
+paths:
+  raw: data/raw
+  work: data/work
+  index: data/index
+  eval: data/eval
+  page_images: data/work/page_images
+
+# Pages in other languages are dropped at ingest (PRD 7.1).
+languages:
+  keep: [en, de, fr, it]
+
+ingest:
+  vision_min_chars: 60              # pages with fewer extracted characters go to Apertus vision (PRD 7.2)
+  image_scale: 2.0                  # Docling images_scale, about 150 dpi (PRD 7.1)
+  image_max_side_px: 1600           # longest side of a saved page image
+  xlsx_rows_per_page: 60            # an XLSX sheet is split every N rows, header rows repeated
+  transcript_words_per_block: 400   # one transcript "page" is a block of about N words
+  label_second_page_chars: 1500     # characters of page 2 sent with page 1 for document labelling (PRD 7.3)
+  parse_workers: 6                  # files parsed in parallel
+  docling_threads: 4                # Docling accelerator threads per parse worker
+  vision_workers: 4                 # parallel vision calls (also capped by llm.max_parallel_calls)
+  label_workers: 4                  # parallel labelling calls (also capped by llm.max_parallel_calls)
+
+llm:
+  temperature: 0.0
+  answer_max_tokens: 700            # PRD 9.4
+  timeout_s: 60.0                   # per HTTP call
+  # Measured on 4 December 2026 (sfs smoke): 8 and 16 parallel calls, no HTTP 429, no rate-limit headers.
+  max_parallel_calls: 8             # process-wide cap on concurrent gateway calls
+  # Measured on 4 December 2026 (sfs smoke): all three modes valid on 70B and 8B; json_schema is enforced.
+  # Avoid free float fields in schemas: in json_schema mode one float ran on until max_tokens.
+  json_mode: json_schema            # json_schema | json_object | prompt (PRD 9.4)
+  label_model: null                 # null means LLM_NAME
+  vision_model: null                # null means LLM_NAME
+  retry_attempts: 3                 # extra attempts on 429, 5xx, connection errors and timeouts
+  retry_base_delay_s: 1.0           # first backoff delay; doubles per attempt, with jitter
+  retry_max_delay_s: 20.0           # upper bound for one backoff delay
+
+# Helper models served by src/model_server (PRD section 8).
+models:
+  embedding: google/embeddinggemma-2
+  embedding_dim: 768
+  reranker_fallback: Qwen/Qwen3-Reranker-0.6B
+
+retrieval:
+  product_pool_size: 15             # top pages per product pool (PRD 9.2)
+  number_pool_size: 10              # top pages per article number pool
+  broad_pool_size: 30               # top pages of the broad pool
+  rrf_k: 60                         # reciprocal rank fusion constant
+  product_guarantee: 3              # top pages of each product pool always kept (PRD 9.3)
+  number_guarantee: 2               # top pages of each number pool always kept
+  max_products: 4                   # product codes taken from one question (PRD 9.1)
+  article_number_min_digits: 6      # article numbers are 6 to 8 digits (PRD 9.1)
+  article_number_max_digits: 8
+  context_max_tokens: 12000         # context cap; lowest ranked pages are dropped first
+  small_document_pages: 6           # a top page from a document this short brings the whole document
+  rerank_max_tokens: 1024           # each page is truncated to this many tokens for re-ranking
+  # Small bonuses added to the re-ranker score (PRD 9.3). Initial values, tuned in M7.
+  doc_type_priority_weight: 0.02    # times the source priority from sources.yaml
+  newest_date_bonus: 0.05           # for the newest document among the same type and product
+
+answer:
+  number_check_min_digits: 3        # numbers this long in an answer must appear on a cited page (PRD 9.5)
+
+# Feature flags (PRD section 11). Override per eval run: sfs eval --flags use_bm25=false,context_pages=6
+features:
+  use_bm25: true
+  use_image_vectors: false
+  use_rerank: true
+  reranker: Qwen/Qwen3-Reranker-4B
+  context_pages: 8
+  translate_query: false
+  vision_at_answer: false
+
+# M0 gateway check (sfs smoke).
+smoke:
+  burst_calls: 8                    # parallel calls in the rate-limit burst
+  max_tokens: 200                   # cap for each smoke call

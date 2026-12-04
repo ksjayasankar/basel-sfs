@@ -1,0 +1,21 @@
+# Where to send the user when the documents do not answer the question (PRD 9.4 rule 2 and 9.5).
+# Each entry:
+#   id:           short identifier
+#   applies_when: one line saying which questions the entry is for
+#   pointer:      the text given to the user, in English; the answering model renders it in the question language
+#   default:      true for the one entry used when no other entry applies
+# Never add URLs, phone numbers or file names here that are not confirmed by SFS.
+
+handoffs:
+  - id: sales
+    applies_when: The question asks about prices, costs, discounts, delivery times or availability.
+    pointer: For prices and availability, please use the SFS web shop or contact your SFS sales office.
+
+  - id: wind_design
+    applies_when: The question asks for a wind load design or the number of fasteners per square metre for a specific roof.
+    pointer: For wind load design and the number of fasteners per square metre, please use the SFS Roof Calculator or the SFS wind uplift calculation service.
+
+  - id: technical_support
+    applies_when: Any other question the documents do not answer.
+    pointer: Please contact SFS technical support.
+    default: true

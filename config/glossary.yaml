@@ -1,0 +1,17 @@
+# Product terms in German, French and Italian mapped to English search terms (PRD 9.1).
+# Used for search only: when a term appears in a question, its English terms are added to the search text.
+#
+# Format:
+#   terms:
+#     de:
+#       <term in lower case>: [<english term>, ...]
+#     fr: { ... }
+#     it: { ... }
+#
+# Keys are lower case. Fill this from the real catalogues (2025 catalogue in DE, FR and IT),
+# never from the practice questions.
+
+terms:
+  de: {}
+  fr: {}
+  it: {}

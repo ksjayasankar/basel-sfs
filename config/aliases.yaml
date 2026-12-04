@@ -1,0 +1,11 @@
+# Optional manual aliases for the product registry (PRD 7.4 step 4).
+# Use for brand names and renamed products that the documents themselves do not link.
+#
+# Format:
+#   aliases:
+#     - alias: "<name as a user may write it>"
+#       product: "<product code as it appears in the registry>"
+#
+# Empty by default. Add only aliases confirmed by the documents or by SFS.
+
+aliases: []
