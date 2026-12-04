@@ -1,10 +1,17 @@
 # Decisions
 
-**Next action:** nothing needed from you now. The React port is being built; I show you the result next to v1 when it is verified. If you want to look at v1 meanwhile: `uv run sfs serve`, then `http://127.0.0.1:8000/`.
+**Next action:** restart your server to see the React UI: Ctrl+C in its terminal, then `uv run sfs serve`, then open `http://127.0.0.1:8000/`.
 
-**State:** the v1 UI runs unchanged on the real pipeline. Now in progress: the port of the UI to React (phase 1 of 2), on the owner's request, so that edge cases can be handled; `sfs serve` keeps serving v1 until the React version is verified. After the port: edge cases, then fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and v1 UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
+**State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Next: edge cases in the React UI with the owner, then fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## React UI is the default (5 Dec, 00:40)
+
+1. `sfs serve` serves the React build. Reason: in a browser it gave the same page states (153 of 154 fields) and the same pictures as v1, on the real pipeline.
+2. v1 stays in `src/ui/`, unchanged. Reason: it is the team's original and the reference for every later comparison; one flag serves it again.
+3. The one behaviour that differs visibly: an open source card stays open after a language switch. Reason: React keeps state; closing it again would be extra code for a worse result.
+4. Seven edge cases found during the port are listed in `state.md` and not fixed yet. Reason: the owner's order is port first, then edge cases together.
 
 ## 3D stage in the React version (5 Dec, 00:24)
 
@@ -213,4 +220,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** nothing needed from you now; the React port is being built. About 1 hour.
+**Next:** restart `uv run sfs serve` and open `http://127.0.0.1:8000/`. About 2 minutes.

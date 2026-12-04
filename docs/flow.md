@@ -6,7 +6,7 @@ One picture, then the same thing as a list. The spec is [PRD.md](PRD.md). The re
 
 Open [flow.html](flow.html) in a browser for the interactive version: click a box to read what it does.
 
-> Status on 4 December 2026, 23:59: every box in the picture is built and runs on the full document set (649 documents, 5,780 pages). The team's browser UI (`src/ui/`) runs unchanged on the pipeline through `sfs serve`. [state.md](state.md) says what is measured and what is still open; [decisions.md](decisions.md) gives the reasons.
+> Status on 5 December 2026, 00:39: every box in the picture is built and runs on the full document set (649 documents, 5,780 pages). The browser UI that `sfs serve` serves is the React port (`src/ui-react/`) of the team's UI; the team's first version (`src/ui/`) is kept unchanged. [state.md](state.md) says what is measured and what is still open; [decisions.md](decisions.md) gives the reasons.
 
 ## The two stages
 
@@ -36,7 +36,8 @@ Each step caches its results by hash under `data/work/`, so a rerun only does mi
 
 - **`src/sfs_assistant/cli.py`**: the commands `ingest`, `ask`, `batch`, `eval`, `serve` and `smoke`.
 - **`src/sfs_assistant/api.py`**: the server behind `sfs serve`. It serves the browser UI at `/` and answers `POST /ask` in the shape that UI reads: status (`answer`, `clarify`, `not_found`), the answer with source marks, and one source per cited page with a link to the page image. `GET /page-image/{doc_id}/{page}` returns that image, `GET /health` the index counts. It listens on this machine only and never logs questions or answers.
-- **`src/ui/`**: the team's chat UI (plain HTML, CSS, JavaScript, no build step), copied unchanged; its own description is `src/ui/README.md`. `src/ui/vendor/` holds three.js for the 3D welcome screen, so the page calls no outside address. Opened without `sfs serve` the page runs in its own mock mode with canned answers; those are not the assistant's answers.
+- **`src/ui-react/`**: the browser UI that is served: the team's chat UI ported to React with TypeScript and Vite, with the same look, texts, 3D welcome screen and browser storage. `src/api/` holds the one request function and the typed errors, `src/i18n/` the texts in four languages, `src/state/` the chat history, `src/lib/` the pure helpers, `src/components/` the screen parts, `src/scene/` the 3D scene (three.js 0.149.0, moved unchanged from v1). It has no mock mode; a reply it does not understand is shown as an error. `dist/` holds the built files and is in the repository, so serving needs no Node.js. Its own description is `src/ui-react/README.md`.
+- **`src/ui/`**: the team's first chat UI (plain HTML, CSS, JavaScript, no build step), copied unchanged and kept as the reference for the port; `sfs serve --flags serve.ui_dir=src/ui` serves it. Its own description is `src/ui/README.md`. `src/ui/vendor/` holds three.js for its 3D welcome screen. Opened without `sfs serve` it runs in its own mock mode with canned answers; those are not the assistant's answers.
 - **`src/sfs_assistant/config.py`**: typed settings from `config/settings.yaml` and the five environment variables.
 - **`src/sfs_assistant/llm.py`**: the only code that talks to Apertus.
 - **`src/sfs_assistant/model_client.py`**: the only code that talks to the model server.

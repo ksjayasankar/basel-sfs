@@ -13,7 +13,7 @@
       "type": "external",
       "label": "User",
       "sublabel": "question or batch file",
-      "explanation": "A person asks one question in the browser page or with `sfs ask`, or hands over a file of questions (the page's batch run, or `sfs batch`). Questions come in German, English, French or Italian. The browser page is the team's chat UI in src/ui/, used unchanged and served by `sfs serve`.",
+      "explanation": "A person asks one question in the browser page or with `sfs ask`, or hands over a file of questions (the page's batch run, or `sfs batch`). Questions come in German, English, French or Italian. The browser page is the team's chat UI ported to React (src/ui-react/, built files in dist/), served by `sfs serve`; the team's first version stays unchanged in src/ui/.",
       "pos": [
         40,
         570
