@@ -6,7 +6,7 @@ One picture, then the same thing as a list. The spec is [PRD.md](PRD.md). The re
 
 Open [flow.html](flow.html) in a browser for the interactive version: click a box to read what it does.
 
-> Status on 4 December 2026, 19:00: every box in the picture is built and runs on the full document set (649 documents, 5,780 pages). [state.md](state.md) says what is measured and what is still open; [decisions.md](decisions.md) gives the reasons.
+> Status on 4 December 2026, 18:50: every box in the picture is built and runs on the full document set (649 documents, 5,780 pages). [state.md](state.md) says what is measured and what is still open; [decisions.md](decisions.md) gives the reasons.
 
 ## The two stages
 
