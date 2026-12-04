@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** when the coder reports edge-case round 1 (due by about 01:30): type check, tests, build, then `shots.mjs` (must still match v1 where nothing was meant to change) and `edge.mjs` in modes `nowebgl`, `cycle` and `long`, then commit. Meanwhile the owner can restart their own server to see the React port (Ctrl+C, `uv run sfs serve`, `http://127.0.0.1:8000/`) and answer the five open points under "Running now".
+**Next action:** two coders run (streaming on the server; streaming, seconds counter and ask-back follow-up in the React UI), both due by about 01:50. When both have reported: Python tests, UI type check, tests and build; then on the real pipeline in headless Chrome: a streamed answer (stage text, counter, draft, final with sources), a refusal, the fallback with `serve.stream_answers=false`, an ask-back followed by a reply, and the walk against v1 again. Then commit, update `flow.md` and its picture.
 
 Written 4 December 2026, 17:45. Updated 5 December, 00:40: the UI is ported to React, verified against v1 in a browser and served by default. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -75,18 +75,44 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `6c9151b` | React UI: the 3D welcome scene as an ES module (moved unchanged, plus `dispose()`), types, tests |
 | `018728d` | React UI: the whole port (source, lockfile, built files); 69 tests |
 | `3089b00` | `sfs serve` serves the React build by default; test that the shipped UI is complete; READMEs |
+| `9dcdfd9` | React UI, edge cases round 1 (interrupted turn, retry, error sentences, batch stop and CSV, copy fallback, favicon, storage quota); 115 UI tests |
 
 ## Running now
 
-Checked at 00:42 on 5 December. One coder runs: **edge-case round 1 for the React UI** (started 00:42, report due by about 01:30). It works only inside `src/ui-react/` (not `src/scene/`). Until it reports, the working copy of `src/ui-react/` differs from the last commit; the committed build is `3089b00`. No eval, no server of mine.
+Checked at 00:59 on 5 December. Two coders run, with disjoint files, both started at 00:58 and due by about 01:50:
 
-Round 1 covers what needs no product decision: (E1) a turn left pending by a closed page becomes an "interrupted" error instead of endless typing dots; (E2) a retry button on error turns; (E3) one sentence per kind of failure in four languages; (E4) the "Error" and "Question" labels translated; (E5) an empty answer text is an error; (E6) batch: stop aborts at once, average over real replies, failed count, exports match the table; (E7) question files: byte order mark, quoted CSV fields, semicolon and tab separators; (E8) very long content; (E9) copy fallback without the clipboard interface; (E10) replies announced to screen readers; (E11) favicon; (E12) storage quota.
+1. **Server side of streaming** (Python only: `llm.py`, `answer/generate.py`, new `answer/stream.py`, `pipeline.py`, `api.py`, `config.py`, `settings.yaml`, tests, the HTTP API part of `README.md`). It may run the real pipeline on port 8781 for at most two measurement rounds.
+2. **React UI, round 2** (only `src/ui-react/`, not `src/scene/`): the streaming client, the waiting display with stage text and seconds counter, the draft, and the follow-up to an ask-back.
 
-Baseline measured before the round (script `edge.mjs ... long`, committed build and v1): a 3,000-character question, long unbroken tokens, a 300-character file name and 40 sources overflow nothing on desktop or at 390 px, in both versions. So E8 needs to keep that, not repair it.
+Last commit of code: `9dcdfd9` (edge-case round 1, verified in a browser). No server of mine runs. The owner's own server on port 8000 must never be stopped.
 
-**Waiting for the owner's decision (not built):** (1) what a reply to a clarifying question sends: today it goes out alone, without the question it belongs to, so the pipeline cannot know what is meant; (2) whether a click on an example may replace typed text; (3) sending from a second chat while a question runs; (4) two browser tabs writing the same history; (5) a seconds counter while waiting.
+## Streaming, seconds counter, ask-back follow-up (decided by the owner, 5 December, about 00:49)
 
-The owner has their own `uv run sfs serve` on port 8000, started before the switch, so it still serves v1. It must never be stopped by me or a coder: test servers are stopped by their own port only (`pkill -f "sfs serve --port 8790"`), and "is it gone" is checked with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
+The owner's words, after I listed four open points with my pick for each: "go with your picks for all 4. Also stream answers as they come."
+
+| Point | What is being built |
+|---|---|
+| Reply to a clarifying question | The UI sends the question that was asked back about and the reply together, joined by a line break; a chain of ask-backs sends all of them. Still one model call. The bubble shows only what the user typed, with a small note |
+| Example click replaces typed text | Kept as it is |
+| Seconds counter while waiting | Built, together with a text that says what is happening (search, re-rank, writing, checking) |
+| Two tabs; sending from a second chat while one runs | Left as it is |
+| Streaming | New endpoint `POST /ask/stream`; the UI shows the answer text while the model writes it |
+
+**The streaming contract (fixed; both coders build against it).** Request as `POST /ask`. Reply: one JSON object per line (`application/x-ndjson`): `{"event":"stage","stage":"search"|"rank"|"write"|"check"}`, `{"event":"delta","text":"..."}` (next piece of the draft answer), `{"event":"reset"}` (the draft so far is void, another model call follows), and one last line: `{"event":"final","reply":{...the /ask body...}}` or `{"event":"error","status":503,"detail":"..."}`. Errors before the stream starts are HTTP errors as for `/ask`.
+
+**Design decisions (mine):**
+
+1. The non-streaming path (`/ask`, `sfs ask`, batch, eval) stays exactly as it is. Streaming is a second way to watch the same call; prompts, retrieval, checks and the final result do not change.
+2. Everything shown before the final line is a draft. Reason: the model writes the answer before it names its pages, and the code may still replace an answer that cites no valid page with a refusal. The UI shows the draft under a neutral label ("being written, sources still being checked"), without the green chip and without sources; the final reply replaces it.
+3. The UI falls back to `/ask` when the stream endpoint does not exist (404 or 405). A switch `serve.stream_answers` turns the endpoint off.
+4. For a stream the timeout is silence (no byte for 60 seconds), not total time.
+5. The batch run in the UI keeps `/ask`.
+
+**Measured before building (by me):**
+
+- The gateway streams with the enforced JSON schema: first text after 0.4 s, one chunk per token (about 55 tokens per second when idle), token counts in a last chunk when `stream_options={"include_usage": true}` is sent. Script: `/private/tmp/claude-501/s/558536090568/scratchpad/stream/spike.py`.
+- On the wire the fields come as `a_reasoning`, `b_status`, `c_handoff`, `d_answer`, `e_used_pages`, `f_confidence`: the answer text comes before the cited pages.
+- Ask-back follow-up, one run each on the real pipeline, with the specification's vague example question: alone it gives `clarify` (asks for the sleeve and the screw). The reply sent alone gives an answer to a different question (load values of the combination; the "does it fit" is lost). Question and reply sent together stay on the question: once a further ask-back (screw length and build-up thickness), once "yes, it fits" with a source. So sending them together is right; one run each, so no more is claimed.
 
 ## React port of the UI (5 December, 00:17 to 00:40): done
 
@@ -436,4 +462,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** the owner restarts `uv run sfs serve` and looks at the React UI on `http://127.0.0.1:8000/`. About 2 minutes.
+**Next:** check both coders' work on the real pipeline when they report (due by about 01:50). About 30 minutes.

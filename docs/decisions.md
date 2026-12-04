@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** restart your server to see the React UI: Ctrl+C in its terminal, then `uv run sfs serve`, then open `http://127.0.0.1:8000/`.
+**Next action:** nothing needed from you now. Streaming, the seconds counter and the ask-back follow-up are being built; I show you when they are verified. To see the React UI as it is: Ctrl+C in your server's terminal, `uv run sfs serve`, `http://127.0.0.1:8000/`.
 
-**State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Next: edge cases in the React UI with the owner, then fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
+**State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). In progress: streamed answers, a seconds counter and the follow-up to an ask-back. After that: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Streaming and the four open points (5 Dec, 00:59)
+
+1. Answers are streamed: the UI shows the text while the model writes it. Reason: the owner's words: "Also stream answers as they come."
+2. The streamed text is shown as a draft, under a neutral label, and the checked final reply replaces it. Reason: the model names its pages after the answer, and an answer without a valid page becomes a refusal; a draft must not look like a checked answer.
+3. A reply to a clarifying question is sent together with the question it belongs to. Reason: the owner took my pick; measured: sent alone, the reply was answered as a different question.
+4. A seconds counter and a text for what is happening are shown while waiting. Reason: the owner took my pick; an answer takes about 15 seconds.
+5. Left as they are: an example click replaces typed text; one question at a time; several tabs. Reason: the owner took my picks.
 
 ## React UI is the default (5 Dec, 00:40)
 
@@ -220,4 +228,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** restart `uv run sfs serve` and open `http://127.0.0.1:8000/`. About 2 minutes.
+**Next:** nothing needed from you now; streaming is being built. About 1 hour.
