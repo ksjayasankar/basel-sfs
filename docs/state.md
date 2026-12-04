@@ -68,6 +68,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `3dc863c` | HTTP API for the UI: `sfs serve` with `POST /ask`, page images, `/health` |
 | `793f2c8`, `414121b` | This file, the decision log and `flow.md` for the API; the comparison runs |
 | `7410d66` | The team's chat UI, copied unchanged into `src/ui/` |
+| `03a2a48` | Local copy of three.js r149 beside the UI, with its licence |
 
 ## Running now
 
@@ -101,7 +102,7 @@ What the UI does, read from its code:
 - The API address is the URL parameter `api`, else `apiBase` in `src/ui/config.js`, which is empty. Empty means **mock mode: canned answers, marked as mock, not the assistant's answers.**
 - From the reply it reads `status` (`answer`, `clarify` or `not_found`; any other value is shown as a green "answer found"), `answer`, `sources` (objects with `id`, `file`, `page` and optional `section`, `snippet`, `url`), `response_time_ms` and `llm_used`.
 - `[n]` marks in the answer become buttons that open source card n. Our answers carry no such marks yet.
-- It loads three.js from `vendor/three.min.js`, else from a public CDN. No other outside address is used.
+- It loads three.js from `vendor/three.min.js`, else from a public CDN. No other outside address is used. The local copy is in place since `03a2a48`.
 
 **What our side changes** (the coder's task; the UI files stay untouched):
 
@@ -109,7 +110,7 @@ What the UI does, read from its code:
 - The UI's `language` is used only when the question's own language cannot be detected (a bare article number, for example).
 - `sfs serve` also serves the UI. `http://127.0.0.1:8000/` redirects to itself with `api=` set, so the unchanged page comes up in live mode.
 
-**Not done in this step, for the fine-tuning with the owner:** `[n]` marks in the answer text; a `snippet` (quote) and a `section` per source; a local copy of three.js for a demo without internet; a warning in the page when an answer rests on an image transcription or holds a number that is on no cited page (the UI has no place for it).
+**Not done in this step, for the fine-tuning with the owner:** `[n]` marks per sentence (marks at the end of the answer are being added now); a `snippet` (quote) and a `section` per source; a warning in the page when an answer rests on an image transcription or holds a number that is on no cited page (the UI has no place for it).
 
 ## The HTTP API (commit `3dc863c`, 4 December, 23:07)
 
@@ -129,11 +130,15 @@ Start it with `uv run sfs serve` (127.0.0.1, port 8000; `--host`, `--port`, `--f
 - The log has one line per request with status, stage timings and response time. Never the question or the answer.
 - A page with several parts (a spreadsheet sheet cut into chunks) has one image address; the first part that has an image is served.
 
+## Calls the owner handed to me (4 December, 23:46: "You can take the call for me")
+
+1. **Mock mode stays, untouched.** `src/ui/mock.js` also holds the example list of the welcome screen, so removing it would break the page. The only question IDs in the UI files are FS-003, FS-004 and FS-017, all from the training set (checked by ID, without reading the canned answers). With `sfs serve` the page always runs on the real pipeline. To do for the submission: the README and the technical report say that mock mode is a frontend aid, never used for the demo, the batch run or any score.
+2. **A local copy of three.js is added** (`03a2a48`): `src/ui/vendor/three.min.js`, version 0.149.0, MIT licence with its text beside it. The page now calls no outside address. The eight copied UI files are unchanged.
+3. **Source marks go at the end of the answer, in the API** (the coder's task, in progress): an answer with sources ends with `[1]`, `[1] [2]`, and so on, so the UI's citation buttons work. Marks per sentence would need a prompt change and a measurement round: that is fine-tuning. A quote per source and a section name are left out: nothing vetted exists to fill them.
+
 ## Open questions for the owner
 
 1. **Is the 5 second goal (G5) hard?** The closing run measured a median of 15 to 17 seconds: re-rank 6.6 with the 4B model, answer call 7.4 to 9.6 for about 200 output tokens. The comparison runs will show what the small re-ranker costs in accuracy.
-2. **Mock mode.** The copied UI holds canned answers for its mock mode (`src/ui/mock.js`, not read by me). They are shown only when the page runs without our server, and they are marked as mock. The PRD forbids hardcoded answers in the assistant; these are not in the assistant, but a judge reading the repository will see them. Keep, or remove before submission?
-3. **Demo without internet.** The 3D welcome screen needs three.js from a public CDN unless a copy is put into `src/ui/vendor/`. Add the copy?
 
 ## Closing run: the pipeline's baseline (4 December, 21:30 to 21:48)
 

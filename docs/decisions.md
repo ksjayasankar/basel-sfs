@@ -6,6 +6,15 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Calls handed to me by the owner (4 Dec, 23:47)
+
+The owner's words: "You can take the call for me".
+
+1. The UI's mock mode stays as it is. Reason: the same file holds the example list of the welcome screen, the owner asked for the UI unchanged, and with our server the page never runs in mock mode. The README and the report must say that mock answers are a frontend aid and are used for no demo and no score.
+2. A local copy of three.js (version 0.149.0, MIT) is added beside the UI. Reason: the page then calls no outside address, which fits confidential documents and a demo on unreliable network. The UI's own README names this file for that purpose. Three independent sources gave the same bytes.
+3. Source marks are added at the end of the answer by the API, not per sentence by the model. Reason: the pipeline knows which pages an answer rests on, not which sentence rests on which page; a mark per sentence needs a prompt change and a measurement round.
+4. No quote and no section name per source. Reason: nothing vetted exists to fill them, and an invented quote would be worse than none.
+
 ## The team's UI (4 Dec, 23:42)
 
 1. The UI is copied byte for byte into `src/ui/` and is not edited. Reason: the owner's words: "copy it exactly as it is, and connect our api to it."
