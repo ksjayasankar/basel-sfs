@@ -2,16 +2,24 @@
 
 Selection order, which is also the rank used when the token cap drops pages:
 
+0. Pinned pages: every page of each document whose type is in `retrieval.pinned_doc_types` and
+   that has at most `retrieval.pinned_max_pages` pages, in document and page order, for every
+   question. They come first, do not count towards `features.context_pages` or the small document
+   rule's top pages, and are never dropped by the token cap. An empty list switches this off.
 1. Guaranteed pages: the top `product_guarantee` pages of each product pool and the top
    `number_guarantee` of each number pool, taken rank by rank across pools (rank 1 of every pool,
-   then rank 2, ...), product pools before number pools, each pool in question order. Guarantees
-   are always kept, also when there are more of them than `features.context_pages`.
+   then rank 2, ...), product pools before number pools, each pool in question order. A pool's
+   registry pages (search.py: the table page of an article number, or of a product with the size
+   the question names) come first in that pool's sequence, before its ranked pages and in addition
+   to them, with the reason "registry". Guarantees are always kept, also when there are more of
+   them than `features.context_pages`.
 2. Fill: pages of the broad pool in its order until `features.context_pages` pages are selected.
 3. Small document rule: for each of the first `small_document_top_pages` selected pages whose
    document has at most `small_document_pages` pages, the document's other pages are inserted right
    after that page.
 4. Token cap: while the estimated tokens exceed `context_max_tokens`, the lowest page in the order
-   that is not guaranteed is dropped; guaranteed pages go only when no other page is left.
+   that is not guaranteed is dropped; guaranteed pages go only when no other page is left; pinned
+   pages never go.
 
 Tokens are estimated as characters / `retrieval.chars_per_token`, because there is no local
 tokeniser for Apertus; the setting is calibrated against the `prompt_tokens` the gateway reports.
@@ -37,22 +45,27 @@ from sfs_assistant.retrieval.search import Pool, QuestionInfo
 if TYPE_CHECKING:
     from sfs_assistant.store import Index
 
-Reason = Literal["guarantee", "fill", "small_document"]
+Reason = Literal["pinned", "registry", "guarantee", "fill", "small_document"]
 
 SMALL_DOCUMENT_POOL = "small_document"
+PINNED_POOL = "pinned"
 
 
 @dataclass(frozen=True)
 class Selected:
     row: int
-    pool: str  # pool that brought the page in; "small_document" for pages added by that rule
+    pool: str  # pool that brought the page in; "small_document" or "pinned" for pages added by those rules
     reason: Reason
     score: float | None  # final score in that pool (re-ranker plus bonus); None without re-ranking
     tokens: int
 
     @property
     def guaranteed(self) -> bool:
-        return self.reason == "guarantee"
+        return self.reason in ("registry", "guarantee")
+
+    @property
+    def pinned(self) -> bool:
+        return self.reason == "pinned"
 
 
 @dataclass(frozen=True)
@@ -67,8 +80,22 @@ def estimate_tokens(text: str, settings: Settings) -> int:
     return math.ceil(len(text) / settings.retrieval.chars_per_token)
 
 
+def pinned_rows(index: Index, settings: Settings) -> list[int]:
+    """Rows of the pinned documents (step 0 of the module docstring), in document and page order."""
+    types = set(settings.retrieval.pinned_doc_types)
+    if not types:
+        return []
+    limit = settings.retrieval.pinned_max_pages
+    return [
+        row
+        for doc_id in sorted(index.docs)
+        if index.docs[doc_id].doc_type in types and index.docs[doc_id].page_count <= limit
+        for row in index.rows_for_doc(doc_id)
+    ]
+
+
 def select_pages(pools: Sequence[Pool], index: Index, settings: Settings) -> Selection:
-    """Steps 1 to 4 of the module docstring."""
+    """Steps 0 to 4 of the module docstring."""
     order: list[Selected] = []
     taken: set[int] = set()
 
@@ -77,18 +104,27 @@ def select_pages(pools: Sequence[Pool], index: Index, settings: Settings) -> Sel
         taken.add(row)
         return item
 
+    pinned = [take(row, PINNED_POOL, "pinned", None) for row in pinned_rows(index, settings)]
+
     guarantee_pools = [p for p in pools if p.kind == "product"] + [p for p in pools if p.kind == "number"]
-    depth = max((min(p.guarantee, len(p.candidates)) for p in guarantee_pools), default=0)
-    for rank in range(depth):
-        for pool in guarantee_pools:
-            if rank < min(pool.guarantee, len(pool.candidates)):
-                candidate = pool.candidates[rank]
-                if candidate.row not in taken:
-                    order.append(take(candidate.row, pool.name, "guarantee", candidate.final_score))
+    sequences: list[list[tuple[int, str, Reason, float | None]]] = []
+    for pool in guarantee_pools:
+        scores = {c.row: c.final_score for c in pool.candidates}
+        sequence: list[tuple[int, str, Reason, float | None]] = [
+            (row, pool.name, "registry", scores.get(row)) for row in pool.registry_rows
+        ]
+        sequence += [(c.row, pool.name, "guarantee", c.final_score) for c in pool.candidates[: pool.guarantee]]
+        sequences.append(sequence)
+    for rank in range(max((len(seq) for seq in sequences), default=0)):
+        for sequence in sequences:
+            if rank < len(sequence):
+                row, name, reason, score = sequence[rank]
+                if row not in taken:
+                    order.append(take(row, name, reason, score))
 
     for pool in (p for p in pools if p.kind == "broad"):
         for candidate in pool.candidates:
-            if len(order) >= settings.features.context_pages:
+            if len(order) >= settings.features.context_pages:  # pinned pages are not in `order` yet
                 break
             if candidate.row not in taken:
                 order.append(take(candidate.row, pool.name, "fill", candidate.final_score))
@@ -107,11 +143,13 @@ def select_pages(pools: Sequence[Pool], index: Index, settings: Settings) -> Sel
             if row not in taken:
                 expanded.append(take(row, SMALL_DOCUMENT_POOL, "small_document", None))
 
+    expanded = pinned + expanded
     total = sum(item.tokens for item in expanded)
     dropped: list[Selected] = []
     cap = settings.retrieval.context_max_tokens
     if total > cap:
-        drop_order = [i for i in reversed(expanded) if not i.guaranteed] + [i for i in reversed(expanded) if i.guaranteed]
+        ranked = [i for i in reversed(expanded) if not i.pinned]
+        drop_order = [i for i in ranked if not i.guaranteed] + [i for i in ranked if i.guaranteed]
         for item in drop_order:
             if total <= cap:
                 break
@@ -303,6 +341,7 @@ def build_trace(
 
 __all__ = [
     "SMALL_DOCUMENT_POOL",
+    "PINNED_POOL",
     "CandidateTrace",
     "PageTrace",
     "PoolTrace",
@@ -313,5 +352,6 @@ __all__ = [
     "build_trace",
     "estimate_tokens",
     "retrieved_pages",
+    "pinned_rows",
     "select_pages",
 ]

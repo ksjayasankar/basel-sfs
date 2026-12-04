@@ -192,3 +192,120 @@ def test_nothing_retrieved_gives_no_documents(synthetic: SyntheticIndex, setting
     selection = select_pages([pool("broad", None, 0, [])], synthetic.index, settings)
     assert selection.pages == [] and build_documents(selection, synthetic.index) == []
     assert math.isclose(selection.estimated_tokens, 0)
+
+
+# --------------------------------------------------------------------------- pinned documents
+
+
+def test_no_pinned_pages_by_default(synthetic: SyntheticIndex) -> None:
+    settings = make_settings()
+    assert settings.retrieval.pinned_doc_types == []
+    selection = select_pages([pool("broad", None, 0, [synthetic.row("manual", 1)])], synthetic.index, settings)
+    assert all(item.reason != "pinned" for item in selection.pages)
+
+
+def test_pinned_pages_come_first_outside_context_pages(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings(f"context_pages=3,{NO_SMALL_DOCS},retrieval.pinned_doc_types=fr_info")
+    product = pool("product", "AB6.1", 1, [s.row("fr_new", 1), s.row("sheet_ab", 2)])
+    broad = pool("broad", None, 0, [s.row("manual", 1), s.row("manual", 2), s.row("manual", 3), s.row("manual", 4)])
+    selection = select_pages([product, broad], s.index, settings)
+    rows = [item.row for item in selection.pages]
+    # Both one-page FR infos, in document order, then three pages as without pinning (the top product page
+    # is pinned already, so the product guarantee adds nothing new and the fill brings three broad pages).
+    assert rows == [s.row("fr_old", 1), s.row("fr_new", 1), s.row("manual", 1), s.row("manual", 2), s.row("manual", 3)]
+    assert [item.pool for item in selection.pages[:2]] == ["pinned", "pinned"]
+    assert all(item.pinned and not item.guaranteed for item in selection.pages[:2])
+    records = retrieved_pages(selection, s.index)
+    assert [r.pool for r in records[:2]] == ["pinned", "pinned"] and records[0].title == "FR Info 2019 AB-6,1"
+    assert [d.title for d in build_documents(selection, s.index)][:2] == ["FR Info 2019 AB-6,1", "FR Info 2023 AB-6,1"]
+
+
+def test_pinned_max_pages_and_several_types(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings("retrieval.pinned_doc_types=[product_sheet;fr_info],retrieval.pinned_max_pages=2")
+    selection = select_pages([pool("broad", None, 0, [])], s.index, settings)
+    pinned_docs = {s.index.pages[item.row].doc_id for item in selection.pages if item.pinned}
+    # sheet_ab has three pages, more than 2: not pinned.
+    assert pinned_docs == {s.doc_ids["sheet_cd"], s.doc_ids["fr_old"], s.doc_ids["fr_new"]}
+
+
+def test_token_cap_never_drops_pinned_pages(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings(f"context_pages=4,{NO_SMALL_DOCS},retrieval.pinned_doc_types=fr_info,retrieval.context_max_tokens=1")
+    product = pool("product", "AB6.1", 2, [s.row("sheet_ab", 2), s.row("sheet_ab", 1)])
+    broad = pool("broad", None, 0, [s.row("manual", 1), s.row("manual", 2)])
+    selection = select_pages([product, broad], s.index, settings)
+    assert [item.row for item in selection.pages] == [s.row("fr_old", 1), s.row("fr_new", 1)]
+    assert {item.reason for item in selection.dropped} == {"fill", "guarantee"}
+    assert selection.estimated_tokens == sum(item.tokens for item in selection.pages)
+
+
+def test_pinned_pages_in_the_trace(synthetic: SyntheticIndex) -> None:
+    from sfs_assistant.pipeline import format_trace
+
+    s = synthetic
+    settings = make_settings("retrieval.pinned_doc_types=fr_info")
+    info = info_for("AB-6,1?", s, settings)
+    pools = search_pools(info, QUERY, s.index, settings)
+    selection = select_pages(pools, s.index, settings)
+    trace = build_trace(info, pools, selection, s.index)
+    assert [(p.reason, p.pool) for p in trace.context[:2]] == [("pinned", "pinned"), ("pinned", "pinned")]
+    assert "  P FR Info 2019 AB-6,1, p. 1  [pinned" in format_trace(trace)
+
+
+# --------------------------------------------------------------------------- registry pages
+
+
+def test_number_pool_carries_its_registry_page(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings()
+    pools = search_pools(info_for("Which product is 2156413?", s, settings), QUERY, s.index, settings)
+    number = next(p for p in pools if p.name == "number:2156413")
+    assert number.registry_rows == [s.row("sheet_ab", 2)]
+    broad = next(p for p in pools if p.kind == "broad")
+    assert broad.registry_rows == []
+
+
+def test_registry_page_is_taken_first_even_when_ranked_low(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings(f"context_pages=4,{NO_SMALL_DOCS},retrieval.number_guarantee=2")
+    info = info_for("Which product is 2156413?", s, settings)
+    pools = search_pools(info, QUERY, s.index, settings)
+    # The re-ranker puts the registry page (the sheet's range table) last in the number pool.
+    scores = {page.row: 0.5 for page in s.index.pages} | {s.row("sheet_ab", 2): 0.01}
+    rerank_pools(pools, info.question, s.index, FakeModelClient(s.index, scores), settings, {})
+    number = next(p for p in pools if p.name == "number:2156413")
+    assert number.candidates[-1].row == s.row("sheet_ab", 2)
+    selection = select_pages(pools, s.index, settings)
+    first = selection.pages[0]
+    assert (first.row, first.reason, first.pool, first.guaranteed) == (s.row("sheet_ab", 2), "registry", "number:2156413", True)
+    # The pool's own two top pages are still guaranteed after it.
+    assert [i.row for i in selection.pages[1:3]] == number.rows()[:2]
+    assert all(i.reason == "guarantee" for i in selection.pages[1:3])
+    trace = build_trace(info, pools, selection, s.index)
+    assert trace.context[0].reason == "registry"
+    assert retrieved_pages(selection, s.index)[0].guaranteed is True
+
+
+def test_registry_pages_of_a_product_with_a_size(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings(f"context_pages=3,{NO_SMALL_DOCS}")
+    sized = search_pools(info_for("How is the AB-6,1×300 installed?", s, settings), QUERY, s.index, settings)
+    assert next(p for p in sized if p.kind == "product").registry_rows == [s.row("sheet_ab", 2)]
+    # Without a size, or with a size the registry does not know, there is no registry page.
+    plain = search_pools(info_for("How is the AB-6,1 installed?", s, settings), QUERY, s.index, settings)
+    assert next(p for p in plain if p.kind == "product").registry_rows == []
+    unknown = search_pools(info_for("How is the AB-6,1×999 installed?", s, settings), QUERY, s.index, settings)
+    assert next(p for p in unknown if p.kind == "product").registry_rows == []
+
+
+def test_registry_page_round_robin_and_no_duplicates(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    settings = make_settings(f"context_pages=3,{NO_SMALL_DOCS}")
+    product = pool("product", "AB6.1", 1, [s.row("fr_new", 1)])
+    number = pool("number", "2156413", 1, [s.row("sheet_ab", 2), s.row("catalogue", 3)])
+    number.registry_rows = [s.row("sheet_ab", 2)]
+    selection = select_pages([product, number, pool("broad", None, 0, [])], s.index, settings)
+    # Rank 1: product #1, then the number pool's registry page; rank 2: the number pool's #1 is that same page.
+    assert [(i.row, i.reason) for i in selection.pages] == [(s.row("fr_new", 1), "guarantee"), (s.row("sheet_ab", 2), "registry")]

@@ -260,6 +260,19 @@ class RetrievalSettings(_Strict):
     chars_per_token: float = Field(gt=0)
     translate_max_tokens: int = Field(gt=0)
     rerank_instruction: str = Field(min_length=1)
+    pinned_doc_types: list[str]
+    pinned_max_pages: int = Field(ge=1)
+
+    @field_validator("pinned_doc_types", mode="before")
+    @classmethod
+    def _type_list(cls, value: Any) -> Any:
+        """Also read the --flags form, where commas separate overrides: 'a;b', '[a;b]', '[]' or none."""
+        if value is None:
+            return []
+        if isinstance(value, str):
+            inner = value.strip().removeprefix("[").removesuffix("]")
+            return [part.strip().strip("'\"") for part in inner.split(";") if part.strip()]
+        return value
 
     @model_validator(mode="after")
     def _digit_range(self) -> RetrievalSettings:

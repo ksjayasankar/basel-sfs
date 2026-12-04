@@ -11,6 +11,12 @@ pool, each ranked on its own:
 - one broad pool: text vectors, BM25 and (when switched on) page image vectors over the whole
   index, merged with reciprocal rank fusion.
 
+Registry pages: the product registry knows the table page each article number was read from, with
+the product and size of its row. A number pool carries the pages of that number's registry entries
+(all of them, in registry order); a product pool carries, for each size the question names with the
+product ('AB-6,1×300'), the pages of the registry entries of that product and size. context.py takes
+these pages first for their pool, as guaranteed pages, whatever their rank in the pool.
+
 Pools are never merged here; re-ranking (rerank.py) and page selection (context.py) keep them apart.
 """
 
@@ -31,6 +37,7 @@ from sfs_assistant.retrieval.entities import (
     find_article_numbers,
     find_products,
 )
+from sfs_assistant.retrieval.normalize import normalize_code
 
 if TYPE_CHECKING:
     from sfs_assistant.llm import ApertusClient
@@ -169,6 +176,7 @@ class Pool:
     key: str | None  # product key or article number; None for the broad pool
     guarantee: int  # top pages always kept (PRD 9.3)
     candidates: list[Candidate] = field(default_factory=list)  # search order, then re-ranked order
+    registry_rows: list[int] = field(default_factory=list)  # registry pages, kept first (module docstring)
 
     @property
     def name(self) -> str:
@@ -232,6 +240,24 @@ def number_count(text: str, number: str) -> int:
     return len(re.findall(_NUMBER_TEMPLATE.format(re.escape(number)), text))
 
 
+def number_registry_rows(index: Index, number: str) -> list[int]:
+    """Pages the registry read the article number from, in registry order, once each."""
+    return list(dict.fromkeys(entry.row for entry in index.number_info(number) if entry.row is not None))
+
+
+def size_registry_rows(index: Index, key: str, sizes: Sequence[str]) -> list[int]:
+    """Pages of the registry entries of the product with one of these sizes, in size order, then registry order."""
+    wanted = [normalize_code(size) for size in sizes if size]
+    if not wanted:
+        return []
+    by_size: dict[str, list[int]] = {}
+    for number in sorted(index.article_numbers):
+        for entry in index.number_info(number):
+            if entry.product_key == key and entry.variant and entry.row is not None:
+                by_size.setdefault(normalize_code(entry.variant), []).append(entry.row)
+    return list(dict.fromkeys(row for size in wanted for row in by_size.get(size, [])))
+
+
 def search_pools(info: QuestionInfo, query_vec: np.ndarray, index: Index, settings: Settings) -> list[Pool]:
     """PRD 9.2. Returns the product pools (question order), the number pools, then the broad pool.
 
@@ -255,7 +281,9 @@ def search_pools(info: QuestionInfo, query_vec: np.ndarray, index: Index, settin
         for key in info.product_keys:
             rows = index.rows_for_product(key)
             ranked = _ranked(rows, sims[rows], retrieval.product_pool_size)
-            pools.append(_pool("product", key, retrieval.product_guarantee, ranked))
+            pool = _pool("product", key, retrieval.product_guarantee, ranked)
+            pool.registry_rows = size_registry_rows(index, key, [p.variant for p in info.products if p.key == key and p.variant])
+            pools.append(pool)
 
         for number in info.numbers:
             rows = index.rows_for_number(number)
@@ -263,7 +291,9 @@ def search_pools(info: QuestionInfo, query_vec: np.ndarray, index: Index, settin
             # win ties, since a range table lists it once per row it appears in.
             counts = np.array([number_count(index.pages[int(r)].text, number) for r in rows], dtype=np.float64)
             ranked = _ranked(rows, sims[rows], retrieval.number_pool_size, tiebreak=counts)
-            pools.append(_pool("number", number, retrieval.number_guarantee, ranked))
+            pool = _pool("number", number, retrieval.number_guarantee, ranked)
+            pool.registry_rows = number_registry_rows(index, number)
+            pools.append(pool)
 
         lists: list[list[int]] = [_top_rows(sims, retrieval.fusion_list_size)]
         if features.use_image_vectors:
@@ -293,8 +323,10 @@ __all__ = [
     "SearchError",
     "check_search_features",
     "number_count",
+    "number_registry_rows",
     "read_question",
     "reciprocal_rank_fusion",
     "search_pools",
+    "size_registry_rows",
     "translate_for_search",
 ]

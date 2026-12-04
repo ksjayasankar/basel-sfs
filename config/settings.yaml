@@ -95,6 +95,12 @@ retrieval:
   article_number_max_digits: 8
   context_max_tokens: 12000         # context cap; lowest ranked pages are dropped first
   small_document_pages: 6           # a top page from a document this short brings the whole document
+  # Pinned documents: every page of each document of these types (sources.yaml doc_types) is put first
+  # in the context of every question, outside context_pages and never dropped by context_max_tokens.
+  # Empty list = off. Not measured as a default yet. With --flags, separate types with ';' (commas
+  # separate overrides): retrieval.pinned_doc_types=system_overview, or =a;b, or =[] for off.
+  pinned_doc_types: []
+  pinned_max_pages: 2               # a document of a pinned type with more pages than this is not pinned
   rerank_max_tokens: 1024           # each page is truncated to this many tokens for re-ranking
   # Small bonuses added to the re-ranker score (PRD 9.3). Initial values, tuned in M7.
   # bonus = doc_type_priority_weight * priority / (highest priority in the index)
