@@ -29,6 +29,7 @@ server = [
     "transformers",
     "torch",
     "pillow",
+    "torchvision",
 ]
 # Browser UI, built by teammates in milestone M8.
 ui = [

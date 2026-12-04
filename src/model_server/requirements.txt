@@ -1,0 +1,17 @@
+# Model server dependencies, pinned to the versions tested on 4 December 2026
+# (macOS 26, Apple M2 Pro / MPS, Python 3.12).
+#
+# torch and torchvision: in the Docker image they come from the base image
+# pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime (CUDA 12.6 builds). The pins below equal the
+# base image's versions, so pip keeps the CUDA builds and installs nothing for them. On a laptop
+# pip installs the normal wheels.
+torch==2.14.1
+torchvision==0.29.1
+sentence-transformers==6.3.0
+transformers==5.26.0
+tokenizers==0.23.3
+huggingface-hub==2.6.0
+numpy==2.5.5
+pillow==13.0.0
+fastapi==0.165.1
+uvicorn==0.55.0

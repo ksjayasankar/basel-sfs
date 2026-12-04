@@ -3539,6 +3539,7 @@ server = [
     { name = "pillow" },
     { name = "sentence-transformers" },
     { name = "torch" },
+    { name = "torchvision" },
     { name = "transformers" },
 ]
 ui = [
@@ -3567,6 +3568,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "sentence-transformers", marker = "extra == 'server'", specifier = ">=6.1" },
     { name = "torch", marker = "extra == 'server'" },
+    { name = "torchvision", marker = "extra == 'server'" },
     { name = "transformers", marker = "extra == 'server'" },
     { name = "typer" },
     { name = "uvicorn" },
