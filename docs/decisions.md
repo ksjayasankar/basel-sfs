@@ -1,10 +1,33 @@
 # Decisions
 
-**Next action:** run `git log --oneline build` to see what has landed.
+**Next action:** run `uv run sfs smoke` to see the gateway check pass. About 15 seconds.
 
-**State:** step 2 of 6 running (foundation, model server, product code rules). About 40 minutes. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
+**State:** step 2 of 6 done (M0 passed, product code rules done). Step 3 running: parsing, labels, registry, index. Answering and eval code are being written at the same time. About 2 hours until the first real answer. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Answering and checking (4 Dec, 17:15)
+
+1. A number that already appears in the question is exempt from the number check. Reason: the model repeats the question there, it does not invent a value. PRD 9.5 would otherwise flag "100 Stück" in a price refusal.
+2. A document date keeps only the precision the source shows (`2025`, `2025-04` or `2025-04-14`), and each part must be found in the file name or the text. Otherwise it is null. Reason: PRD 7.3 says never guess a date; filling in a day or month would be a guess.
+3. Citations are allowed on every status. Reason: a refusal may still cite the page for a fact it gives, such as an article number next to "no price in the documents".
+4. `vision_at_answer` and `use_image_vectors` fail with a message naming M9 when switched on. Reason: both are P2 and PRD rule 5 forbids silent stubs.
+
+## Index and registry (4 Dec, 17:10)
+
+1. Article numbers are read from product sheets and from catalogues (`registry.article_number_doc_types`). Reason: the catalogues list numbers for the whole range, and accessories have no product sheet. The rule is the PRD's: a row with a product code and a 6 to 8 digit number.
+2. A size written before the generation letter resolves to the newer product: `FI-R-20×70n` is `FI-R-20n`, length 70. Reason: found in review; the first version dropped `×70n` and matched the old product.
+3. Three modules are added to the PRD file list: `store.py` (index schema and reader), `model_client.py` (client for the model server), `batch.py` (batch runner). Reason: indexing and search share the first two, and the batch runner needs tests of its own.
+4. Each step caches by hash under `data/work/`: parse by file, vision by image, labels by file, embeddings by text. Reason: PRD section 7 asks for resumable steps; a label change must not re-embed 5,000 pages.
+5. The model server accepts its token in `X-Model-Server-Token` as well as `Authorization`. Reason: a private Hugging Face Space needs `Authorization` for Hugging Face's own check. On-premise use is unchanged.
+
+## Gateway facts, measured (4 Dec, 16:55)
+
+1. JSON schema output works and is enforced. `llm.json_mode: json_schema`. Reason: `sfs smoke` on both models; the two fallback modes also work.
+2. Images work. A rendered 3x3 number table came back 9 of 9. So M6 uses Apertus vision, not OCR.
+3. `llm.max_parallel_calls: 8`. Reason: bursts of 8 and 16 calls gave no HTTP 429 and no rate-limit headers. Long vision calls are untested, so watch the first big run.
+4. No free `float` fields in JSON schemas. Reason: one float ran on until `max_tokens` in schema mode.
+5. Text call latency is about 0.5 seconds, a JSON answer about 2 seconds.
 
 ## Models and hosting (4 Dec, 16:00)
 
