@@ -1,0 +1,300 @@
+"""Read the question and search the index (PRD 9.1 and 9.2).
+
+Reading the question needs no model call: language, product codes, article numbers and glossary
+terms are found against the index and the config files. Search builds three kinds of candidate
+pool, each ranked on its own:
+
+- one pool per product named in the question: the pages linked to that product, by text vector
+  similarity;
+- one pool per article number named in the question: the pages that contain the exact number, by
+  text vector similarity;
+- one broad pool: text vectors, BM25 and (when switched on) page image vectors over the whole
+  index, merged with reciprocal rank fusion.
+
+Pools are never merged here; re-ranking (rerank.py) and page selection (context.py) keep them apart.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal
+
+import numpy as np
+
+from sfs_assistant.config import Settings
+from sfs_assistant.retrieval.entities import (
+    detect_language,
+    expand_with_glossary,
+    find_article_numbers,
+    find_products,
+)
+
+if TYPE_CHECKING:
+    from sfs_assistant.llm import ApertusClient
+    from sfs_assistant.store import Index
+
+PoolKind = Literal["product", "number", "broad"]
+
+
+class FeatureNotBuiltError(NotImplementedError):
+    """A feature flag is switched on whose feature belongs to a later milestone or is missing from the index."""
+
+
+class SearchError(Exception):
+    """A search step returned something unusable."""
+
+
+# --------------------------------------------------------------------------- 9.1 read the question
+
+
+@dataclass(frozen=True)
+class FoundProduct:
+    """A product named in the question. `key` is the registry key, with aliases already resolved."""
+
+    key: str
+    variant: str | None
+    surface: str
+
+
+@dataclass(frozen=True)
+class QuestionInfo:
+    question: str  # as asked; this is what Apertus and the re-ranker see
+    language: str  # answer language
+    products: tuple[FoundProduct, ...]
+    numbers: tuple[str, ...]
+    search_text: str  # question plus glossary English terms (plus the translation, if on); search only
+    glossary_terms: tuple[str, ...] = ()
+    translation: str | None = None
+
+    @property
+    def product_keys(self) -> tuple[str, ...]:
+        """Registry keys of the products, once each, in question order."""
+        return tuple(dict.fromkeys(product.key for product in self.products))
+
+
+def read_question(
+    question: str,
+    index: Index,
+    settings: Settings,
+    glossary: Mapping[str, Mapping[str, Sequence[str]]],
+) -> QuestionInfo:
+    """PRD 9.1: language, products (longest match, at most `max_products`), article numbers, glossary terms."""
+    keep = settings.languages.keep
+    language = detect_language(question, allowed=keep, default=keep[0])
+
+    products: list[FoundProduct] = []
+    for mention in find_products(question, index.product_keys, max_products=settings.retrieval.max_products):
+        # `product_keys` holds alias keys too; the pools are keyed by the product they stand for.
+        key = index.resolve_key(mention.key) or mention.key
+        products.append(FoundProduct(key=key, variant=mention.variant, surface=mention.surface))
+
+    low, high = settings.retrieval.article_number_min_digits, settings.retrieval.article_number_max_digits
+    numbers = tuple(n for n in find_article_numbers(question, index.article_numbers) if low <= len(n) <= high)
+
+    expanded = expand_with_glossary(question, glossary.get(language, {}))
+    added = tuple(expanded[len(question) :].split()) if expanded != question else ()
+    return QuestionInfo(
+        question=question,
+        language=language,
+        products=tuple(products),
+        numbers=numbers,
+        search_text=expanded,
+        glossary_terms=added,
+    )
+
+
+TRANSLATE_SYSTEM_PROMPT = (
+    "Translate the user's question into English. Keep product codes, article numbers, numbers, units and "
+    "brand names exactly as written. Reply with the English question only, without any comment."
+)
+
+
+def translate_for_search(info: QuestionInfo, client: ApertusClient, settings: Settings) -> QuestionInfo:
+    """`features.translate_query` (PRD section 11, open decision 4): one Apertus call that translates
+    the question to English for search only.
+
+    The translation is appended to the search text, after the question and its glossary terms, so
+    codes and numbers stay as the user wrote them while English pages gain matching words. Apertus
+    still answers the original question. An English question is not sent.
+    """
+    if info.language == "en":
+        return info
+    messages = [
+        {"role": "system", "content": TRANSLATE_SYSTEM_PROMPT},
+        {"role": "user", "content": info.question},
+    ]
+    result = client.chat(
+        messages,
+        max_tokens=settings.retrieval.translate_max_tokens,
+        temperature=settings.llm.temperature,
+        model=settings.answer_model(),
+    )
+    translation = " ".join(result.text.split())
+    if not translation:
+        raise SearchError("translate_query: the gateway returned an empty translation.")
+    return QuestionInfo(
+        question=info.question,
+        language=info.language,
+        products=info.products,
+        numbers=info.numbers,
+        search_text=f"{info.search_text}\n{translation}",
+        glossary_terms=info.glossary_terms,
+        translation=translation,
+    )
+
+
+# --------------------------------------------------------------------------- 9.2 pools
+
+
+@dataclass
+class Candidate:
+    row: int
+    search_rank: int  # 1-based position in the pool's search order
+    search_score: float  # cosine similarity; the fused RRF score in the broad pool
+    rerank_score: float | None = None
+    bonus: float = 0.0
+
+    @property
+    def final_score(self) -> float | None:
+        """Re-ranker score plus the document bonus; None when re-ranking is off."""
+        return None if self.rerank_score is None else self.rerank_score + self.bonus
+
+
+@dataclass
+class Pool:
+    kind: PoolKind
+    key: str | None  # product key or article number; None for the broad pool
+    guarantee: int  # top pages always kept (PRD 9.3)
+    candidates: list[Candidate] = field(default_factory=list)  # search order, then re-ranked order
+
+    @property
+    def name(self) -> str:
+        return f"{self.kind}:{self.key}" if self.key is not None else self.kind
+
+    def rows(self) -> list[int]:
+        return [candidate.row for candidate in self.candidates]
+
+
+def check_search_features(settings: Settings, index: Index) -> None:
+    """Fail early and clearly for a switched-on feature that cannot run with this index."""
+    if settings.features.use_image_vectors and index.image_vecs is None:
+        raise FeatureNotBuiltError(
+            "features.use_image_vectors is on, but the index has no page image vectors (image_vecs.npy). "
+            "Page image vectors are milestone M9 (docs/PRD.md section 12). Set features.use_image_vectors to false."
+        )
+
+
+def _ranked(rows: np.ndarray, scores: np.ndarray, k: int, tiebreak: np.ndarray | None = None) -> list[tuple[int, float]]:
+    """The `k` best (row, score) pairs: score descending, then `tiebreak` descending, then row ascending."""
+    if k <= 0 or rows.size == 0:
+        return []
+    secondary = tiebreak if tiebreak is not None else np.zeros(rows.size)
+    # np.lexsort sorts by the last key first.
+    order = np.lexsort((rows, -secondary, -scores))[:k]
+    return [(int(rows[i]), float(scores[i])) for i in order]
+
+
+def _top_rows(scores: np.ndarray, k: int) -> list[int]:
+    """Rows of the `k` highest scores over the whole index, best first (ties: lower row first)."""
+    count = scores.shape[0]
+    if k <= 0 or count == 0:
+        return []
+    if k < count:
+        # Partition first so the full sort runs on k items only; rows tied at the cut are rare and harmless.
+        part = np.argpartition(-scores, k - 1)[:k]
+    else:
+        part = np.arange(count)
+    return [int(r) for r in part[np.lexsort((part, -scores[part]))]]
+
+
+def reciprocal_rank_fusion(ranked_lists: Sequence[Sequence[int]], k: int) -> list[tuple[int, float]]:
+    """Merge ranked row lists: score(row) = sum over lists of 1 / (k + rank), rank from 1.
+
+    Ties are broken by the best rank the row has in any list, then by row number.
+    """
+    scores: dict[int, float] = {}
+    best_rank: dict[int, int] = {}
+    for rows in ranked_lists:
+        for rank, row in enumerate(rows, start=1):
+            scores[row] = scores.get(row, 0.0) + 1.0 / (k + rank)
+            best_rank[row] = min(best_rank.get(row, rank), rank)
+    return sorted(scores.items(), key=lambda item: (-item[1], best_rank[item[0]], item[0]))
+
+
+_NUMBER_TEMPLATE = r"(?<!\d){}(?!\d)"
+
+
+def number_count(text: str, number: str) -> int:
+    """How often the number occurs on the page as a whole digit run."""
+    return len(re.findall(_NUMBER_TEMPLATE.format(re.escape(number)), text))
+
+
+def search_pools(info: QuestionInfo, query_vec: np.ndarray, index: Index, settings: Settings) -> list[Pool]:
+    """PRD 9.2. Returns the product pools (question order), the number pools, then the broad pool.
+
+    All pools share one similarity vector (one matrix product over the text vectors). BM25 runs on a
+    worker thread at the same time, since it is the only part that does not need the vector.
+    """
+    check_search_features(settings, index)
+    retrieval = settings.retrieval
+    features = settings.features
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        bm25_future: Future[list[tuple[int, float]]] | None = None
+        if features.use_bm25:
+            tokens = index.tokenize(info.search_text, extra_keys=info.product_keys)
+            bm25_future = executor.submit(index.bm25_search, tokens, retrieval.fusion_list_size)
+
+        query = np.asarray(query_vec, dtype=np.float32).reshape(-1)
+        sims = index.text_vecs @ query
+
+        pools: list[Pool] = []
+        for key in info.product_keys:
+            rows = index.rows_for_product(key)
+            ranked = _ranked(rows, sims[rows], retrieval.product_pool_size)
+            pools.append(_pool("product", key, retrieval.product_guarantee, ranked))
+
+        for number in info.numbers:
+            rows = index.rows_for_number(number)
+            # Ranked by vector similarity like the product pools; pages that hold the number more often
+            # win ties, since a range table lists it once per row it appears in.
+            counts = np.array([number_count(index.pages[int(r)].text, number) for r in rows], dtype=np.float64)
+            ranked = _ranked(rows, sims[rows], retrieval.number_pool_size, tiebreak=counts)
+            pools.append(_pool("number", number, retrieval.number_guarantee, ranked))
+
+        lists: list[list[int]] = [_top_rows(sims, retrieval.fusion_list_size)]
+        if features.use_image_vectors:
+            assert index.image_vecs is not None  # checked above
+            # EmbeddingGemma 2 puts page images and text queries in one space, so the same query vector serves.
+            lists.append(_top_rows(index.image_vecs @ query, retrieval.fusion_list_size))
+        if bm25_future is not None:
+            lists.append([row for row, _ in bm25_future.result()])
+
+    fused = reciprocal_rank_fusion(lists, retrieval.rrf_k)[: retrieval.broad_pool_size]
+    pools.append(_pool("broad", None, 0, fused))
+    return pools
+
+
+def _pool(kind: PoolKind, key: str | None, guarantee: int, ranked: Sequence[tuple[int, float]]) -> Pool:
+    candidates = [Candidate(row=row, search_rank=rank, search_score=score) for rank, (row, score) in enumerate(ranked, 1)]
+    return Pool(kind=kind, key=key, guarantee=guarantee, candidates=candidates)
+
+
+__all__ = [
+    "Candidate",
+    "FeatureNotBuiltError",
+    "FoundProduct",
+    "Pool",
+    "PoolKind",
+    "QuestionInfo",
+    "SearchError",
+    "check_search_features",
+    "number_count",
+    "read_question",
+    "reciprocal_rank_fusion",
+    "search_pools",
+    "translate_for_search",
+]
