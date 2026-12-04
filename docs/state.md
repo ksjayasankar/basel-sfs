@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** two coders run on the React port. When the app coder reports phase 1 (due by about 01:20) and the scene coder reports the 3D module (due by about 00:45): review both, then have the 3D stage wired into the welcome screen (the owner: "the 3d thing should also be there"), then compare with the v1 reference pictures in a real browser. Only then switch `sfs serve` to the React build. Then, with the owner: edge cases.
+**Next action:** one coder runs on the React port (whole app, then the 3D stage wired into the welcome screen, one report due by 01:30). When it reports: typecheck, tests, build, then `shots.mjs` on the React build and compare with the v1 reference pictures and page states. Only then switch `sfs serve` to the React build. Then, with the owner: edge cases.
 
 Written 4 December 2026, 17:45. Updated 5 December, 00:15: the v1 UI runs on the real pipeline; the owner asked for a port of the UI to React, which is in progress. Code freeze is today, Saturday 5 December, 12:00, under 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -74,10 +74,9 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 00:20 on 5 December. Two coders run, with disjoint files:
+Checked at 00:24 on 5 December. One coder runs: **the React port, phases 1 and 2 in one run** (started 00:17; told at 00:25 to go straight on to the 3D stage after phase 1; one report due by 01:30). It owns everything in `src/ui-react/` except `src/ui-react/src/scene/`.
 
-1. **React port, phase 1** (started 00:17, report due by about 01:20): the whole app except the 3D stage. Owns everything in `src/ui-react/` except `src/ui-react/src/scene/`.
-2. **3D scene module** (started about 00:20, report due by about 00:45): moves `src/ui/scene3d.js` unchanged into an ES module with types and a `dispose()`. Owns only `src/ui-react/src/scene/`.
+Done and committed (`6c9151b`, 00:24): **the 3D scene as an ES module** in `src/ui-react/src/scene/`. I compared it with `src/ui/scene3d.js` myself (`diff -w`): the only differences are the module wrapper, two observers given names, an abort signal on the three canvas listeners and the new `dispose()`. Its 11 tests pass. Its `README.md` says how v1 wired the scene; I checked it against `src/ui/app.js` lines 105 to 197.
 
 The owner has their own `uv run sfs serve` on port 8000 (v1 UI). It must never be stopped by me or a coder: stop test servers by their own port only.
 

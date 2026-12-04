@@ -6,6 +6,12 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## 3D stage in the React version (5 Dec, 00:24)
+
+1. The 3D welcome stage is part of the React version. Reason: the owner's words at about 00:16: "the 3d thing should also be there".
+2. The scene code is moved, not rewritten: same geometry, colours and timings; only the module form and a clean-up function are new. Reason: it is the part the owner called "crazy good", and a line-by-line comparison can prove a move.
+3. The scene stays plain three.js at version 0.149.0 and is not rebuilt with a React 3D library. Reason: a rebuild would be a new scene, with new bugs, hours before the code freeze.
+
 ## React port of the UI (5 Dec, 00:15)
 
 1. The UI is ported to React with TypeScript and Vite. Reason: the owner's words: "port the ui to react so that every edge cases can be covered. do the porting first."
