@@ -48,6 +48,10 @@ ingest:
   # after the event and its year). Left out of the label prompt and of the date and version checks.
   label_path_skip_components: 1
   vision_repeat_min_chars: 300      # a transcription that repeats a block this long verbatim is cut where the loop starts
+  vision_char_run_max: 100          # a run of one symbol longer than this (a drawn line the model loops on) is shortened
+  # Measured on 4 December 2026: pages where the model loops on a line character end in HTTP 502 at
+  # the full output limit; one more try with this lower limit returns a (truncated) transcription.
+  vision_fallback_max_tokens: 2048
   tables_workers: 2                 # files parsed in parallel with the `tables` profile (each worker holds about 2.5 GB of Docling models)
   min_free_disk_mb: 1500            # parsing stops starting new files when the work disk has less free space (rerun to resume)
   pdf_pages_per_chunk: 20          # PDFs are converted in page ranges of this size, which bounds the memory for page images

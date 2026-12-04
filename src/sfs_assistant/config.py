@@ -209,6 +209,8 @@ class IngestSettings(_Strict):
     label_json_mode: JsonMode
     label_path_skip_components: int = Field(ge=0)
     vision_repeat_min_chars: int = Field(gt=0)
+    vision_char_run_max: int = Field(gt=0)
+    vision_fallback_max_tokens: int = Field(gt=0)
     tables_workers: int = Field(ge=1)
     min_free_disk_mb: int = Field(ge=0)
     pdf_pages_per_chunk: int = Field(ge=1)
