@@ -344,10 +344,10 @@ def serve(
     port: Annotated[int | None, typer.Option("--port", help="Port. Default: serve.port in settings.yaml.")] = None,
     flags: Annotated[str | None, typer.Option("--flags", help="Overrides, e.g. use_bm25=false,context_pages=6")] = None,
 ) -> None:
-    """Start the HTTP API for the browser UI: POST /ask, GET /page-image/{doc_id}/{page}, GET /health."""
+    """Start the HTTP API and the browser UI: POST /ask, GET /page-image/{doc_id}/{page}, GET /health, GET /."""
     import uvicorn
 
-    from sfs_assistant.api import create_app
+    from sfs_assistant.api import create_app, ui_index
 
     try:
         settings = load_settings().with_overrides(flags)
@@ -368,6 +368,11 @@ def serve(
     bind_host = host if host is not None else settings.serve.host
     bind_port = port if port is not None else settings.serve.port
     typer.echo(f"Serving on http://{bind_host}:{bind_port} (stop with Ctrl+C)", err=True)
+    if ui_index(settings) is not None:
+        browser_host = "127.0.0.1" if bind_host in {"0.0.0.0", "::"} else bind_host
+        typer.echo(f"Browser UI: open http://{browser_host}:{bind_port}/", err=True)
+    else:
+        typer.echo(f"No UI folder found at {settings.serve.ui_dir} (no index.html): serving the API only.", err=True)
     uvicorn.run(create_app(pipeline, settings), host=bind_host, port=bind_port, log_level="info")
 
 

@@ -422,6 +422,10 @@ class ServeSettings(_Strict):
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     cors_origin_regex: str = Field(min_length=1)
+    # Folder of the browser UI served at `/`; a relative path is resolved against the repository root.
+    ui_dir: Path = Path("src/ui")
+    # Append "[1] [2] ..." for all sources to the top-level answer of an `answer` reply (see settings.yaml).
+    append_source_marks: bool = True
 
     @field_validator("cors_origin_regex")
     @classmethod
@@ -543,6 +547,10 @@ def load_settings(path: Path | None = None, *, load_env_file: bool = True) -> Se
         data["paths"] = {
             key: str(value if Path(str(value)).is_absolute() else root / str(value)) for key, value in paths.items()
         }
+    serve = data.get("serve")
+    if isinstance(serve, dict):
+        ui_dir = Path(str(serve.get("ui_dir") or ServeSettings.model_fields["ui_dir"].default))
+        serve["ui_dir"] = str(ui_dir if ui_dir.is_absolute() else root / ui_dir)
     return _validate_settings(data, env=EnvConfig.from_environ(), source=str(settings_path))
 
 

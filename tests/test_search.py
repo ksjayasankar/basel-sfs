@@ -21,6 +21,7 @@ import pytest
 from sfs_assistant.config import Settings, load_settings
 from sfs_assistant.ingest.build_index import write_bm25
 from sfs_assistant.llm import LLMResult
+from sfs_assistant.retrieval.entities import detect_language
 from sfs_assistant.retrieval.search import (
     FeatureNotBuiltError,
     QuestionInfo,
@@ -292,6 +293,26 @@ def test_language_is_detected_and_passed_through(synthetic: SyntheticIndex, sett
     assert info_for("Up to which length is the AB-6,1 available?", synthetic, settings).language == "en"
     assert info_for("Quelle est la longueur maximale de la AB-6,1 ?", synthetic, settings).language == "fr"
     assert info_for("Qual è la lunghezza massima della AB-6,1?", synthetic, settings).language == "it"
+
+
+def test_default_language_is_used_only_when_detection_falls_back(synthetic: SyntheticIndex, settings: Settings) -> None:
+    index = synthetic.index
+    # Code-only input: detection falls back, so the given default (the UI's language) is used.
+    assert read_question("2156413", index, settings, {}, default_language="fr").language == "fr"
+    assert read_question("AB-6,1×300", index, settings, {}, default_language=" IT ").language == "it"
+    # A detectable question keeps its own language.
+    question = "Bis zu welcher Länge gibt es die AB-6,1?"
+    assert read_question(question, index, settings, {}, default_language="fr").language == "de"
+    # A default outside languages.keep is ignored; the fixed default (first kept language) applies.
+    assert read_question("2156413", index, settings, {}, default_language="es").language == settings.languages.keep[0]
+    assert read_question("2156413", index, settings, {}, default_language="").language == settings.languages.keep[0]
+
+
+@pytest.mark.parametrize("question", ["2156413", "AB-6,1×300", "Bis zu welcher Länge gibt es die AB-6,1?", "Pack size?"])
+def test_no_default_language_is_unchanged(synthetic: SyntheticIndex, settings: Settings, question: str) -> None:
+    without = read_question(question, synthetic.index, settings, {})
+    assert read_question(question, synthetic.index, settings, {}, default_language=None) == without
+    assert without.language == detect_language(question, allowed=settings.languages.keep, default=settings.languages.keep[0])
 
 
 @pytest.mark.parametrize("spelling", ["AB-6,1", "AB-6.1", "AB-6_1", "ab6,1"])

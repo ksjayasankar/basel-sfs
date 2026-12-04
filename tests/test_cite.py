@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from sfs_assistant.answer.cite import build_citations, citation_for, format_citation, transcribed_sources
+from sfs_assistant.answer.cite import (
+    build_citations,
+    citation_for,
+    format_citation,
+    format_document,
+    transcribed_sources,
+)
 from sfs_assistant.answer.schema import ContextDocument, ContextPage
 
 
@@ -22,6 +28,31 @@ from sfs_assistant.answer.schema import ContextDocument, ContextPage
 )
 def test_format_citation_null_parts(title: str, language: str | None, version: str | None, expected: str) -> None:
     assert format_citation(title, language, version, 2) == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "language", "version", "expected"),
+    [
+        ("Sheet A-1", "en", "V3.01", "Sheet A-1 | EN | V3.01"),
+        ("Sheet A-1", None, "V3.01", "Sheet A-1 | V3.01"),
+        ("Sheet A-1", "de", None, "Sheet A-1 | DE"),
+        ("Sheet A-1", None, None, "Sheet A-1"),
+        ("", "en", "V3.01", "EN | V3.01"),
+        (None, None, None, ""),
+        (" Sheet A-1 ", "", "  ", "Sheet A-1"),
+    ],
+)
+def test_format_document_null_parts(title: str | None, language: str | None, version: str | None, expected: str) -> None:
+    assert format_document(title, language, version) == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "language", "version"),
+    [("Sheet A-1", "en", "V3.01"), ("Sheet A-1", None, None), ("", None, None), ("", "it", " V2 ")],
+)
+def test_citation_is_document_part_and_page(title: str, language: str | None, version: str | None) -> None:
+    head = format_document(title, language, version)
+    assert format_citation(title, language, version, 7) == (f"{head}, p. 7" if head else "p. 7")
 
 
 def make_doc(doc_id: int = 1, *, title: str = "Sheet A-1", language: str | None = "en", **kwargs: object) -> ContextDocument:

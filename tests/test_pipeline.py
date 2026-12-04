@@ -118,6 +118,19 @@ def test_answer_with_trace(synthetic: SyntheticIndex) -> None:
     assert set(trace.timings) == set(STAGES[:5])
 
 
+def test_language_hint_is_the_fallback_answer_language(synthetic: SyntheticIndex) -> None:
+    pipeline = make_pipeline(synthetic)
+    keep = pipeline.settings.languages.keep
+    # Code-only question: detection falls back, the hint decides; an unknown hint is ignored.
+    assert pipeline.answer("2156413", language_hint="fr").language == "fr"
+    assert pipeline.answer("2156413", language_hint="xx").language == keep[0]
+    assert pipeline.answer("2156413").language == keep[0]
+    # A question whose language is detected keeps it.
+    assert pipeline.answer("Bis zu welcher Länge gibt es die AB-6,1?", language_hint="fr").language == "de"
+    result, trace = pipeline.answer_with_trace("2156413", language_hint="it")
+    assert result.language == "it" and trace.language == "it"
+
+
 def test_translate_query_is_its_own_stage(synthetic: SyntheticIndex) -> None:
     llm = FakeApertus(translation="Up to which length is the AB-6,1 available?")
     model = FakeModelClient(synthetic.index, {})

@@ -5,19 +5,24 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from sfs_assistant.answer.schema import AnswerResult, Citation, RetrievedPage
-from sfs_assistant.api import create_app
+from sfs_assistant.api import UI_STATUS, create_app
+from sfs_assistant.config import Settings
 from sfs_assistant.model_client import ModelServerUnavailableError
 from sfs_assistant.pipeline import PipelineError, ServiceError
 from sfs_assistant.store import Index
 from tests.test_search import SyntheticIndex, build_synthetic_index, make_settings
 
 PAGE_TEXT = "Product range | AB-6,1×300 | 300 | 2156413 |"
+UI_PAGE = "<!doctype html><title>UI</title><script src=\"app.js\"></script>"
+UI_SCRIPT = "console.log('ui');"
+UI_KEYS = {"status", "answer", "sources", "response_time_ms", "llm_used", "result"}
 
 
 class FakePipeline:
@@ -28,9 +33,11 @@ class FakePipeline:
         self.result = result
         self.fail: Exception | None = None
         self.questions: list[str] = []
+        self.hints: list[str | None] = []
 
-    def answer(self, question: str) -> AnswerResult:
+    def answer(self, question: str, *, language_hint: str | None = None) -> AnswerResult:
         self.questions.append(question)
+        self.hints.append(language_hint)
         if self.fail is not None:
             raise self.fail
         return self.result
@@ -66,7 +73,7 @@ def make_result(synthetic: SyntheticIndex) -> AnswerResult:
     return AnswerResult(
         question="Pack size?", language="en", status="answer", answer="300 pieces.", citations=[citation(2), citation(3)],
         sources=["Product Sheet AB-6,1 | EN | V3.01, p. 2", "Product Sheet AB-6,1 | EN | V3.01, p. 3"],
-        confidence="high", timings={"embed_query": 0.1, "generate": 1.2}, response_time_s=1.4,
+        confidence="high", timings={"embed_query": 0.1, "generate": 1.2}, response_time_s=1.4, llm_calls=1,
         retrieved=[
             RetrievedPage(doc_id=sheet, title="Product Sheet AB-6,1", page=2, pool="broad", score=0.9, text="x, p. 2"),
             RetrievedPage(doc_id=sheet, title="Product Sheet AB-6,1", page=1, pool="broad", score=0.5, text="x, p. 1"),
@@ -80,17 +87,62 @@ def pipeline(synthetic: SyntheticIndex) -> FakePipeline:
 
 
 @pytest.fixture
-def client(pipeline: FakePipeline) -> TestClient:
-    return TestClient(create_app(pipeline, make_settings()))
+def ui_dir(tmp_path: Path) -> Path:
+    """A small UI folder: an index.html and one script."""
+    folder = tmp_path / "ui"
+    folder.mkdir()
+    (folder / "index.html").write_text(UI_PAGE, encoding="utf-8")
+    (folder / "app.js").write_text(UI_SCRIPT, encoding="utf-8")
+    return folder
+
+
+def ui_settings(ui_dir: Path) -> Settings:
+    return make_settings(f"serve.ui_dir={ui_dir}")
+
+
+@pytest.fixture
+def client(pipeline: FakePipeline, ui_dir: Path) -> TestClient:
+    return TestClient(create_app(pipeline, ui_settings(ui_dir)))
 
 
 # --------------------------------------------------------------------------- /ask
 
 
-def test_ask_returns_the_result_with_image_urls(client: TestClient, pipeline: FakePipeline, synthetic: SyntheticIndex) -> None:
+def test_ask_returns_the_ui_reply(client: TestClient, pipeline: FakePipeline, synthetic: SyntheticIndex) -> None:
+    response = client.post("/ask", json={"question": "Pack size?", "language": "de"})
+    assert response.status_code == 200
+    reply = response.json()
+    sheet = synthetic.doc("sheet_ab")
+    assert set(reply) == UI_KEYS
+    assert reply["status"] == "answer"
+    assert reply["answer"] == "300 pieces. [1] [2]"
+    assert reply["result"]["answer"] == "300 pieces."
+    # One source per citation, in order; `url` is absolute and only there when the page has an image.
+    assert reply["sources"] == [
+        {"id": 1, "file": "Product Sheet AB-6,1 | EN | V3.01", "page": 2, "url": f"http://testserver/page-image/{sheet}/2"},
+        {"id": 2, "file": "Product Sheet AB-6,1 | EN | V3.01", "page": 3},
+    ]
+    for source in reply["sources"]:
+        assert "section" not in source and "snippet" not in source
+    assert reply["response_time_ms"] == 1400
+    assert reply["llm_used"] is True
+    # The source URL serves the page image.
+    image = client.get(reply["sources"][0]["url"])
+    assert image.status_code == 200 and image.headers["content-type"] == "image/jpeg"
+
+
+def test_ask_source_file_leaves_out_empty_parts(client: TestClient, pipeline: FakePipeline) -> None:
+    citation = pipeline.result.citations[0].model_copy(update={"language": None, "version": ""})
+    pipeline.result = pipeline.result.model_copy(update={"citations": [citation]})
+    assert client.post("/ask", json={"question": "Pack size?"}).json()["sources"][0]["file"] == "Product Sheet AB-6,1"
+
+
+def test_ask_result_holds_the_full_result_with_image_urls(
+    client: TestClient, pipeline: FakePipeline, synthetic: SyntheticIndex
+) -> None:
     response = client.post("/ask", json={"question": "  Pack size?  "})
     assert response.status_code == 200
-    data = response.json()
+    data = response.json()["result"]
     sheet = synthetic.doc("sheet_ab")
     assert [c["image_url"] for c in data["citations"]] == [f"/page-image/{sheet}/2", None]
     assert [p["image_url"] for p in data["retrieved"]] == [f"/page-image/{sheet}/2", None]
@@ -100,6 +152,92 @@ def test_ask_returns_the_result_with_image_urls(client: TestClient, pipeline: Fa
         del item["image_url"]
     assert data == expected
     assert pipeline.questions == ["  Pack size?  "]
+
+
+@pytest.mark.parametrize(
+    "status, ui_status",
+    [("answer", "answer"), ("clarify", "clarify"), ("not_documented", "not_found"), ("out_of_scope", "not_found")],
+)
+def test_ask_maps_every_status(client: TestClient, pipeline: FakePipeline, status: str, ui_status: str) -> None:
+    pipeline.result = pipeline.result.model_copy(update={"status": status})
+    reply = client.post("/ask", json={"question": "Pack size?"}).json()
+    assert reply["status"] == ui_status and reply["result"]["status"] == status
+    # Source marks only for `answer`; the pipeline's text stays in `result.answer`.
+    assert reply["answer"] == ("300 pieces. [1] [2]" if ui_status == "answer" else "300 pieces.")
+    assert reply["result"]["answer"] == "300 pieces."
+
+
+@pytest.mark.parametrize(
+    "status, text, cited, expected",
+    [
+        ("answer", "Die Nummer ist 2156413.", 1, "Die Nummer ist 2156413. [1]"),
+        ("answer", "Die Nummer ist 2156413.", 2, "Die Nummer ist 2156413. [1] [2]"),
+        ("answer", "Nicht dokumentiert.", 0, "Nicht dokumentiert."),
+        ("clarify", "Welche Länge meinen Sie?", 1, "Welche Länge meinen Sie?"),
+        ("not_documented", "Siehe Kundendienst.", 1, "Siehe Kundendienst."),
+        ("out_of_scope", "Siehe Kundendienst.", 1, "Siehe Kundendienst."),
+        ("answer", "Die Nummer ist 2156413 [1].", 2, "Die Nummer ist 2156413 [1]."),
+        ("answer", "Siehe Tabelle [3].", 2, "Siehe Tabelle [3]. [1] [2]"),
+    ],
+    ids=["one-source", "two-sources", "no-source", "clarify", "not-documented", "out-of-scope",
+         "already-marked", "mark-not-a-source"],  # fmt: skip
+)
+def test_ask_appends_source_marks(
+    client: TestClient, pipeline: FakePipeline, status: str, text: str, cited: int, expected: str
+) -> None:
+    pipeline.result = pipeline.result.model_copy(
+        update={"status": status, "answer": text, "citations": pipeline.result.citations[:cited]}
+    )
+    reply = client.post("/ask", json={"question": "Pack size?"}).json()
+    assert reply["answer"] == expected
+    assert reply["result"]["answer"] == text
+    assert [source["id"] for source in reply["sources"]] == list(range(1, cited + 1))
+
+
+def test_source_marks_can_be_switched_off(pipeline: FakePipeline, ui_dir: Path) -> None:
+    settings = make_settings(f"serve.ui_dir={ui_dir},serve.append_source_marks=false")
+    reply = TestClient(create_app(pipeline, settings)).post("/ask", json={"question": "Pack size?"}).json()
+    assert reply["answer"] == "300 pieces." == reply["result"]["answer"]
+    assert len(reply["sources"]) == 2
+
+
+def test_status_mapping_covers_every_pipeline_status() -> None:
+    from typing import get_args
+
+    from sfs_assistant.answer.schema import Status
+
+    assert set(UI_STATUS) == set(get_args(Status))
+    assert set(UI_STATUS.values()) == {"answer", "clarify", "not_found"}
+
+
+def test_status_without_ui_status_is_500(client: TestClient, pipeline: FakePipeline) -> None:
+    pipeline.result = pipeline.result.model_construct(**{**dict(pipeline.result), "status": "something_new"})
+    response = client.post("/ask", json={"question": "Pack size?"})
+    assert response.status_code == 500
+    assert "something_new" in response.json()["detail"] and "300 pieces" not in response.text
+
+
+def test_ask_response_time_and_llm_used(client: TestClient, pipeline: FakePipeline) -> None:
+    pipeline.result = pipeline.result.model_copy(update={"response_time_s": 0.0024, "llm_calls": 0})
+    reply = client.post("/ask", json={"question": "Pack size?"}).json()
+    assert reply["response_time_ms"] == 2 and reply["llm_used"] is False
+
+
+@pytest.mark.parametrize(
+    "body, hint",
+    [
+        ({"question": "2156413", "language": "fr"}, "fr"),
+        ({"question": "2156413", "language": " DE "}, "de"),
+        ({"question": "2156413", "language": "es"}, None),
+        ({"question": "2156413", "language": ""}, None),
+        ({"question": "2156413", "language": None}, None),
+        ({"question": "2156413"}, None),
+    ],
+    ids=["fr", "upper-case", "unknown", "empty", "null", "missing"],
+)
+def test_ask_passes_the_language_hint(client: TestClient, pipeline: FakePipeline, body: dict[str, Any], hint: str | None) -> None:
+    assert client.post("/ask", json=body).status_code == 200
+    assert pipeline.hints == [hint]
 
 
 @pytest.mark.parametrize("body", [{"question": ""}, {"question": "   "}, {}, {"question": None}])
@@ -187,7 +325,7 @@ def test_health(client: TestClient, synthetic: SyntheticIndex) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok", "pipeline_loaded": True,
-        "documents": len(synthetic.index.docs), "pages": len(synthetic.index.pages),
+        "documents": len(synthetic.index.docs), "pages": len(synthetic.index.pages), "ui": True,
     }  # fmt: skip
 
 
@@ -199,6 +337,7 @@ def test_health_reports_a_pipeline_that_cannot_load(fake_env: None) -> None:
 
     response = TestClient(create_app(Broken(), make_settings())).get("/health")
     assert response.status_code == 503 and response.json()["pipeline_loaded"] is False
+    assert isinstance(response.json()["ui"], bool)
 
 
 @pytest.mark.parametrize("origin", ["http://localhost:5173", "http://127.0.0.1:3000", "http://localhost"])
@@ -224,11 +363,73 @@ def test_cors_pattern_comes_from_settings(pipeline: FakePipeline) -> None:
     assert "access-control-allow-origin" not in client.get("/health", headers={"Origin": "http://localhost:5173"}).headers
 
 
+# --------------------------------------------------------------------------- browser UI
+
+
+@pytest.mark.parametrize("path", ["/", "/index.html"])
+def test_ui_page_without_api_redirects_with_this_server_as_api(client: TestClient, path: str) -> None:
+    response = client.get(path, params={"lang": "fr", "q": "Bis zu welcher Länge?"}, follow_redirects=False)
+    assert response.status_code == 307
+    location = urlsplit(response.headers["location"])
+    assert (location.scheme, location.netloc, location.path) == ("http", "testserver", path)
+    assert parse_qs(location.query) == {"lang": ["fr"], "q": ["Bis zu welcher Länge?"], "api": ["http://testserver"]}
+    bare = urlsplit(client.get(path, follow_redirects=False).headers["location"])
+    assert parse_qs(bare.query) == {"api": ["http://testserver"]}
+
+
+@pytest.mark.parametrize("path", ["/", "/index.html"])
+def test_ui_page_with_api_is_served(client: TestClient, path: str) -> None:
+    response = client.get(path, params={"api": "http://127.0.0.1:8000", "lang": "de"}, follow_redirects=False)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.text == UI_PAGE
+    # Following the redirect from a bare address lands on the page.
+    assert client.get(path).text == UI_PAGE
+
+
+def test_ui_static_file_is_served(client: TestClient) -> None:
+    response = client.get("/app.js")
+    assert response.status_code == 200 and response.text == UI_SCRIPT
+    assert "javascript" in response.headers["content-type"]
+    assert client.get("/missing.js").status_code == 404
+
+
+def test_api_routes_win_over_ui_files(pipeline: FakePipeline, ui_dir: Path) -> None:
+    (ui_dir / "health").write_text("not the API", encoding="utf-8")
+    client = TestClient(create_app(pipeline, ui_settings(ui_dir)))
+    assert client.get("/health").json()["status"] == "ok"
+    assert client.post("/ask", json={"question": "Pack size?"}).json()["status"] == "answer"
+
+
+def test_ui_cannot_leave_its_folder(client: TestClient, ui_dir: Path, tmp_path: Path) -> None:
+    secret = (tmp_path / "secret.jpg").read_bytes()  # written by the `synthetic` fixture, next to the UI folder
+    (ui_dir / "link.jpg").symlink_to(tmp_path / "secret.jpg")
+    for address in ["/../secret.jpg", "/..%2Fsecret.jpg", "/%2E%2E/secret.jpg", "/%2e%2e%2fsecret.jpg",
+                    "/ui/../../secret.jpg", "/..%5Csecret.jpg", "/link.jpg", "/%2Fetc%2Fpasswd"]:  # fmt: skip
+        response = client.get(address)
+        assert response.status_code == 404, address
+        assert response.content != secret, address
+
+
+@pytest.mark.parametrize("make_folder", [False, True], ids=["no-folder", "no-index-html"])
+def test_missing_ui_folder_serves_the_api_only(pipeline: FakePipeline, tmp_path: Path, make_folder: bool) -> None:
+    folder = tmp_path / "no_ui"
+    if make_folder:
+        folder.mkdir()
+        (folder / "app.js").write_text(UI_SCRIPT, encoding="utf-8")
+    client = TestClient(create_app(pipeline, ui_settings(folder)))
+    assert client.post("/ask", json={"question": "Pack size?"}).json()["status"] == "answer"
+    assert client.get("/", follow_redirects=False).status_code == 404
+    assert client.get("/index.html", follow_redirects=False).status_code == 404
+    assert client.get("/app.js").status_code == 404
+    assert client.get("/health").json()["ui"] is False
+
+
 # --------------------------------------------------------------------------- sfs serve
 
 
 def test_serve_warms_up_and_listens_on_localhost_by_default(
-    synthetic: SyntheticIndex, monkeypatch: pytest.MonkeyPatch
+    synthetic: SyntheticIndex, monkeypatch: pytest.MonkeyPatch, ui_dir: Path
 ) -> None:
     import uvicorn
     from typer.testing import CliRunner
@@ -248,9 +449,36 @@ def test_serve_warms_up_and_listens_on_localhost_by_default(
 
     monkeypatch.setattr(pipeline_module, "Pipeline", CliPipeline)
     monkeypatch.setattr(uvicorn, "run", lambda app, host, port, **kwargs: events.append((type(app).__name__, host, port)))
-    outcome = CliRunner().invoke(cli.app, ["serve", "--flags", "context_pages=3"])
+    outcome = CliRunner().invoke(cli.app, ["serve", "--flags", f"context_pages=3,serve.ui_dir={ui_dir}"])
     assert outcome.exit_code == 0, outcome.output
     assert events == [("flags", 3), "warm_up", ("FastAPI", "127.0.0.1", 8000)]
     events.clear()
-    assert CliRunner().invoke(cli.app, ["serve", "--host", "0.0.0.0", "--port", "9123"]).exit_code == 0
+    assert "Browser UI: open http://127.0.0.1:8000/" in outcome.output
+    flags = f"serve.ui_dir={ui_dir}"
+    outcome = CliRunner().invoke(cli.app, ["serve", "--host", "0.0.0.0", "--port", "9123", "--flags", flags])
+    assert outcome.exit_code == 0
     assert events[-1] == ("FastAPI", "0.0.0.0", 9123)
+    assert "Browser UI: open http://127.0.0.1:9123/" in outcome.output
+
+
+def test_serve_says_when_no_ui_folder_is_found(
+    synthetic: SyntheticIndex, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import uvicorn
+    from typer.testing import CliRunner
+
+    from sfs_assistant import cli
+    from sfs_assistant import pipeline as pipeline_module
+
+    class CliPipeline(FakePipeline):
+        def __init__(self, settings: Any) -> None:
+            super().__init__(synthetic.index, make_result(synthetic))
+
+        def warm_up(self) -> None:
+            pass
+
+    monkeypatch.setattr(pipeline_module, "Pipeline", CliPipeline)
+    monkeypatch.setattr(uvicorn, "run", lambda app, host, port, **kwargs: None)
+    outcome = CliRunner().invoke(cli.app, ["serve", "--flags", f"serve.ui_dir={tmp_path / 'no_ui'}"])
+    assert outcome.exit_code == 0, outcome.output
+    assert "No UI folder found" in outcome.output and "Browser UI" not in outcome.output

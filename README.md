@@ -213,18 +213,49 @@ It loads the index and warms up the services once, then answers over HTTP (`src/
 
 | Endpoint | Reply |
 |---|---|
-| `POST /ask` with `{"question": "..."}` | the `AnswerResult` as JSON |
+| `POST /ask` with `{"question": "...", "language": "de"}` | the reply below |
 | `GET /page-image/{doc_id}/{page}` | the page image (JPEG), 404 when there is none |
-| `GET /health` | `{"status": "ok", "pipeline_loaded": true, "documents": ..., "pages": ...}`; calls no model |
+| `GET /health` | `{"status": "ok", "pipeline_loaded": true, "documents": ..., "pages": ..., "ui": true}`; calls no model |
+| `GET /` | the browser UI (see below), 404 when there is no UI folder |
 
 ```bash
 curl -s http://127.0.0.1:8000/ask -H 'Content-Type: application/json' \
-  -d '{"question": "What is the pack size of BS-6,1×300?"}'
+  -d '{"question": "What is the pack size of BS-6,1×300?", "language": "en"}'
 ```
 
-The reply has the fields of `result.model_dump()` above (`status`, `answer`, `sources`, `citations`, `confidence`, `response_time_s`, `timings`, `retrieved`, ...). Each entry of `citations` and `retrieved` also has `image_url`, for example `/page-image/12/2`, or `null` when the page has no stored image; prefix it with the server address to show the page. Errors come as `{"detail": "..."}`: 422 for an empty question, 503 when the model server or the Apertus gateway fails, 500 for anything else.
+The top level of the reply is what the browser UI reads; the full detail is under `result`:
+
+```json
+{
+  "status": "answer",
+  "answer": "...",
+  "sources": [
+    {"id": 1, "file": "Product Sheet BS-6,1 | EN | V3.01", "page": 2, "url": "http://127.0.0.1:8000/page-image/12/2"}
+  ],
+  "response_time_ms": 1400,
+  "llm_used": true,
+  "result": {"status": "answer", "answer": "...", "citations": [], "...": "..."}
+}
+```
+
+- `status` is `answer`, `clarify` or `not_found`. The pipeline's `not_documented` and `out_of_scope` both become `not_found`; the pipeline's own status stays in `result.status`.
+- `answer` is the pipeline's text; when `status` is `answer` and there are sources, the marks of all sources are appended at the end (`... [1] [2]`) so the UI's citation buttons work, unless the text already has one (`serve.append_source_marks` in `config/settings.yaml`, default true; `result.answer` is never changed).
+- `sources` has one entry per citation, in order: `id` (1, 2, ...), `file` (the citation without its page), `page`, and `url`, the absolute address of the page image, only when the page has a stored image. There is no `section` and no `snippet`.
+- `response_time_ms` is `response_time_s` in whole milliseconds; `llm_used` is true when Apertus was called.
+- `result` has the fields of `result.model_dump()` above (`status`, `answer`, `sources`, `citations`, `confidence`, `response_time_s`, `timings`, `retrieved`, ...). Each entry of `citations` and `retrieved` also has `image_url`, for example `/page-image/12/2`, or `null` when the page has no stored image; prefix it with the server address to show the page.
+- `language` in the request is optional: the UI's language (`de`, `en`, `fr` or `it`). The answer is in the language of the question; `language` is used only when the question's own language cannot be detected, for example a bare article number. Other values are ignored. From code: `pipeline.answer(question, language_hint="de")`.
+
+Errors come as `{"detail": "..."}`: 422 for an empty question, 503 when the model server or the Apertus gateway fails, 500 for anything else.
 
 The server listens on 127.0.0.1 only, because the documents are confidential; `--host 0.0.0.0` opens it to the network on purpose. Browser pages on any port of `localhost` or `127.0.0.1` may call it (CORS); the allowed origins are `serve.cors_origin_regex` in `config/settings.yaml`. Questions and answers are never logged.
+
+#### Browser UI
+
+```
+uv run sfs serve                     # then open http://127.0.0.1:8000/
+```
+
+The UI is the team's frontend in `src/ui/` (plain HTML, CSS and JavaScript), used unchanged. `sfs serve` serves it from the same server: opening `/` redirects to `/?api=http://127.0.0.1:8000`, so the page asks this server. The folder is `serve.ui_dir` in `config/settings.yaml`; when it has no `index.html`, `sfs serve` says so and serves the API only. Opened without the server (for example with `python3 -m http.server` in `src/ui/`), the UI runs in its own mock mode with canned answers, which are not the assistant's answers.
 
 ## License
 

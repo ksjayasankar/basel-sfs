@@ -94,10 +94,19 @@ def read_question(
     index: Index,
     settings: Settings,
     glossary: Mapping[str, Mapping[str, Sequence[str]]],
+    *,
+    default_language: str | None = None,
 ) -> QuestionInfo:
-    """PRD 9.1: language, products (longest match, at most `max_products`), article numbers, glossary terms."""
+    """PRD 9.1: language, products (longest match, at most `max_products`), article numbers, glossary terms.
+
+    `default_language` (for example the language chosen in the UI) is used only when the question's
+    own language cannot be detected (short or code-only input). A value outside
+    `settings.languages.keep` is ignored; without one the fallback is the first kept language.
+    """
     keep = settings.languages.keep
-    language = detect_language(question, allowed=keep, default=keep[0])
+    hint = default_language.strip().lower() if isinstance(default_language, str) else None
+    fallback = hint if hint in keep else keep[0]
+    language = detect_language(question, allowed=keep, default=fallback)
 
     products: list[FoundProduct] = []
     for mention in find_products(question, index.product_keys, max_products=settings.retrieval.max_products):

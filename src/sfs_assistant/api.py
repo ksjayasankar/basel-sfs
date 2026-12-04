@@ -2,13 +2,26 @@
 
 Endpoints:
 
-- `POST /ask` with `{"question": "..."}`: the `AnswerResult` as JSON. Every citation and every
-  retrieved page also carries `image_url`, the address of its page image on this server, or null
-  when the page has no stored image.
+- `POST /ask` with `{"question": "...", "language": "de"}` (`language` optional): the reply the
+  browser UI reads, `{status, answer, sources, response_time_ms, llm_used}`, plus `result`, the full
+  `AnswerResult` as JSON. In `result`, every citation and every retrieved page also carries
+  `image_url`, the address of its page image on this server, or null when the page has no stored
+  image. `status` is the UI's (`answer`, `clarify`, `not_found`), mapped by `UI_STATUS`. Each source
+  is `{id, file, page}` plus `url`, the absolute address of the page image, when there is one.
+  With `serve.append_source_marks`, the top-level `answer` of an `answer` reply ends with the source
+  marks `[1] [2] ...`; `result.answer` is the pipeline's text, unchanged.
+  `language` is the UI's language; it is the answer language only when the question's own language
+  cannot be detected.
 - `GET /page-image/{doc_id}/{page}`: the JPEG image of one page. The file is looked up through the
   index by document id and page number; the caller never names a file, and a stored path that
   points outside the work directory is refused.
-- `GET /health`: whether the pipeline is loaded, and the document and page counts of the index.
+- `GET /health`: whether the pipeline is loaded, the document and page counts of the index, and
+  whether the browser UI is served.
+- `GET /` and `GET /index.html`: the browser UI from `serve.ui_dir`, used unchanged. Without an
+  `api` query parameter they redirect to the same address with `api=<this server>` added, so the UI
+  starts in live mode against this server. Every other file of the folder is a static file; the API
+  routes are registered first and win. When the folder or its `index.html` is missing, only the API
+  is served.
 
 The pipeline is passed in, so tests use a fake. Endpoints are plain `def` functions: FastAPI runs
 them in its thread pool, and `Pipeline.answer` is safe to share between threads.
@@ -20,6 +33,7 @@ Only the status, the stage timings and the response time are.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -27,9 +41,11 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from sfs_assistant.answer.cite import format_document
 from sfs_assistant.config import Settings
 from sfs_assistant.pipeline import EmptyQuestionError, PipelineError, ServiceError
 
@@ -38,10 +54,21 @@ logger = logging.getLogger(__name__)
 IMAGE_ROUTE = "/page-image"
 IMAGE_MEDIA_TYPE = "image/jpeg"
 EMPTY_QUESTION_MESSAGE = 'The question is empty. Send JSON {"question": "..."} with a non-empty question.'
+_MARK = re.compile(r"\[(\d+)\]")
+UI_INDEX = "index.html"
+UI_API_PARAM = "api"
+# Pipeline status -> the status the browser UI knows. A status missing here is an error, never a default.
+UI_STATUS: dict[str, str] = {
+    "answer": "answer",
+    "clarify": "clarify",
+    "not_documented": "not_found",
+    "out_of_scope": "not_found",
+}
 
 
 class AskRequest(BaseModel):
     question: str | None = None
+    language: str | None = None  # the UI's language; a fallback for the answer language only
 
 
 def image_url(doc_id: int, page: int) -> str:
@@ -87,6 +114,70 @@ def _with_image_urls(result: Any, index: Any) -> dict[str, Any]:
     return data
 
 
+def ui_index(settings: Settings) -> Path | None:
+    """The UI's `index.html` under `serve.ui_dir`, or None when the folder or the file is missing."""
+    path = Path(settings.serve.ui_dir) / UI_INDEX
+    return path if path.is_file() else None
+
+
+def _language_hint(language: str | None, settings: Settings) -> str | None:
+    """The UI's language as a kept language code, or None (unknown or missing languages are ignored)."""
+    if language is None:
+        return None
+    code = language.strip().lower()
+    return code if code in settings.languages.keep else None
+
+
+def with_source_marks(answer: str, status: str, source_ids: list[int]) -> str:
+    """`answer` plus one space and `[1] [2] ...` for all sources, for the UI's citation buttons.
+
+    Only for the UI status `answer` with at least one source, and only when the text has no `[n]`
+    yet whose n is a source id. The marks go at the end: the pipeline knows which pages the answer
+    rests on, not which sentence rests on which page.
+    """
+    if status != "answer" or not source_ids:
+        return answer
+    if any(int(n) in source_ids for n in _MARK.findall(answer)):
+        return answer
+    return f"{answer} " + " ".join(f"[{n}]" for n in source_ids)
+
+
+def _ui_reply(data: dict[str, Any], base_url: str, *, source_marks: bool = True) -> dict[str, Any]:
+    """The reply the browser UI reads, around `data` (the result with image URLs), which goes under `result`.
+
+    The caller has checked that `data["status"]` is in `UI_STATUS`. Sources follow the citations in
+    order; `url` is set only when the page has a stored image. With `source_marks`, the top-level
+    answer carries the source marks (`with_source_marks`); `result.answer` is never changed.
+    """
+    status = UI_STATUS[data["status"]]
+    sources: list[dict[str, Any]] = []
+    for number, citation in enumerate(data.get("citations", []), start=1):
+        source: dict[str, Any] = {
+            "id": number,
+            "file": format_document(citation["title"], citation["language"], citation["version"]),
+            "page": citation["page"],
+        }
+        if citation.get("image_url"):
+            source["url"] = base_url + citation["image_url"]
+        sources.append(source)
+    answer = data["answer"]
+    if source_marks:
+        answer = with_source_marks(answer, status, [source["id"] for source in sources])
+    return {
+        "status": status,
+        "answer": answer,
+        "sources": sources,
+        "response_time_ms": round(data["response_time_s"] * 1000),
+        "llm_used": data["llm_calls"] > 0,
+        "result": data,
+    }
+
+
+def _base_url(request: Request) -> str:
+    """This server's address as the client reached it, without a trailing slash."""
+    return str(request.base_url).rstrip("/")
+
+
 def _error(status_code: int, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"detail": message})
 
@@ -108,14 +199,15 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
         return _error(422, EMPTY_QUESTION_MESSAGE if request.url.path == "/ask" else "Invalid request.")
 
     @app.post("/ask")
-    def ask(body: AskRequest | None = None) -> Any:
+    def ask(request: Request, body: AskRequest | None = None) -> Any:
         started = time.perf_counter()
         question = body.question if body is not None else None
         if question is None or not question.strip():
             logger.info("ask: 422 empty question")
             return _error(422, EMPTY_QUESTION_MESSAGE)
+        hint = _language_hint(body.language if body is not None else None, settings)
         try:
-            result = pipeline.answer(question)
+            result = pipeline.answer(question, language_hint=hint)
             data = _with_image_urls(result, pipeline.index)
         except EmptyQuestionError:
             logger.info("ask: 422 empty question")
@@ -129,13 +221,17 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
         except Exception as error:  # noqa: BLE001 - any failure is a short 500, never page text
             logger.error("ask: 500 %s after %.2f s", type(error).__name__, time.perf_counter() - started)
             return _error(500, f"Internal error while answering ({type(error).__name__}).")
+        if result.status not in UI_STATUS:
+            logger.error("ask: 500 status %s has no UI status after %.2f s",
+                         result.status, time.perf_counter() - started)  # fmt: skip
+            return _error(500, f"The answer status '{result.status}' has no UI status.")
         timings = ", ".join(f"{name} {seconds:.2f}" for name, seconds in result.timings.items())
         logger.info(
             "ask: 200 status=%s confidence=%s sources=%d | %s | response %.2f s | request %.2f s",
             result.status, result.confidence, len(result.sources), timings, result.response_time_s,
             time.perf_counter() - started,
         )  # fmt: skip
-        return data
+        return _ui_reply(data, _base_url(request), source_marks=settings.serve.append_source_marks)
 
     @app.get(IMAGE_ROUTE + "/{doc_id}/{page}")
     def page_image(doc_id: int, page: int) -> Any:
@@ -148,19 +244,38 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
             return _error(404, f"No page image for document {doc_id}, page {page}.")
         return FileResponse(path, media_type=IMAGE_MEDIA_TYPE)
 
+    index_html = ui_index(settings)
+
     @app.get("/health")
     def health() -> Any:
+        ui = index_html is not None
         try:
             index = pipeline.index
         except Exception as error:  # noqa: BLE001 - report, do not raise
             logger.error("health: 503 %s", type(error).__name__)
             return JSONResponse(
                 status_code=503,
-                content={"status": "error", "pipeline_loaded": False, "error": type(error).__name__},
+                content={"status": "error", "pipeline_loaded": False, "error": type(error).__name__, "ui": ui},
             )
-        return {"status": "ok", "pipeline_loaded": True, "documents": len(index.docs), "pages": len(index.pages)}
+        return {
+            "status": "ok", "pipeline_loaded": True, "documents": len(index.docs), "pages": len(index.pages), "ui": ui,
+        }  # fmt: skip
+
+    if index_html is not None:
+
+        def ui_page(request: Request) -> Any:
+            if UI_API_PARAM not in request.query_params:
+                # Same address with this server as the UI's API, every other parameter kept.
+                target = request.url.include_query_params(**{UI_API_PARAM: _base_url(request)})
+                return RedirectResponse(target, status_code=307)
+            return FileResponse(index_html, media_type="text/html")
+
+        app.add_api_route("/", ui_page, methods=["GET"], include_in_schema=False)
+        app.add_api_route("/" + UI_INDEX, ui_page, methods=["GET"], include_in_schema=False)
+        # Registered last: the API routes above win. StaticFiles refuses paths that leave the folder.
+        app.mount("/", StaticFiles(directory=index_html.parent), name="ui")
 
     return app
 
 
-__all__ = ["AskRequest", "create_app", "find_page_image", "image_url"]
+__all__ = ["UI_STATUS", "AskRequest", "create_app", "find_page_image", "image_url", "ui_index", "with_source_marks"]

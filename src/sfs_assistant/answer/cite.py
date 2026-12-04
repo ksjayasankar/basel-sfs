@@ -9,10 +9,15 @@ from sfs_assistant.answer.schema import Citation, ContextDocument, ContextPage
 PART_SEPARATOR = " | "
 
 
+def format_document(title: str | None, language: str | None, version: str | None) -> str:
+    """`{title} | {LANG} | {version}`, the document part of a citation, with null or empty parts left out."""
+    parts = [part.strip() for part in (title or "", (language or "").upper(), version or "") if part and part.strip()]
+    return PART_SEPARATOR.join(parts)
+
+
 def format_citation(title: str, language: str | None, version: str | None, page: int) -> str:
     """`{title} | {LANG} | {version}, p. {page}`, with null or empty parts left out (no stray separators)."""
-    parts = [part.strip() for part in (title, (language or "").upper(), version or "") if part and part.strip()]
-    head = PART_SEPARATOR.join(parts)
+    head = format_document(title, language, version)
     return f"{head}, p. {page}" if head else f"p. {page}"
 
 
@@ -70,4 +75,4 @@ def transcribed_sources(used: Sequence[tuple[ContextDocument, int]]) -> list[str
     return sources
 
 
-__all__ = ["build_citations", "citation_for", "format_citation", "transcribed_sources"]
+__all__ = ["build_citations", "citation_for", "format_citation", "format_document", "transcribed_sources"]

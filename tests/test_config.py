@@ -107,6 +107,17 @@ def test_relative_paths_resolve_under_repo_root(isolated_config: Path) -> None:
     assert settings.paths.page_images.is_absolute()
 
 
+def test_ui_dir_resolves_under_repo_root(isolated_config: Path, tmp_path: Path) -> None:
+    assert load_settings(load_env_file=False).serve.ui_dir == isolated_config.parent / "src" / "ui"
+    _edit_settings(isolated_config, "serve", "ui_dir", str(tmp_path / "elsewhere"))
+    assert load_settings(load_env_file=False).serve.ui_dir == tmp_path / "elsewhere"
+    path = isolated_config / "settings.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    del data["serve"]["ui_dir"]
+    _write_yaml(path, data)
+    assert load_settings(load_env_file=False).serve.ui_dir == isolated_config.parent / "src" / "ui"
+
+
 # --------------------------------------------------------------------------- settings.yaml
 
 

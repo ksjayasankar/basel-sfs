@@ -163,11 +163,17 @@ class Pipeline:
                 ),
             )
 
-    def answer(self, question: str) -> AnswerResult:
-        """PRD 9.1 to 9.5 for one question."""
-        return self.answer_with_trace(question)[0]
+    def answer(self, question: str, *, language_hint: str | None = None) -> AnswerResult:
+        """PRD 9.1 to 9.5 for one question.
 
-    def answer_with_trace(self, question: str) -> tuple[AnswerResult, RetrievalTrace]:
+        `language_hint` (the UI's language) is the answer language only when the question's own
+        language cannot be detected; see `read_question`.
+        """
+        return self.answer_with_trace(question, language_hint=language_hint)[0]
+
+    def answer_with_trace(
+        self, question: str, *, language_hint: str | None = None
+    ) -> tuple[AnswerResult, RetrievalTrace]:
         """The answer and a trace of the retrieval (pools, guarantees, small document pages, dropped pages)."""
         started = time.perf_counter()
         if not isinstance(question, str) or not question.strip():
@@ -187,7 +193,10 @@ class Pipeline:
             finally:
                 timings[name] = time.perf_counter() - begin
 
-        info = timed("read_question", lambda: read_question(question, index, settings, self._glossary))
+        info = timed(
+            "read_question",
+            lambda: read_question(question, index, settings, self._glossary, default_language=language_hint),
+        )
         if settings.features.translate_query:
             info = timed("translate_query", lambda: translate_for_search(info, llm_client, settings))
         query_vec = timed("embed_query", lambda: model_client.embed_texts([info.search_text], "query")[0])
