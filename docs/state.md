@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** when the React port coder reports phase 1 (due by about 01:20), review it: typecheck, tests, build, then the same browser check as for v1 and screenshots side by side with v1. Then phase 2 (the 3D welcome stage). Then, with the owner: edge cases. `sfs serve` keeps serving the v1 UI until the React version is verified.
+**Next action:** two coders run on the React port. When the app coder reports phase 1 (due by about 01:20) and the scene coder reports the 3D module (due by about 00:45): review both, then have the 3D stage wired into the welcome screen (the owner: "the 3d thing should also be there"), then compare with the v1 reference pictures in a real browser. Only then switch `sfs serve` to the React build. Then, with the owner: edge cases.
 
 Written 4 December 2026, 17:45. Updated 5 December, 00:15: the v1 UI runs on the real pipeline; the owner asked for a port of the UI to React, which is in progress. Code freeze is today, Saturday 5 December, 12:00, under 12 hours from this update. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -74,7 +74,12 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 00:15 on 5 December. One coder runs: **the React port of the UI, phase 1** (started 00:17, report due by about 01:20). It works only inside `src/ui-react/`. No eval, no batch, no server.
+Checked at 00:20 on 5 December. Two coders run, with disjoint files:
+
+1. **React port, phase 1** (started 00:17, report due by about 01:20): the whole app except the 3D stage. Owns everything in `src/ui-react/` except `src/ui-react/src/scene/`.
+2. **3D scene module** (started about 00:20, report due by about 00:45): moves `src/ui/scene3d.js` unchanged into an ES module with types and a `dispose()`. Owns only `src/ui-react/src/scene/`.
+
+The owner has their own `uv run sfs serve` on port 8000 (v1 UI). It must never be stopped by me or a coder: stop test servers by their own port only.
 
 ## React port of the UI (started 5 December, 00:17)
 
@@ -90,10 +95,12 @@ Order: (1) the port, at parity with v1; (2) edge cases, with the owner. Decision
 | Storage and addresses | Same as v1: `sfs.lang`, `sfs.chats`, `?api=`, `?lang=`, `?q=`, `#batch`. A browser that used v1 keeps its chats |
 | Mock mode | None in React, and no canned answer anywhere in it. Without a backend the chat shows an error. The example questions of the welcome screen are kept |
 | Unknown reply | v1 shows a reply with an unknown status as a green "answer found". React shows an error. This is the one deliberate difference |
-| 3D welcome | Phase 2. three.js stays at version 0.149.0, the version the scene was written for. Phase 1 has the welcome screen in the text form v1 uses when a browser has no WebGL |
+| 3D welcome | Required: the owner said on 5 December at about 00:16 "the 3d thing should also be there". The scene code is moved unchanged (same geometry, colours, timings), as a module, by a second coder in parallel; wiring it into the welcome screen is phase 2, directly after phase 1. three.js stays at version 0.149.0, the version the scene was written for. The text form of the welcome screen stays only as the fallback for a browser without WebGL, as in v1 |
 | Switch-over | `sfs serve` keeps serving v1 (`src/ui/`) until I have seen the React version in a real browser next to v1. Then `serve.ui_dir` changes |
 
 What phase 1 covers: shell and mobile drawer, language switch, composer, sending, answer with status chip, citation buttons and source cards, copy, chat history, views, the text welcome, the complete batch run with both exports, and tests for all of it.
+
+**Reference pictures of v1** (taken 00:16 to 00:19 on the real pipeline, git-ignored scratch, may vanish on reboot): `/private/tmp/claude-501/s/558536090568/scratchpad/uicheck/v1/` holds 13 pictures (answer dark and light, mobile, drawer, batch, English UI, welcome top, the three 3D stages with all three systems, welcome bottom, refusal) and `report.json` with the page state at each step. The script is `/private/tmp/claude-501/s/558536090568/scratchpad/uicheck/shots.mjs BASE_URL OUT_DIR [debugPort] [welcome]`. The React build must give the same pictures and the same page states. Example question texts are made invisible in the pictures on purpose.
 
 **A check I tried and that was refused, rightly:** before the port I wanted to count, without printing any text, whether a held-out test question appears among the UI's example questions. The tool layer refused, because the script would have opened the test set, and the rule is that nothing but `sfs eval --set test` opens it. I did not work around it. Consequence: I do not read the UI's example question texts myself, and the coder was told not to put them into its report.
 
