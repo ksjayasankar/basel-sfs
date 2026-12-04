@@ -2,9 +2,17 @@
 
 **Next action:** open [flow.md](flow.md) to see the architecture picture. About 2 minutes.
 
-**State:** step 4 of 6 running. Done and committed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and first index), the question pipeline and `sfs ask`, vision and labels, the eval harness with the first real run, [flow.md](flow.md), [state.md](state.md). Not passed: M4 (one example question misread once in 12 runs) and M6 (vision invents table content). Running: native text rule in the index build, answer field order, lookup check, OCR test. Then the full index rebuild on the GPU. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
+**State:** step 5 of 6 running (measure and tune). Done and committed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), the question pipeline and `sfs ask`, vision and labels, M5 (eval harness, lookup check, batch runner), README run steps, [flow.md](flow.md), [state.md](state.md). Not passed: M4 (answers to the three example questions are not reliable yet; a prompt pass is running) and M6 (vision misreads tables; such pages will be marked). Open: M7 (comparison table, defaults).
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Retrieval, glossary and working rules (4 Dec, 19:45)
+
+1. The page the registry read an article number or a sized product from always comes first in the context. Reason: measured on 80 lookup questions, catalogue pages with the same number pushed the product sheet out 8 times; after the change it is there 80 of 80 times.
+2. Pinning the overview page into every context is built but stays off for now. Reason: one measured run each way: the expected page reached the context 6 of 6 times instead of 4 of 6, but no training answer changed. It is decided in the final comparison runs.
+3. The search glossary is filled from the documents only: 457 terms (German 176, French 138, Italian 143), each checked against the index. Reason: on 36 meaning-based questions the right page reached the context 29 times with it and 21 without. Those questions were written by the glossary's author, so the gain is an upper estimate. It is installed after the running measurements end, so that their before and after stay comparable.
+4. The re-ranker choice is open. Measured on the same 36 questions: right page in context 29 (none), 27 (0.6B), 30 (4B); among the first three pages 21, 26, 29; time per question 0, about 1.2 and about 6.9 seconds. On 80 lookup questions the three are equal. Judged runs decide.
+5. Every coder gets a deadline and a fixed number of measurement rounds, and at most two jobs use the GPU server at once. Reason: four jobs at once made every re-rank call take 17 seconds instead of 2 to 6, and work looked stuck.
 
 ## Full index (4 Dec, 18:35)
 

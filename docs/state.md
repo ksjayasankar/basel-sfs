@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** wait for the two coders' reports (prompt pass, pinned overview page), rerun their checks, commit, then run `uv run sfs eval --set train` and `uv run sfs eval --set lookup` once on an idle gateway for honest times.
+**Next action:** when the prompt pass reports (due 21:00), rerun its checks and commit; install the glossary (`cp` the candidate from the scratch folder named below to `config/glossary.yaml`); then run the final comparison: `uv run sfs eval --set train`, `--set extra`, `--set lookup` for the re-ranker choices, one job at a time.
 
-Written 4 December 2026, 17:45. Updated 18:50: full index built, field order fixed, batch runner checked. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 19:45: registry page first, pinned pages behind a setting, glossary ready, re-ranker measured on retrieval. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -56,17 +56,20 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | `d0c5447` | Lookup check: `sfs eval --set lookup` |
 | `bf2141e` | Full index built; 4 pages per embedding request |
 | `15de1ae` | Answer JSON fields get wire names that sort in the intended order |
+| `b7ca251` | README: run steps and the interface for the UI and API |
+| `e8fa1a7` | Eval: second lookup count; per-question view in `sfs eval --compare` |
+| `1d7b6dc` | Retrieval: the registry's own page first; pinned documents behind a setting (off) |
 
 ## Running now, not yet committed
 
-Two coders work in the same folder with separate file lists. Each one's work is reviewed, its checks are run again, and only then committed.
+Two coders work in the same folder with separate file lists. Each has a deadline and a fixed number of measurement rounds; at most two jobs use the GPU server at once. Each one's work is reviewed, its checks are run again, and only then committed.
 
-1. **Pinned documents and paired comparison.** Files: `src/sfs_assistant/retrieval/context.py`, `pipeline.py`, `eval/`. A setting `retrieval.pinned_doc_types` puts the overview page first in every context; measured off and on before it becomes a default. `sfs eval --compare` gets a per-question view for judged runs.
-2. **Prompt pass, decided by measurement.** Files: `src/sfs_assistant/answer/`, `config/domain_notes.md`, the `answer` settings. Steps in order, each kept only if the lookup check and the two judged sets support it: table rows for the asked article number or code found in code and shown before the context; column names in the domain notes ("Material no." is the article number, PU is the pack unit); status rules (ask back only when the documents would answer; "we do not supply X" is a refusal); two more sentences of neighbouring facts; reasoning of at most 40 words; pages read from images marked as transcriptions.
+1. **A product's own data sheet missing from the context** (report due 20:45). Files: `src/sfs_assistant/retrieval/search.py`, `context.py`. For training question FS-032 page 1 of the named product's own sheet does not reach the context. Diagnose, then the smallest general fix, measured without LLM calls.
+2. **Prompt pass, decided by measurement** (report due 21:00, at most four measurement rounds). Files: `src/sfs_assistant/answer/`, `llm.py`, `config/domain_notes.md`, the `answer` settings; uncommitted lines also in `pipeline.py`, `retrieval/context.py`, `config.py`, `config/settings.yaml`. Steps: table rows for the asked article number or code found in code and shown before the context; column names in the domain notes; status rules; two more sentences of neighbouring facts; reasoning of at most 40 words; pages read from images marked as transcriptions; a reply cut off at the token limit is retried with a larger limit (one extra-set question failed 4 times for this reason).
 
 On hold after the review: the guarantee for a product's own document (built, then reverted), prompt tuning for statuses and completeness, any new table format.
 
-The last clean full test run: 785 passed (18:36).
+The last clean full test run: 794 passed, 1 skipped, on the committed state (19:38).
 
 ## First real eval (10 training questions, first index, 17:52)
 
@@ -90,6 +93,23 @@ Run folder `data/eval/20261204-181944-lookup/`. 59 of 80 correct. The right page
 - 6 named a neighbouring row of the table.
 - 3 gave code and length apart (counted wrong by the strict rule).
 - 3 answered `not_documented`.
+
+## Retrieval measured without LLM calls (19:00 to 19:45)
+
+Scripts in `/private/tmp/claude-501/s/558536090568/scratchpad/retrieval/` (`retr_only.py`, `own36_retrieval.py`); they are scratch files and may be gone after a reboot.
+
+| Questions | No re-ranker | 0.6B | 4B |
+|---|---|---|---|
+| 80 lookups, registry page in context, before the registry-first change | 72 | 72 (74 with pages cut to 512 tokens) | 71 |
+| 80 lookups, after the change | 80 | 80 | not run |
+| 6 training questions with an expected page | 4 | 3 | 4 |
+| 36 meaning-based questions (de, fr, it), glossary on: target page in context | 29 | 27 | 30 |
+| Same 36: target among the first three pages | 21 | 26 | 29 |
+| Re-rank time per question | 0 | about 1.2 s | about 6.9 s |
+
+Glossary on the 36 questions, no re-ranker: 29 with, 21 without. The candidate file is `/private/tmp/claude-501/s/558536090568/scratchpad/glossary/glossary.candidate.yaml` (457 terms); it is not installed yet.
+
+Training set on the full index with the field order fix (run `20261204-190042-train`, shared gateway): status match 9 of 10, must-have facts 22 of 28, must-not violations 2, expected page cited 4 of 6. Two identical runs differ on 2 questions by 0.25 in the must-have score: that is the noise level.
 
 ## Plan after the independent review, in order
 
