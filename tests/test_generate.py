@@ -302,3 +302,23 @@ def test_result_lists_cited_pages_that_are_image_transcriptions(settings: Settin
     result = run(client, settings, documents)
     assert result.transcribed_sources == ["Scan | EN | V1, p. 2"]
     assert 'source="image transcription"' in client.calls[0]["messages"][1]["content"]
+
+
+def test_index_supplies_registry_line(settings: Settings) -> None:
+    from types import SimpleNamespace as NS
+
+    class Index:
+        pages = [NS(doc_id=5, page=2, language="en")]
+        docs = {5: NS(title="Sheet Q", languages=("en",), version=None, doc_type="product_sheet")}
+        article_numbers = frozenset({"2100012"})
+
+        def number_info(self, number: str) -> list:
+            return [NS(product_key="QX3", variant="20", display="QX-3×20", row=0)] if number == "2100012" else []
+
+    documents = [ContextDocument(doc_id=5, title="Sheet Q", doc_type="product_sheet", pages=[ContextPage(page=2, text=EVIDENCE_PAGE)])]
+    client = FakeClient([(reply(used=[("D1", 2)]), metrics())])
+    answer_question("QX-3 20 mm?", "en", documents, client=client, settings=settings,  # type: ignore[arg-type]
+                    handoffs=HANDOFFS, domain_notes=NOTES, products=[("QX3", None, "QX-3")], index=Index())
+    user = client.calls[0]["messages"][1]["content"]
+    assert "Registry: QX-3×20 has the article number 2100012 (D1, page 2)." in user
+    assert "| QX-3×20 | 50 (from the row above) | 2100012 |" in user

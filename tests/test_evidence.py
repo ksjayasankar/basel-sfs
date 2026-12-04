@@ -126,3 +126,103 @@ def test_render_evidence_names_document_page_header_and_row() -> None:
         "</row>",
         "</evidence>",
     ]
+
+
+# ---------------------------------------------------------------- registry lines (invented data)
+
+from sfs_assistant.answer.evidence import (  # noqa: E402
+    RegistryEntry,
+    build_evidence,
+    registry_entries,
+    sizes_apart,
+)
+
+SHEET = PRODUCT_TABLE  # ZQ-7,2 product sheet: ×80 has 9900013
+OLD_CATALOGUE = """\
+| Bezeichnung | L | VPE | Art.-Nr. | Edelstahl | Art.-Nr. |
+|---|---|---|---|---|---|
+| ZQ-7,2×80 | 80 | 250 | 8800013 | ZQ-S-7,2×80 | 8800099 |
+"""
+REGISTRY = {
+    ("ZQ7.2", "80"): RegistryEntry("ZQ7.2", "80", "9900013", "ZQ-7,2×80", doc_id=1, page=2, citation="Sheet ZQ | EN | V1, p. 2"),
+    ("ZQ7.2", "100"): RegistryEntry("ZQ7.2", "100", "9900014", "ZQ-7,2×100", doc_id=1, page=2, citation="Sheet ZQ | EN | V1, p. 2"),
+}
+
+
+def evidence(documents, question, numbers=(), products=(), registry=REGISTRY):  # noqa: ANN001, ANN201
+    return build_evidence(
+        documents, question=question, numbers=list(numbers), products=list(products), registry=registry,
+        code_headers=CODE_HEADERS, number_headers=NUMBER_HEADERS, fill_headers=FILL_HEADERS, max_rows=6,
+    )
+
+
+def lines(ev, documents) -> list[str]:  # noqa: ANN001
+    return render_evidence(ev.rows, [f"D{i + 1}" for i in range(len(documents))], ev.notes, [d.title for d in documents]).splitlines()
+
+
+def test_size_given_apart_counts_when_it_is_a_registered_size() -> None:
+    products = [("ZQ7.2", None, "ZQ-7,2")]
+    assert sizes_apart("Wie lang ist die ZQ-7,2 und welche Nummer hat die 80 mm?", products, REGISTRY) == [("ZQ7.2", "80", "")]
+    # Not a registered size, a quantity with another unit, or two candidate sizes: nothing.
+    assert sizes_apart("ZQ-7,2 for 120 mm insulation?", products, REGISTRY) == []
+    assert sizes_apart("ZQ-7,2, 80 Stück?", products, REGISTRY) == []
+    assert sizes_apart("ZQ-7,2 in 80 or 100 mm?", products, REGISTRY) == []
+    # The digits of the product name itself are not a size.
+    assert sizes_apart("ZQ-7,2?", [("ZQ7.2", None, "ZQ-7,2")], {("ZQ7.2", "7.2"): REGISTRY[("ZQ7.2", "80")]}) == []
+
+
+def test_size_apart_finds_only_that_row() -> None:
+    documents = [doc(1, SHEET)]
+    ev = evidence(documents, "Welche Nummer hat die ZQ-7,2 mit 80 mm?", products=[("ZQ7.2", None, "ZQ-7,2")])
+    assert [row.cells[-1] for row in ev.rows] == ["9900013"]
+
+
+def test_registry_line_and_conflict_line_with_registry_document_first() -> None:
+    documents = [doc(7, OLD_CATALOGUE, page=40), doc(1, SHEET)]
+    ev = evidence(documents, "Nummer der ZQ-7,2×80?", products=[("ZQ7.2", "80", "ZQ-7,2×80")])
+    out = lines(ev, documents)
+    assert out[1] == "Registry: ZQ-7,2×80 has the article number 9900013 (D2, page 2)."
+    # Only the number right after the code counts; the stainless number in the same row does not.
+    assert out[2] == "Different article number for ZQ-7,2×80 in other documents: 8800013 in D1 (Doc 7)."
+    assert [row.doc_index for row in ev.rows] == [1, 0]  # the registry's document first
+
+
+def test_registry_page_not_in_the_context_is_named_by_citation() -> None:
+    documents = [doc(7, OLD_CATALOGUE, page=40)]
+    ev = evidence(documents, "8800013?", numbers=["9900013"])
+    out = lines(ev, documents)
+    assert out[1] == "Registry: ZQ-7,2×80 has the article number 9900013 (Sheet ZQ | EN | V1, p. 2, not in the context)."
+    # The registry's code also finds the other edition's row, so the conflict is named.
+    assert "8800013 in D1" in out[2]
+
+
+def test_no_registry_entry_gives_rows_only() -> None:
+    documents = [doc(1, SHEET)]
+    ev = evidence(documents, "ZQ-7,2×60?", products=[("ZQ7.2", "60", "ZQ-7,2×60")])
+    assert ev.notes == [] and [row.cells[-1] for row in ev.rows] == ["9900012"]
+    assert not any(line.startswith("Registry:") for line in lines(ev, documents))
+
+
+class _FakeIndex:
+    """Stands in for store.Index: two numbers for one code, from a product sheet and a catalogue."""
+
+    def __init__(self) -> None:
+        from types import SimpleNamespace as NS
+
+        self.pages = [NS(doc_id=1, page=2, language="en"), NS(doc_id=7, page=40, language="de")]
+        self.docs = {1: NS(title="Sheet ZQ", languages=("en",), version="V1", doc_type="product_sheet"),
+                     7: NS(title="Katalog", languages=("de",), version=None, doc_type="catalogue")}
+        self._numbers = {"9900013": [NS(product_key="ZQ7.2", variant="80", display="ZQ-7,2×80", row=0)],
+                         "8800013": [NS(product_key="ZQ7.2", variant="80", display="ZQ-7,2×80", row=1)]}
+        self.article_numbers = frozenset(self._numbers)
+
+    def number_info(self, number: str) -> list:
+        return list(self._numbers.get(number, []))
+
+
+def test_registry_entries_prefer_the_first_document_type() -> None:
+    entries = registry_entries(_FakeIndex(), ["product_sheet", "catalogue"])
+    assert entries[("ZQ7.2", "80")].number == "9900013"
+    assert entries[("ZQ7.2", "80")].citation == "Sheet ZQ | EN | V1, p. 2"
+    # With the order reversed the catalogue wins; the registry order decides, not the code.
+    assert registry_entries(_FakeIndex(), ["catalogue", "product_sheet"])[("ZQ7.2", "80")].number == "8800013"

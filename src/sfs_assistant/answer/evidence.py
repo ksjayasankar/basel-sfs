@@ -18,14 +18,30 @@ table. Only tables whose header names a product code column and an article numbe
 whose header names a pack unit (`answer.evidence_fill_headers`), are filled. Other empty cells stay
 empty: an empty thread length cell, for example, is not a merged cell.
 
+Registry lines: the product registry settles conflicting article numbers at build time (the
+document type listed first in `registry.article_number_doc_types` wins, so a product sheet beats a
+catalogue). For every code and size the block covers, a line states the registry's article number
+and the page it was read from, and a second line names other documents in the context whose rows
+show a different number for the same code and size (another edition). The rows of the registry's
+own document come first. Measured 4 December 2026: with a 2017 catalogue page and the product sheet
+both in the context, Apertus answered with the catalogue's number.
+
+A size given apart from the product ("BS-6,1 ... die 300 mm") counts as that sized code, but only
+when the number is a registered size of a product the question names, carries no unit other than mm,
+and is the only such number for that product; this keeps a thickness or a quantity out.
+
 The page text stays the authority; the block only points at the rows.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from sfs_assistant.answer.cite import format_citation
 
 from sfs_assistant.answer.schema import ContextDocument
 from sfs_assistant.retrieval.normalize import normalize_code
@@ -50,6 +66,106 @@ class EvidenceRow:
     page: int
     header: tuple[str, ...]
     cells: tuple[str, ...]  # with filled cells already marked
+
+
+@dataclass(frozen=True)
+class RegistryEntry:
+    """The registry's article number for one product code and size, with the page it was read from."""
+
+    key: str
+    size: str
+    number: str
+    display: str  # the code as written in the registry's source table
+    doc_id: int
+    page: int
+    citation: str  # the source page in citation format
+
+
+@dataclass
+class RegistryNote:
+    entry: RegistryEntry
+    doc_index: int | None  # the registry's page in the context, as a document position; None if absent
+    conflicts: list[tuple[str, int]] = field(default_factory=list)  # (other number, document position)
+
+
+@dataclass
+class Evidence:
+    notes: list[RegistryNote]
+    rows: list[EvidenceRow]
+
+
+def registry_entries(index: Any, doc_type_order: Sequence[str]) -> dict[tuple[str, str], RegistryEntry]:
+    """The registry's article number per (product key, size), from an index (`article_numbers`, `number_info`).
+
+    Several numbers can be registered for one code and size (a product sheet and catalogues). The entry
+    from the document type listed first in `doc_type_order` is the registry's; when that type itself
+    gives several numbers the code has no entry, because the registry does not settle it.
+    """
+    rank = {doc_type: position for position, doc_type in enumerate(doc_type_order)}
+    candidates: dict[tuple[str, str], list[tuple[int, RegistryEntry]]] = defaultdict(list)
+    for number in index.article_numbers:
+        for item in index.number_info(number):
+            if not item.variant or item.row is None:
+                continue
+            page = index.pages[item.row]
+            doc = index.docs[page.doc_id]
+            language = page.language or (doc.languages[0] if doc.languages else None)
+            entry = RegistryEntry(
+                key=item.product_key,
+                size=item.variant,
+                number=number,
+                display=item.display,
+                doc_id=page.doc_id,
+                page=page.page,
+                citation=format_citation(doc.title, language, doc.version, page.page),
+            )
+            candidates[(item.product_key, item.variant)].append((rank.get(doc.doc_type, len(rank)), entry))
+    result: dict[tuple[str, str], RegistryEntry] = {}
+    for code, found in candidates.items():
+        best = min(position for position, _ in found)
+        top = [entry for position, entry in found if position == best]
+        if len({entry.number for entry in top}) == 1:
+            result[code] = min(top, key=lambda entry: (entry.doc_id, entry.page))
+    return result
+
+
+# A number in the question with the word right after it ("300 mm", "100 Stück", "80 or").
+_QUESTION_NUMBER = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*([^\W\d_]*)")
+
+# Units that make a number something other than a length in mm: a count, a force, a weight, a share.
+_OTHER_UNITS = frozenset(
+    "cm m km n kn kg g t st stk stück pcs pieces pc pz pezzi pièces pieces pa kpa mpa bar v w ah h min".split()
+)
+
+
+def sizes_apart(
+    question: str, products: Sequence[NamedProduct], registry: Mapping[tuple[str, str], RegistryEntry]
+) -> list[NamedProduct]:
+    """Products named without a size whose size the question gives apart, as sized products.
+
+    A number counts only when it is a registered size of that product, carries no unit other than mm, and is
+    the only such number for that product in the question (two candidates are ambiguous: none is used).
+    Numbers inside the product names themselves are ignored.
+    """
+    text = question
+    for _, _, surface in products:
+        if surface:
+            text = text.replace(surface, " ")
+    values = [
+        match.group(1).replace(",", ".")
+        for match in _QUESTION_NUMBER.finditer(text)
+        if match.group(2).casefold() not in _OTHER_UNITS
+    ]
+    found: list[NamedProduct] = []
+    for key, size, surface in products:
+        if size:
+            continue
+        sizes = {value for value in values if (key, value) in registry}
+        if len(sizes) == 1:
+            # No spelling: the question's spelling names the product without the size, so it would
+            # match every row of the product.
+            found.append((key, sizes.pop(), ""))
+    return found
 
 
 def _cells(line: str) -> list[str]:
@@ -170,15 +286,103 @@ def find_evidence(
     return found
 
 
+# A cell that may hold an article number: digits only, at least this many.
+_NUMBER_CELL = re.compile(r"^\d{5,}$")
+
+
+def build_evidence(
+    documents: Sequence[ContextDocument],
+    *,
+    question: str,
+    numbers: Sequence[str],
+    products: Sequence[NamedProduct],
+    registry: Mapping[tuple[str, str], RegistryEntry],
+    code_headers: Sequence[str],
+    number_headers: Sequence[str],
+    fill_headers: Sequence[str],
+    max_rows: int,
+) -> Evidence:
+    """Evidence rows plus registry lines for what the question names (module docstring)."""
+    if max_rows <= 0:
+        return Evidence([], [])
+    sized = [*products, *sizes_apart(question, products, registry)]
+    by_number = {entry.number: entry for entry in registry.values()}
+    covered: list[RegistryEntry] = []
+    for key, size, _ in sized:
+        entry = registry.get((key, size)) if size else None
+        if entry is not None and entry not in covered:
+            covered.append(entry)
+    for number in numbers:
+        entry = by_number.get(number.strip())
+        if entry is not None and entry not in covered:
+            covered.append(entry)
+    # Rows with the covered codes are searched in every document, so a different edition shows up.
+    wanted = [*sized, *((entry.key, entry.size, entry.display) for entry in covered)]
+    rows = find_evidence(
+        documents,
+        numbers=numbers,
+        products=wanted,
+        code_headers=code_headers,
+        number_headers=number_headers,
+        fill_headers=fill_headers,
+        max_rows=10**6,
+    )
+    notes: list[RegistryNote] = []
+    for entry in covered:
+        position = next(
+            (
+                i
+                for i, document in enumerate(documents)
+                if document.doc_id == entry.doc_id and any(page.page == entry.page for page in document.pages)
+            ),
+            None,
+        )
+        note = RegistryNote(entry, position)
+        keys = code_keys([(entry.key, entry.size, entry.display)])
+        for row in rows:
+            bare = [_bare(cell) for cell in row.cells]
+            at = next((i for i, cell in enumerate(bare) if cell and normalize_code(cell) in keys), None)
+            if at is None:
+                continue
+            # The code's own number is the first number cell after its code cell; a later one belongs to
+            # another code in the same row (catalogue rows list a carbon and a stainless code side by side).
+            number = next((cell for cell in bare[at + 1 :] if _NUMBER_CELL.match(cell)), None)
+            if number and number != entry.number and (number, row.doc_index) not in note.conflicts:
+                note.conflicts.append((number, row.doc_index))
+        notes.append(note)
+    first = {entry.doc_id for entry in covered}
+    rows.sort(key=lambda row: 0 if documents[row.doc_index].doc_id in first else 1)  # stable: context order kept
+    return Evidence(notes, rows[:max_rows])
+
+
 def _row(cells: Sequence[str]) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
-def render_evidence(rows: Sequence[EvidenceRow], short_ids: Sequence[str]) -> str:
-    """The <evidence> block for the user message; empty string when there are no rows."""
-    if not rows:
+def render_evidence(
+    rows: Sequence[EvidenceRow],
+    short_ids: Sequence[str],
+    notes: Sequence[RegistryNote] = (),
+    titles: Sequence[str] = (),
+) -> str:
+    """The <evidence> block for the user message; empty string when there are no rows and no notes."""
+    if not rows and not notes:
         return ""
     lines = ["<evidence>"]
+    for note in notes:
+        entry = note.entry
+        where = (
+            f"{short_ids[note.doc_index]}, page {entry.page}"
+            if note.doc_index is not None
+            else f"{entry.citation}, not in the context"
+        )
+        lines.append(f"Registry: {entry.display} has the article number {entry.number} ({where}).")
+        if note.conflicts:
+            others = ", ".join(
+                f"{number} in {short_ids[index]}" + (f" ({titles[index]})" if index < len(titles) else "")
+                for number, index in note.conflicts
+            )
+            lines.append(f"Different article number for {entry.display} in other documents: {others}.")
     for row in rows:
         lines.append(f'<row doc="{short_ids[row.doc_index]}" page="{row.page}">')
         lines.append(_row(row.header))
@@ -190,7 +394,13 @@ def render_evidence(rows: Sequence[EvidenceRow], short_ids: Sequence[str]) -> st
 
 __all__ = [
     "FILLED_MARK",
+    "Evidence",
     "EvidenceRow",
+    "RegistryEntry",
+    "RegistryNote",
+    "build_evidence",
+    "registry_entries",
+    "sizes_apart",
     "NamedProduct",
     "code_keys",
     "find_evidence",

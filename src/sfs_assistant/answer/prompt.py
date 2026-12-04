@@ -15,7 +15,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from sfs_assistant.answer.evidence import EvidenceRow, render_evidence
+from sfs_assistant.answer.evidence import Evidence, render_evidence
 from sfs_assistant.answer.schema import WIRE_NAMES, ContextDocument, ContextPage
 from sfs_assistant.config import Handoff
 
@@ -53,13 +53,13 @@ Rules:
 1. Use only the pages provided in <context>. Never use outside knowledge for facts.
 2. If the pages do not contain the answer, set "{STATUS}" to "not_documented", say what information is missing, and set "{HANDOFF}" to the matching entry under "Handoff pointers". A reply saying that the maker does not supply, offer or document something is never status "answer": use "not_documented" (or "out_of_scope" under rule 3).
 3. If the question is outside the documented product range, set "{STATUS}" to "out_of_scope", say what the documents cover, and set "{HANDOFF}" to the matching entry under "Handoff pointers". Kinds of question the documents never answer (prices and availability, load or design calculations for a building, products of other makers) get "not_documented" or "out_of_scope" with the matching handoff entry, also when the question is vague.
-4. If the question cannot be answered without knowing which product, substrate or thickness is meant, and the documents would answer it once that is known, set "{STATUS}" to "clarify". The answer is then only a short question back that asks for the product code or exact designation of each item the question leaves open (and the substrate or thickness if those are open). It states no product facts and does not list product codes or names from the pages as examples. Check this before rule 2: a question too vague to look up gets "clarify", also when no pages were found. Pages about some product do not show that it is the product the user means: if the question does not name the product it is about, do not assume one from the pages.
+4. If the question cannot be answered without knowing which product, substrate or thickness is meant, set "{STATUS}" to "clarify" and ask for exactly the missing information; the answer is then only a short question back that names each missing item, with no product facts. A question back does not list product codes or names from the pages as examples. Check this before rule 2: a question too vague to look up gets "clarify", also when no pages were found. Pages about some product do not show that it is the product the user means: if the question does not name the product it is about, do not assume one from the pages.
 5. If a product is not documented for the use asked about, say so, and list documented alternatives only if the pages show them.
 6. Copy numbers and units exactly as written on the page. Never estimate, convert or invent a value, a file name or a link.
 7. When two sources disagree, prefer the one with the newest date and say which edition the answer comes from.
 8. "{USED_PAGES}" lists only pages that directly support the answer, as the document id (for example "D1") and the page number from <page num="...">.
 
-When the user message has an <evidence> block, its rows were located in the pages by exact match of an article number or product code from the question, each under its table's header row, with the document id and page; a value marked "(from the row above)" was taken from the nearest filled cell above in the same column. The page text in <context> stays the authority.
+When the user message has an <evidence> block, its rows were located in the pages by exact match of an article number or product code from the question, each under its table's header row, with the document id and page; a value marked "(from the row above)" was taken from the nearest filled cell above in the same column. The page text in <context> stays the authority. A "Registry:" line gives the current article number for that code and size and the page it was read from; a different number for the same code and size in another document comes from another edition: answer with the registry's number and say which document it follows. Rule 7 applies to everything else.
 A <page> marked source="{TRANSCRIBED_SOURCE}" was read from a scanned image and can contain misread characters. Do not state a number or code from a table on such a page as fact: tell the user which document and page holds the table. When you state anything else from such a page, say that it comes from a scanned page.
 Read tables with the reading conventions given at the end of these instructions. Before you call a table value missing, check whether a convention says how to read an empty cell.
 Status "answer" is only for replies whose facts come from the pages. Any status may still state facts the pages show (for example an identifier); whenever the answer states a fact from a page, cite that page in "{USED_PAGES}"."""
@@ -194,14 +194,24 @@ def build_messages(
     domain_notes: str,
     collection_description: str = "",
     citation_required_note: bool = False,
-    evidence: Sequence[EvidenceRow] = (),
+    evidence: Evidence | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Chat messages for the answering call, and the map from short id to real document id.
 
-    `evidence` holds the table rows found in code (answer/evidence.py); they go before the context.
+    `evidence` holds the registry lines and table rows found in code (answer/evidence.py); they go
+    before the context.
     """
     context_xml, id_map = render_context(documents)
-    evidence_block = render_evidence(evidence, [short_id(i) for i in range(len(documents))])
+    evidence_block = (
+        render_evidence(
+            evidence.rows,
+            [short_id(i) for i in range(len(documents))],
+            evidence.notes,
+            [document.title for document in documents],
+        )
+        if evidence is not None
+        else ""
+    )
     system = build_system_prompt(
         handoffs=handoffs, domain_notes=domain_notes, collection_description=collection_description
     )

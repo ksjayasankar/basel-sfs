@@ -208,10 +208,9 @@ def test_transcribed_page_is_marked_native_page_is_not() -> None:
 
 
 def test_status_rules_in_general_words() -> None:
-    # Clarify only when the documents would answer once the item is known; ask for codes, list no examples.
-    assert "the documents would answer it once that is known" in RULES
-    assert "product code or exact designation of each item" in RULES
-    assert "does not list product codes or names from the pages as examples" in RULES
+    # A question back names each missing item and lists no product codes or names as examples.
+    assert "a short question back that names each missing item, with no product facts" in RULES
+    assert "A question back does not list product codes or names from the pages as examples" in RULES
     # Kinds of question the documents never answer get a refusal status with a handoff, also when vague.
     assert "also when the question is vague" in RULES
     # Saying the maker does not supply something is never status "answer".
@@ -233,3 +232,8 @@ def test_rule_for_pages_read_from_images() -> None:
 
 def test_answer_length_is_bounded_for_long_lists() -> None:
     assert "name at most five items that answer it, say how many there are in total" in OUTPUT
+
+
+def test_rules_explain_registry_line_in_general_words() -> None:
+    assert 'A "Registry:" line gives the current article number' in RULES
+    assert "comes from another edition" in RULES and "Rule 7 applies to everything else" in RULES

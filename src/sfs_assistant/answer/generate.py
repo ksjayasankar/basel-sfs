@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from sfs_assistant.answer.cite import build_citations, transcribed_sources
-from sfs_assistant.answer.evidence import EvidenceRow, NamedProduct, find_evidence
+from sfs_assistant.answer.evidence import Evidence, NamedProduct, RegistryEntry, build_evidence, registry_entries
 from sfs_assistant.answer.prompt import build_messages
 from sfs_assistant.answer.schema import AnswerResult, Confidence, ContextDocument, ModelAnswer, Status
 from sfs_assistant.answer.verify import resolve_used_pages, unsupported_numbers
@@ -76,18 +77,22 @@ def _check_features(settings: Settings) -> None:
         )
 
 
-def evidence_rows(
+def evidence_for(
+    question: str,
     documents: Sequence[ContextDocument],
     settings: Settings,
     *,
     numbers: Sequence[str] = (),
     products: Sequence[NamedProduct] = (),
-) -> list[EvidenceRow]:
-    """Table rows that hold the article numbers or sized product codes the question names."""
-    return find_evidence(
+    registry: Mapping[tuple[str, str], RegistryEntry] | None = None,
+) -> Evidence:
+    """Registry lines and table rows for the article numbers and sized product codes the question names."""
+    return build_evidence(
         documents,
+        question=question,
         numbers=numbers,
         products=products,
+        registry=registry or {},
         code_headers=settings.registry.product_table_code_headers,
         number_headers=settings.registry.product_table_number_headers,
         fill_headers=settings.answer.evidence_fill_headers,
@@ -105,7 +110,7 @@ def generate(
     handoffs: Sequence[Handoff] | None = None,
     domain_notes: str | None = None,
     citation_required_note: bool = False,
-    evidence: Sequence[EvidenceRow] = (),
+    evidence: Evidence | None = None,
 ) -> tuple[ModelAnswer, dict[str, int], LLMResult]:
     """One answering call. Returns the model's reply, the short id map and the call's metrics.
 
@@ -151,11 +156,14 @@ def answer_question(
     domain_notes: str | None = None,
     numbers: Sequence[str] = (),
     products: Sequence[NamedProduct] = (),
+    index: Any | None = None,
 ) -> AnswerResult:
     """Generate, check citations and numbers, and build citations. Fills timings and token counts.
 
     `numbers` (article numbers as strings) and `products` (registry key, size, spelling in the
     question) are what the question names; they select the evidence rows (answer/evidence.py).
+    `index` (the search index) supplies the product registry for the registry lines; without it the
+    block has rows only.
 
     `timings["generate"]` covers the model calls (both, when the citation retry runs);
     `timings["verify"]` covers the checks and citation building. `llm_calls` counts gateway
@@ -164,7 +172,8 @@ def answer_question(
     _check_features(settings)
     handoffs = handoffs if handoffs is not None else load_handoffs()
     domain_notes = domain_notes if domain_notes is not None else load_domain_notes()
-    evidence = evidence_rows(documents, settings, numbers=numbers, products=products)
+    registry = registry_entries(index, settings.registry.article_number_doc_types) if index is not None else {}
+    evidence = evidence_for(question, documents, settings, numbers=numbers, products=products, registry=registry)
 
     llm_calls = 0
     prompt_tokens: int | None = None
