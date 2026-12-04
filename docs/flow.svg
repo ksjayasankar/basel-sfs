@@ -1247,7 +1247,7 @@ opened. The complete license is preserved in
         </g>
         <g data-graph-role="automatic-crossover" style="--step:15">
           <path data-graph-role="automatic-crossover-underlay" d="M 970 720 L 1040 720" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="rerank" data-edge-to="answer" data-edge-label="8 pages" data-edge-key="15" data-edge-id="rerank-answer" data-composition-points="970,720;1040,720" data-composition-crossover="halo" data-composition-independent="true" d="M 970 720 L 1040 720" class="a-emphasis" data-animate="edge" style="--step: 12;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="rerank" data-edge-to="answer" data-edge-label="pages, rows" data-edge-key="15" data-edge-id="rerank-answer" data-composition-points="970,720;1040,720" data-composition-crossover="halo" data-composition-independent="true" d="M 970 720 L 1040 720" class="a-emphasis" data-animate="edge" style="--step: 12;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:16">
           <path data-graph-role="automatic-crossover-underlay" d="M 1125 690 L 1125 430" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -1495,9 +1495,9 @@ opened. The complete license is preserved in
           <rect x="855.6" y="670" width="62.8" height="14" rx="3" class="c-mask"/>
           <text x="887" y="680" class="t-edge-default" font-size="10" font-weight="500" textLength="58.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">score pages</text>
         </g>
-        <g data-edge-from="rerank" data-edge-to="answer" data-edge-label="8 pages" data-edge-key="15" data-edge-id="rerank-answer">
-          <rect x="983.2" y="700" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="1005" y="710" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">8 pages</text>
+        <g data-edge-from="rerank" data-edge-to="answer" data-edge-label="pages, rows" data-edge-key="15" data-edge-id="rerank-answer">
+          <rect x="973.6" y="700" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="1005" y="710" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="58.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">pages, rows</text>
         </g>
         <g data-edge-from="answer" data-edge-to="apertus" data-edge-label="1 JSON call" data-edge-key="16" data-edge-id="answer-apertus">
           <rect x="1093.6" y="670" width="62.8" height="14" rx="3" class="c-mask"/>
