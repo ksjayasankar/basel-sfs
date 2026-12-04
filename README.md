@@ -101,6 +101,108 @@ The submission must:
 
 1. Click **Use this template** to create your own repository.
 
+## Run the SFS Product Knowledge Assistant
+
+The assistant answers questions about the SFS documents with one Apertus v1.5 call per question. Every answer names its sources (document and page), and it refuses or asks back when the documents do not hold the answer. The specification is `docs/PRD.md`, the architecture is `docs/flow.md`, the reasons behind each choice are in `docs/decisions.md`.
+
+You need Python 3.11 or newer (uv installs 3.12 from `.python-version`), [uv](https://docs.astral.sh/uv/), access to the Apertus gateway and the SFS document set. The documents, the extracted text and the index stay in `data/`, which git ignores. Never commit them.
+
+### 1. Install
+
+```bash
+uv sync
+cp .env.example .env
+```
+
+Fill in `.env`: `LLM_NAME`, `LLM_BASE_URL`, `LLM_API_KEY` for Apertus, and `MODEL_SERVER_URL`, `MODEL_SERVER_TOKEN` for the helper model server of step 2.
+
+Check the gateway:
+
+```bash
+uv run sfs smoke
+```
+
+### 2. Start the helper model server
+
+The search model (`google/embeddinggemma-2`) and the re-ranker (`Qwen/Qwen3-Reranker-4B` and `-0.6B`) run on one small server in `src/model_server/`. Both are open-weight models. Apertus stays the only model that writes answers.
+
+On a GPU (private Hugging Face Space, A10G; needs `HF_TOKEN` with the Write role in `.env`):
+
+```bash
+uv run python src/model_server/deploy_space.py
+```
+
+The script prints the value for `MODEL_SERVER_URL`. Running the server on a laptop is described in `src/model_server/README.md`. Check that it answers:
+
+```bash
+set -a; source .env; set +a
+uv run python src/model_server/check_server.py --url "$MODEL_SERVER_URL"
+```
+
+### 3. Build the index
+
+Put the SFS documents in `data/raw/`, with the folders as delivered. Then:
+
+```bash
+uv run sfs ingest
+```
+
+This reads every page (Docling), lets Apertus transcribe pages that have no usable text layer, labels every document, builds the product and article number registry and writes the index to `data/index/`. Each step keeps its results in `data/work/`, so a second run only does what is missing. Measured on 4 December 2026: 649 documents, 5,780 pages, 463 products, 789 article numbers; embedding all pages takes about 4 minutes on the A10G.
+
+To skip the build, copy `data/index/` (40 MB) and, for page previews, `data/work/page_images/` (885 MB) from a teammate over a private channel. They contain SFS content.
+
+### 4. Ask
+
+```bash
+uv run sfs ask "Bis zu welcher Länge gibt es die BS-6,1 und welche Materialnummer hat die 300 mm?"
+uv run sfs ask "..." --trace    # also shows which pages were searched and chosen
+uv run sfs ask "..." --json     # the full result as JSON
+```
+
+Questions can be in German, English, French or Italian. The answer comes in the language of the question.
+
+### 5. Answer a list of questions
+
+```bash
+uv run sfs batch questions.xlsx --out answers.xlsx
+```
+
+The input is XLSX, CSV or JSONL with a question column and an optional ID column. The output is written as XLSX and JSONL with `id`, `question`, `answer`, `sources`, `status`, `confidence` and `response_time_s`. Questions run one at a time, so the recorded times are honest. A failed question does not stop the run, and a second run continues where the first one stopped.
+
+### 6. Measure
+
+```bash
+uv run sfs eval --set train                  # 10 training questions, judged by Apertus
+uv run sfs eval --set extra                  # 10 more
+uv run sfs eval --set lookup                 # 80 table lookups made from the index, exact match, no judge
+uv run sfs eval --set train --flags reranker=Qwen/Qwen3-Reranker-0.6B,context_pages=6
+uv run sfs eval --compare RUN_A RUN_B        # two saved runs side by side, question by question
+uv run pytest -q                             # unit tests; they need no gateway, no server and no documents
+```
+
+Every run is saved under `data/eval/` with its settings. `--set test` is for the final measurement only; it is never used to tune prompts or code.
+
+### Use it from code (UI and API)
+
+```python
+from sfs_assistant.pipeline import default_pipeline
+
+pipeline = default_pipeline()   # loads the index and the clients once; safe to share between threads
+pipeline.warm_up()              # optional: the first question then pays no start-up cost
+result = pipeline.answer("What is the pack size of BS-6,1×300?")
+
+result.status            # "answer", "clarify", "not_documented" or "out_of_scope"
+result.answer            # text in the language of the question
+result.sources           # ["Product Sheet BS-6,1 | EN | V3.01, p. 2", ...]
+result.citations         # per source: doc_id, title, language, version, page, image
+result.confidence        # "high", "medium" or "low"
+result.response_time_s   # seconds, end to end
+result.timings           # seconds per stage
+result.model_dump()      # everything as a dict, ready for JSON
+```
+
+`citation.image` is the path of the page image relative to `data/work/`, or `None` when the page has no stored image. Settings live in `config/settings.yaml`; SFS wording lives in `config/glossary.yaml`, `config/handoffs.yaml` and `config/domain_notes.md`, not in code.
+
 ## License
 
 All Hack Apertus projects are open-sourced. Please check our Terms & Conditions for specific licensing details (6. What you build is open source): https://hackapertus.ch/terms-and-conditions
