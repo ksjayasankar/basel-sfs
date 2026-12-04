@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the pipeline is finished. Start the UI phase: build `sfs serve` with `POST /ask` and the Gradio page of PRD section 10, or connect a teammate's UI if the owner names one. No fixing before the UI works.
+**Next action:** review and commit the HTTP API (`sfs serve`) when its coder reports, then connect the teammate's UI. The owner still has to say where that UI code is (folder, branch or repository). No fixing before the UI works.
 
 Written 4 December 2026, 17:45. Updated 21:48: the pipeline is finished; the closing run is recorded below. Code freeze is Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -24,7 +24,7 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 | M5 Eval and batch | Done (`8f3e488`, `d0c5447`; batch checked 18:40) | `uv run sfs eval --set train` prints the metric table. `uv run sfs batch practice_set/SFS_training_set_10.xlsx --out data/batch/train_answers.xlsx` wrote XLSX and JSONL with all 7 required columns for 10 of 10 questions, 0 errors; a second run skipped all 10 stored results. Times in that run (median 29.5 s) are not response times: three jobs shared the gateway |
 | M6 Apertus reads image pages | Code committed (`6aadadf`). **Not passed** | Hand check of ten table cells: 1 of 10 right. The overview transcription is invented; scanned ETA load tables have wrong values. Prose pages are fine |
 | M7 Flag comparisons | Moved to the perfecting phase by the owner's order of work | First retrieval-only numbers exist (section "Retrieval measured without LLM calls"). Still to do: judged comparison runs, defaults updated |
-| M8 UI and API | Next phase, with the owner, after the pipeline is finished | `sfs serve` prints a clear "not built" message today. The code interface is in the README |
+| M8 UI and API | In progress: the HTTP API is being built here; the page comes from a teammate | The code interface is in the README |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
 | M10 Report, README run steps | README run steps are ours, after M4. Report is the teammates' | |
 
@@ -67,7 +67,9 @@ This session builds milestones M0 to M7. Teammates own M8 (UI and API), the tech
 
 ## Running now
 
-Nothing. No coder is running and nothing is uncommitted. `uv run pytest -q` gives 835 passed.
+UI phase, started 22:56. The owner's answer to "who provides the UI": a teammate's UI exists. Its code is not in this folder (no remote, no other branch, no new folder), so its location is still needed.
+
+One coder is building what any UI needs (report due about 40 minutes after 22:56): `src/sfs_assistant/api.py` with `POST /ask` (the `AnswerResult` as JSON plus an image address per cited page), `GET /page-image/...` addressed by document id and page, `GET /health`, CORS for local origins; the `serve` command in `cli.py`; a `serve` section in the settings; `tests/test_api.py`; an "HTTP API" part in the README. No Gradio page is built here.
 
 ## Closing run: the pipeline's baseline (4 December, 21:30 to 21:48)
 

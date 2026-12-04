@@ -1,10 +1,16 @@
 # Decisions
 
-**Next action:** tell me where the UI code is: a teammate's branch to connect, or shall we build the Gradio page here. About 1 minute.
+**Next action:** tell me where the teammate's UI code is (folder, branch or repository link). About 1 minute.
 
 **State:** step 6 of 7 done: the pipeline is finished and measured. Next: UI integration, then perfecting. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner). Baseline of the closing run: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds. Not passed: M6 (vision misreads tables; such pages are marked). Moved to perfecting: M7 and the response time.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## UI phase (4 Dec, 22:56)
+
+1. The browser page comes from a teammate; this repository provides the HTTP API behind `sfs serve`. Reason: the owner's answer when asked who provides the UI.
+2. Page images are addressed by document id and page number, never by a file path from the caller. Reason: the documents are confidential and the address must not reach any other file.
+3. The server listens on 127.0.0.1 unless started with `--host`. Reason: the same.
 
 ## Pipeline finished (4 Dec, 21:48)
 
@@ -157,4 +163,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** tell me where the UI code is. About 1 minute.
+**Next:** tell me where the teammate's UI code is. About 1 minute.
