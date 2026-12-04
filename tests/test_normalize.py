@@ -9,6 +9,7 @@ from sfs_assistant.retrieval.normalize import (
     generation_base,
     normalize_code,
     split_infix_variant,
+    split_size_after_letter,
     split_variant,
 )
 
@@ -54,6 +55,19 @@ def test_multiplication_sign_not_between_digits_is_dropped() -> None:
 
 def test_lower_case_x_in_a_name_stays_a_letter() -> None:
     assert normalize_code("Flex-50") == "FLEX50"
+
+
+@pytest.mark.parametrize(
+    "written", ["R50-LN×100", "r50-ln×100", "R50LN*100", "R50-LN∗100", "R50-LN × 100", "R50-LN x 100"]
+)
+def test_multiplication_after_a_letter_before_a_digit_becomes_x(written: str) -> None:
+    # Dropping the sign would glue the size onto the code ('R50LN100').
+    assert normalize_code(written) == "R50LNX100"
+
+
+def test_multiplication_after_a_letter_not_before_a_digit_is_dropped() -> None:
+    assert normalize_code("R50-LN×") == "R50LN"
+    assert normalize_code("R50-LN × mm") == "R50LNMM"
 
 
 # --- Unicode ----------------------------------------------------------------------
@@ -125,6 +139,8 @@ def test_empty_or_punctuation_only_gives_empty_key(written: str) -> None:
         "DT-4,8×60",
         "RP48n.",
         "FI-R-20×70n",
+        "R50-LN×100",
+        "R50LN*12,5",
         "ＢＳ－６，１",
         "Straße 4,5",
         "",
@@ -198,6 +214,36 @@ def test_split_infix_variant_after_normalize_of_written_code() -> None:
     assert split_variant("FIR20X70N") == ("FIR20X70N", None)
 
 
+# --- split_size_after_letter -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("R50LNX100", ("R50LN", "100")),
+        ("R50LNX12.5", ("R50LN", "12.5")),  # size with a decimal part
+        ("SP70DXX100", ("SP70DX", "100")),  # a code that ends in X keeps its X
+        # Ambiguous shapes split too; entities.find_products checks the registry and the written sign.
+        ("SX14", ("S", "14")),
+        ("FIX50", ("FI", "50")),
+        ("BS6.1X300", None),  # 'X' after a digit: that is split_variant's shape
+        ("R50LN", None),  # no size
+        ("R50LNX", None),  # no number after the X
+        ("X100", None),  # nothing before the size
+        ("R50LNX100N", None),  # letter after the size
+        ("", None),
+    ],
+)
+def test_split_size_after_letter(key: str, expected: tuple[str, str] | None) -> None:
+    assert split_size_after_letter(key) == expected
+
+
+def test_split_size_after_letter_after_normalize_of_written_code() -> None:
+    assert split_size_after_letter(normalize_code("R50-LN×100")) == ("R50LN", "100")
+    # split_variant needs a digit before the X, so it leaves this shape alone.
+    assert split_variant(normalize_code("R50-LN×100")) == ("R50LNX100", None)
+
+
 # --- generation_base ------------------------------------------------------------------
 
 
@@ -231,6 +277,8 @@ def test_generation_base(key: str, expected: tuple[str, str] | None) -> None:
         ("IF/IG-C-82×40", "100", "IF/IG-C-82×40×100"),
         ("FI-R-20", "70N", "FI-R-20×70N"),  # generation letter kept as given
         ("FI-R-20", "70n", "FI-R-20×70n"),
+        ("R50-LN", "100", "R50-LN×100"),  # code that ends in a letter
+        ("r50-ln", "12.5", "r50-ln×12.5"),
     ],
 )
 def test_display_variant(code: str, variant: str | None, expected: str) -> None:

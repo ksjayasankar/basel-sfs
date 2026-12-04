@@ -14,9 +14,10 @@ Match key rules, applied in this order:
    spaces, the non-breaking hyphen into a hyphen and full-width characters
    into ASCII.
 2. Uppercase.
-3. A multiplication sign (`×`, `*`, `∗`) between two digits becomes `X`.
+3. A multiplication sign (`×`, `*`, `∗`) followed by a digit becomes `X`
+   when a digit or a letter comes before it (`82×40`, `R50-LN×100`).
    Spaces around the sign are allowed (`82 × 40`). A lower-case `x`
-   between digits already became `X` in step 2.
+   already became `X` in step 2.
 4. A comma, point or underscore directly between two digits becomes a
    decimal point (`6,1` -> `6.1`).
 5. Every character that is not a letter, an ASCII digit or such a decimal
@@ -32,8 +33,10 @@ import unicodedata
 # Removed before NFKC, because NFKC expands '™' to 'TM' and '℠' to 'SM'.
 _TRADEMARK_SIGNS = str.maketrans("", "", "®™℠©")
 
-# Multiplication sign, ASCII asterisk and the asterisk operator, between digits.
-_TIMES_BETWEEN_DIGITS = re.compile(r"(?<=\d)\s*[×*∗]\s*(?=\d)")
+# Multiplication sign, ASCII asterisk and the asterisk operator, after a digit or
+# a letter and before a digit. After a letter it marks a size on a code that ends
+# in a letter ('R50-LN×100'); dropping it would glue the size onto the code.
+_TIMES_BEFORE_DIGIT = re.compile(r"(?<=[^\W_])\s*[×*∗]\s*(?=\d)")
 
 # Decimal separators written directly between two digits.
 _SEPARATOR_BETWEEN_DIGITS = re.compile(r"(?<=\d)[,._](?=\d)")
@@ -49,6 +52,9 @@ _TRAILING_SIZE = re.compile(r"^(?P<base>.*\d)X(?P<size>\d+(?:\.\d+)?)$")
 # Size written before a generation letter: 'FIR20X70N' is base 'FIR20', size 70, letter 'N'.
 _INFIX_SIZE = re.compile(r"^(?P<base>.*\d)X(?P<size>\d+(?:\.\d+)?)(?P<letter>[A-Z])$")
 
+# Size after a code that ends in a letter: 'R50LNX100' is base 'R50LN', size 100.
+_SIZE_AFTER_LETTER = re.compile(r"^(?P<base>.*[^\W\d_])X(?P<size>\d+(?:\.\d+)?)$")
+
 # A base key that ends in a digit, followed by one generation letter.
 _GENERATION_SUFFIX = re.compile(r"^(?P<base>.*\d)(?P<letter>[A-Z])$")
 
@@ -63,7 +69,7 @@ def normalize_code(text: str) -> str:
     """
     text = unicodedata.normalize("NFKC", text.translate(_TRADEMARK_SIGNS))
     text = text.upper()
-    text = _TIMES_BETWEEN_DIGITS.sub("X", text)
+    text = _TIMES_BEFORE_DIGIT.sub("X", text)
     text = _SEPARATOR_BETWEEN_DIGITS.sub(_DECIMAL_MARK, text)
     kept = [ch for ch in text if ch.isalpha() or ch in "0123456789" or ch == _DECIMAL_MARK]
     return "".join(kept).replace(_DECIMAL_MARK, ".")
@@ -112,6 +118,21 @@ def split_infix_variant(key: str) -> tuple[str, str, str] | None:
     if not any(ch.isalpha() for ch in base):
         return None
     return base, match.group("size"), match.group("letter")
+
+
+def split_size_after_letter(key: str) -> tuple[str, str] | None:
+    """Split a size off a key whose code part ends in a letter: 'R50LNX100' -> ('R50LN', '100'); else None.
+
+    The key must have the shape `<base ending in a letter>X<number>`, where the
+    number may have one decimal part. Because the letter `X` is also an
+    ordinary letter in codes, this shape is ambiguous: 'SX14' gives ('S', '14')
+    and 'FIX50' gives ('FI', '50'). The caller (`entities.find_products`) uses
+    the split only when the full key is unknown and the base is a known key.
+    """
+    match = _SIZE_AFTER_LETTER.match(key)
+    if match is None:
+        return None
+    return match.group("base"), match.group("size")
 
 
 def generation_base(key: str) -> tuple[str, str] | None:

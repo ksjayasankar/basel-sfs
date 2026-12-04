@@ -228,6 +228,153 @@ def test_infix_letter_of_unknown_generation_and_unknown_base_matches_nothing() -
     assert find_products("XY-30×70q", BOTH_GENERATIONS) == []
 
 
+# --- find_products: numbers after a code are not part of the size -------------------
+
+
+def test_numbers_after_a_sized_code_are_not_joined_into_the_size() -> None:
+    text = "BS-6,1×300 300 2156413"
+    mentions = find_products(text, KEYS)
+    assert mentions == [ProductMention("BS6.1", "300", "BS-6,1×300", 0, 10)]
+    assert find_article_numbers(text, {"2156413"}) == ["2156413"]
+
+
+def test_german_question_with_quantity_after_sized_code() -> None:
+    mentions = find_products("Gibt es BS-6,1×100 100 Stück pro Karton?", KEYS)
+    assert keys_and_variants(mentions) == [("BS6.1", "100")]
+    assert mentions[0].surface == "BS-6,1×100"
+
+
+def test_english_question_with_quantity_after_sized_code() -> None:
+    mentions = find_products("Is BS-6,1×100 100 pieces per box, or BS 6,1 x 300 50 pieces?", KEYS)
+    assert keys_and_variants(mentions) == [("BS6.1", "100"), ("BS6.1", "300")]
+    assert [m.surface for m in mentions] == ["BS-6,1×100", "BS 6,1 x 300"]
+
+
+def test_flattened_table_row_with_three_codes_and_their_numbers() -> None:
+    keys = KEYS | {"FIR20N", "R50LN"}
+    row = "BS-6,1×300 300 2156413 R50-LN×100 100 2156414 FI-R-20×70n 70 1814780"
+    mentions = find_products(row, keys)
+    assert keys_and_variants(mentions) == [("BS6.1", "300"), ("R50LN", "100"), ("FIR20N", "70")]
+    assert [m.surface for m in mentions] == ["BS-6,1×300", "R50-LN×100", "FI-R-20×70n"]
+    assert find_article_numbers(row, {"2156413", "2156414", "1814780"}) == ["2156413", "2156414", "1814780"]
+
+
+def test_code_without_size_followed_by_numbers_has_no_variant() -> None:
+    assert keys_and_variants(find_products("RP48N 100 1234567", KEYS)) == [("RP48N", None)]
+    assert keys_and_variants(find_products("BS-6,1 300 1234567", KEYS)) == [("BS6.1", None)]
+
+
+@pytest.mark.parametrize("written", ["BS-6,1×300 400", "BS-6,1×300-400", "BS-6,1×300 - 400", "BS-6,1×300/400"])
+def test_size_is_one_number_never_two(written: str) -> None:
+    mentions = find_products(written, KEYS)
+    assert keys_and_variants(mentions) == [("BS6.1", "300")]
+    assert mentions[0].surface == "BS-6,1×300"
+
+
+def test_decimal_size_still_joins() -> None:
+    assert keys_and_variants(find_products("BS-6,1×12,5 100", KEYS)) == [("BS6.1", "12.5")]
+
+
+def test_spaced_multiplication_between_numbers_still_joins() -> None:
+    mentions = find_products("IF/IG-C-82 × 40 × 100 200", KEYS)
+    assert keys_and_variants(mentions) == [("IFIGC82X40", "100")]
+    assert mentions[0].surface == "IF/IG-C-82 × 40 × 100"
+
+
+# A key whose spelling may hold two numbers separated by a space or a dash.
+SPACED_KEYS = frozenset({"AB1020", "E32025M6"})
+
+
+def test_known_key_with_a_space_between_numbers_matches_whole() -> None:
+    assert keys_and_variants(find_products("Gibt es AB 10 20?", SPACED_KEYS)) == [("AB1020", None)]
+    assert keys_and_variants(find_products("E320-25-M6 und E320 25 M6", SPACED_KEYS)) == [("E32025M6", None)]
+
+
+def test_known_key_with_a_space_between_numbers_plus_one_size() -> None:
+    mentions = find_products("AB 10 20×300 300 1234567", SPACED_KEYS)
+    assert keys_and_variants(mentions) == [("AB1020", "300")]
+    assert mentions[0].surface == "AB 10 20×300"
+
+
+def test_numbers_after_a_spaced_known_key_are_not_a_size() -> None:
+    mentions = find_products("AB 10 20 300", SPACED_KEYS)
+    assert keys_and_variants(mentions) == [("AB1020", None)]
+    assert mentions[0].surface == "AB 10 20"
+
+
+def test_numbers_across_a_space_never_form_a_size_of_a_shorter_key() -> None:
+    # 'AB10' plus a size would need the size '20' and '300' joined across spaces; there is no sign either.
+    assert keys_and_variants(find_products("AB 10 20 300", {"AB10"})) == [("AB10", None)]
+    assert keys_and_variants(find_products("AB 10×20 300", {"AB10"})) == [("AB10", "20")]
+
+
+# --- find_products: size after a code that ends in a letter ------------------------
+
+LETTER_KEYS = frozenset({"R50", "R50LN", "RP48N", "BS6.1", "SX", "SX14", "SP70D", "SP70DX", "HEX9X80", "HEX9"})
+
+
+@pytest.mark.parametrize(
+    "written", ["R50-LN×100", "R50-LN x 100", "R50-LN x100", "R50LN*100", "r50-ln×100", "R50-LN × 100"]
+)
+def test_size_after_code_ending_in_a_letter(written: str) -> None:
+    mentions = find_products(f"Artikelnummer für {written}?", LETTER_KEYS)
+    assert keys_and_variants(mentions) == [("R50LN", "100")]
+    assert mentions[0].surface == written
+
+
+def test_size_after_code_ending_in_a_letter_in_german_question() -> None:
+    mentions = find_products("Welche Artikelnummer hat R50-LN×100 und wie viele sind im Karton?", LETTER_KEYS)
+    assert keys_and_variants(mentions) == [("R50LN", "100")]
+
+
+def test_size_after_code_ending_in_a_letter_in_english_question() -> None:
+    mentions = find_products("Which drill bit fits R50-LN x 100 compared with RP48N×200 in 100 pcs?", LETTER_KEYS)
+    assert keys_and_variants(mentions) == [("R50LN", "100"), ("RP48N", "200")]
+    assert [m.surface for m in mentions] == ["R50-LN x 100", "RP48N×200"]
+
+
+def test_decimal_size_after_code_ending_in_a_letter() -> None:
+    assert keys_and_variants(find_products("R50-LN×12,5", LETTER_KEYS)) == [("R50LN", "12.5")]
+
+
+def test_size_after_letter_needs_a_known_base() -> None:
+    assert find_products("XY-LN×100", LETTER_KEYS) == []
+
+
+def test_numbers_after_a_letter_code_size_are_not_joined() -> None:
+    mentions = find_products("R50-LN x 100 100 Stück", LETTER_KEYS)
+    assert keys_and_variants(mentions) == [("R50LN", "100")]
+    assert mentions[0].surface == "R50-LN x 100"
+
+
+def test_known_key_ending_in_x_and_digits_wins() -> None:
+    # 'SX14' is a key; it is not 'S' plus a size, nor 'SX' plus a size.
+    assert keys_and_variants(find_products("SX14", LETTER_KEYS | {"S"})) == [("SX14", None)]
+    assert keys_and_variants(find_products("SX 14", LETTER_KEYS)) == [("SX14", None)]
+    assert keys_and_variants(find_products("SX14×100", LETTER_KEYS)) == [("SX14", "100")]
+    # A registered code that ends in a size stays whole even when its base is known.
+    assert keys_and_variants(find_products("HEX9×80", LETTER_KEYS)) == [("HEX9X80", None)]
+    assert keys_and_variants(find_products("HEX9×80×100", LETTER_KEYS)) == [("HEX9X80", "100")]
+
+
+def test_letter_x_inside_a_code_is_not_a_size_marker() -> None:
+    # 'SP-70-DX' is a key; its X is not the sign before a size of 'SP-70-D'.
+    assert keys_and_variants(find_products("SP-70-DX 100", LETTER_KEYS)) == [("SP70DX", None)]
+    assert find_products("SP-70-DX100", LETTER_KEYS) == []
+    assert keys_and_variants(find_products("SP-70-DX×100", LETTER_KEYS)) == [("SP70DX", "100")]
+    assert keys_and_variants(find_products("SP-70-DX x 100", LETTER_KEYS)) == [("SP70DX", "100")]
+    assert keys_and_variants(find_products("SP-70-D x 100", LETTER_KEYS)) == [("SP70D", "100")]
+
+
+def test_unknown_code_with_x_does_not_split_into_known_shorter_key() -> None:
+    # 'SX7' is unknown; 'S' is not a key and 'SX' has no written size sign.
+    assert find_products("SX7", LETTER_KEYS) == []
+
+
+def test_generation_letter_code_with_size_after_letter() -> None:
+    assert keys_and_variants(find_products("RP48n×100", LETTER_KEYS)) == [("RP48N", "100")]
+
+
 # --- find_article_numbers ----------------------------------------------------------
 
 

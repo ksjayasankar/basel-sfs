@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from sfs_assistant.retrieval.normalize import (
     normalize_code,
     split_infix_variant,
+    split_size_after_letter,
     split_variant,
 )
 
@@ -47,6 +48,14 @@ _CONNECTOR_GAP = re.compile(r"[ \t   /×*∗\-‐‑‒–—−]{1,3}")
 # A decimal separator joins two atoms only when it sits directly between digits.
 _DECIMAL_GAP = re.compile(r"[,._]")
 
+# Multiplication signs that may stand between two numbers of one code ('82 × 40').
+_TIMES_SIGNS = frozenset("×*∗")
+
+# The size marker before a trailing number, as written: a multiplication sign, or
+# a letter x that does not follow a letter directly. In 'SP-70-DX 100' the X is
+# part of the code, so it must not be read as a size marker after 'SP-70-D'.
+_WRITTEN_SIZE_MARKER = re.compile(r"(?:[×*∗]|(?<![^\W\d_])[xX])\s*\d+(?:[,._]\d+)?$")
+
 # Longest code we try to assemble, counted in atoms ('IF/IG-C-82×40×100' has 6).
 _MAX_ATOMS_PER_SPAN = 8
 
@@ -59,7 +68,21 @@ def _atoms_can_join(text: str, left: re.Match[str], right: re.Match[str]) -> boo
     return bool(_DECIMAL_GAP.fullmatch(gap)) and left.group()[-1].isdigit() and right.group()[0].isdigit()
 
 
-def _resolve_span(span_text: str, keys: Collection[str]) -> tuple[str, str | None] | None:
+def _separates_numbers(text: str, left: re.Match[str], right: re.Match[str]) -> bool:
+    """True when a gap between a digit and the next digit is neither a multiplication sign nor a decimal point.
+
+    Whitespace, a slash or a dash between two digits separates two numbers: in
+    running text and in table rows flattened to text ('BS-6,1×300 300 2156413'),
+    or in a range ('300-400'). Such a gap may sit inside a known code, but a
+    size is one number and must never span it.
+    """
+    if not (left.group()[-1].isdigit() and right.group()[0].isdigit()):
+        return False
+    gap = text[left.end() : right.start()]
+    return not _DECIMAL_GAP.fullmatch(gap) and not any(ch in _TIMES_SIGNS for ch in gap)
+
+
+def _resolve_span(span_text: str, keys: Collection[str], last_cut: int | None = None) -> tuple[str, str | None] | None:
     """Registry key and variant for a span, or None when the span is not a known product.
 
     Resolution order:
@@ -70,22 +93,44 @@ def _resolve_span(span_text: str, keys: Collection[str]) -> tuple[str, str | Non
        letter is known: 'FIR20N' with variant '70'.
     4. Same shape, but only the base is known: 'FIR20' with variant '70N', so
        the generation letter is kept and two generations are never merged.
+    5. A size follows a code that ends in a letter ('R50LNX100') and that code
+       is known: 'R50LN' with variant '100'. Last, because the letter 'X' is
+       also an ordinary letter in codes; steps 1 to 4 always win, and the
+       size marker must be written as a sign or as an 'x' that does not
+       follow a letter directly ('R50-LN x100', not 'R50-LNx100').
+
+    `last_cut` is the length of the key up to the last gap in the span that
+    separates two numbers (see `_separates_numbers`), or None when there is
+    none. Such a gap may lie inside a known key, but never inside a size: a
+    reading whose size starts before the cut is rejected.
     """
     key = normalize_code(span_text)
     if not key:
         return None
     if key in keys:
         return key, None
+
+    def base_covers_cut(base: str) -> bool:
+        return last_cut is None or last_cut <= len(base)
+
     base, variant = split_variant(key)
-    if variant is not None and base in keys:
+    if variant is not None and base in keys and base_covers_cut(base):
         return base, variant
     infix = split_infix_variant(key)
-    if infix is not None:
+    if infix is not None and base_covers_cut(infix[0]):
         infix_base, size, letter = infix
         if infix_base + letter in keys:
             return infix_base + letter, size
         if infix_base in keys:
             return infix_base, size + letter
+    after_letter = split_size_after_letter(key)
+    if (
+        after_letter is not None
+        and after_letter[0] in keys
+        and base_covers_cut(after_letter[0])
+        and _WRITTEN_SIZE_MARKER.search(span_text)
+    ):
+        return after_letter
     return None
 
 
@@ -94,9 +139,13 @@ def find_products(text: str, known_keys: Collection[str], *, max_products: int =
 
     Every span of one to eight consecutive atoms joined by code connectors is
     normalised and must equal a known key exactly, or a known key plus a size
-    (trailing, or written before a generation letter as in 'FI-R-20×70n';
-    see `_resolve_span`). There is no substring or fuzzy matching, so ordinary words
-    match only when they are a registry key. Where matches overlap, the longest
+    (trailing, after a code that ends in a letter as in 'R50-LN×100', or
+    written before a generation letter as in 'FI-R-20×70n'; see
+    `_resolve_span`). A size is one number: numbers separated by whitespace,
+    a slash or a dash are never joined into one size, so in
+    'BS-6,1×300 300 2156413' the size is '300' and the numbers after it are
+    not part of the mention. There is no substring or fuzzy matching, so
+    ordinary words match only when they are a registry key. Where matches overlap, the longest
     span wins (the earlier one on a tie). The same (key, variant) pair is
     returned once; the same product with two different sizes gives two
     mentions, because the size matters for table lookups.
@@ -112,19 +161,23 @@ def find_products(text: str, known_keys: Collection[str], *, max_products: int =
     candidates: list[ProductMention] = []
     for i, first in enumerate(atoms):
         last_index = i
+        last_cut: int | None = None
         while True:
             last = atoms[last_index]
-            resolved = _resolve_span(text[first.start() : last.end()], keys)
+            span_text = text[first.start() : last.end()]
+            resolved = _resolve_span(span_text, keys, last_cut)
             if resolved is not None:
                 key, variant = resolved
-                candidates.append(
-                    ProductMention(key, variant, text[first.start() : last.end()], first.start(), last.end())
-                )
+                candidates.append(ProductMention(key, variant, span_text, first.start(), last.end()))
             next_index = last_index + 1
             if next_index >= len(atoms) or next_index - i >= _MAX_ATOMS_PER_SPAN:
                 break
             if not _atoms_can_join(text, last, atoms[next_index]):
                 break
+            if _separates_numbers(text, last, atoms[next_index]):
+                # No normalisation rule acts across such a gap, so the key of the
+                # span so far is a prefix of every longer span's key.
+                last_cut = len(normalize_code(span_text))
             last_index = next_index
 
     # Longest first, then earliest; keep spans that do not overlap a kept one.
