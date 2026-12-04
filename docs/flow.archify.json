@@ -73,7 +73,7 @@
       "type": "backend",
       "label": "Read image pages",
       "sublabel": "ingest/vision.py",
-      "explanation": "PRD 7.2. A page with almost no extracted text, or a file listed under vision_always in config/sources.yaml, is sent to Apertus as an image and transcribed to Markdown. Results are cached by image hash.",
+      "explanation": "PRD 7.2. A page without usable native text (too little or garbled), or a file listed under vision_always in config/sources.yaml, is sent to Apertus as an image and transcribed to Markdown. Native text wins wherever it is usable. Pages that rely on a transcription are marked, because vision misreads tables.",
       "pos": [
         250,
         260
@@ -103,7 +103,7 @@
       "type": "backend",
       "label": "Registry and index build",
       "sublabel": "registry.py, build_index.py",
-      "explanation": "PRD 7.4 to 7.6. Builds the product list from file names, product range tables and labels, with article numbers. Puts one identity line on every page, embeds every page through the model server and writes the index.",
+      "explanation": "PRD 7.4 to 7.6. Builds the product list from file names, product range tables and labels, with one article number per product and size; when documents disagree the product sheet wins. Records which documents are a product's own. Puts one identity line on every page, embeds every page through the model server and writes the index.",
       "pos": [
         250,
         480
@@ -148,7 +148,7 @@
       "type": "backend",
       "label": "Search",
       "sublabel": "retrieval/search.py",
-      "explanation": "PRD 9.2. Three pools: pages linked to each product found, pages that contain an exact article number, and a broad pool that merges vector search and BM25 with reciprocal rank fusion.",
+      "explanation": "PRD 9.2. Three pools: pages linked to each product found, pages that contain an exact article number, and a broad pool that merges vector search and BM25 with reciprocal rank fusion. A pool also carries the page the registry read a named number or size from, and the pages of a named product's own data sheet.",
       "pos": [
         540,
         690
@@ -163,7 +163,7 @@
       "type": "backend",
       "label": "Re-rank, pick pages",
       "sublabel": "rerank.py, context.py",
-      "explanation": "PRD 9.3. Each pool is re-ranked on its own. The top pages of every product and number pool are guaranteed, the broad pool fills the rest up to 8 pages, a short document is included whole, and the context is capped at 12,000 tokens.",
+      "explanation": "PRD 9.3. Each pool is re-ranked on its own. Taken first: the registry's page for a named article number or size, then the best page of each named product's own data sheet, then the top pages of every product and number pool. The broad pool fills up to 8 pages, a short document is included whole, and the context is capped at 12,000 tokens.",
       "pos": [
         790,
         690
@@ -178,7 +178,7 @@
       "type": "backend",
       "label": "Answer and check",
       "sublabel": "answer/, one Apertus call",
-      "explanation": "PRD 9.4 and 9.5. One Apertus call returns JSON with status (answer, not_documented, out_of_scope, clarify), the answer and the pages used. The code then drops citations that were not in the context, checks every number against the cited pages and formats the citations.",
+      "explanation": "PRD 9.4 and 9.5. Table rows for an article number or sized code named in the question are found in code and shown before the pages. One Apertus call returns JSON: short reasoning, status (answer, not_documented, out_of_scope, clarify), the answer and the pages used. The code then drops citations that were not in the context, checks every number against the cited pages and formats the citations.",
       "pos": [
         1040,
         690
@@ -193,7 +193,7 @@
       "type": "backend",
       "label": "Eval and batch",
       "sublabel": "eval/, batch.py",
-      "explanation": "PRD 10 and 11. The batch runner answers a file of questions one at a time and writes XLSX and JSONL. The eval harness scores a practice set: status, must-have facts, must-not-say items, source match, language and response time.",
+      "explanation": "PRD 10 and 11. The batch runner answers a file of questions one at a time and writes XLSX and JSONL. The eval harness scores a practice set: status, must-have facts, must-not-say items, source match, language and response time. The lookup check makes 80 table lookups from the index and scores them by exact match, without a judge.",
       "pos": [
         40,
         810
@@ -388,7 +388,7 @@
       "id": "rerank-answer",
       "from": "rerank",
       "to": "answer",
-      "label": "8 pages",
+      "label": "pages, rows",
       "variant": "emphasis",
       "fromSide": "right",
       "toSide": "left"
