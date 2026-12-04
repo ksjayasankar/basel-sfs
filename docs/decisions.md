@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** put a Hugging Face Write token in `.env` as `HF_TOKEN=hf_...`. About 2 minutes. The GPU server cannot be created without it.
+**Next action:** open [flow.md](flow.md) to see the architecture picture. About 2 minutes.
 
-**State:** step 3 of 6 running. Done and committed: M0 (gateway), M2 on the laptop (model server), the answering step, the eval harness and batch runner, [flow.md](flow.md). Running: parse (648 of 651 files done), labels, registry, index, search. About 60 minutes until the first real answer. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
+**State:** step 3 of 6 running. Done and committed: M0 (gateway), M1 (parse), M2 (model server, now on the GPU), M3 (registry and first index), the answering step, the eval harness and batch runner, [flow.md](flow.md). Running: last vision pages and labels, three fixes from review, search. Then the full index rebuild on the GPU and the first real answer, about 45 minutes. Steps: 1 scaffold, 2 foundation, 3 parsing and index, 4 answering, 5 eval and batch, 6 vision pages and flag comparisons.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## GPU server and review fixes (4 Dec, 17:41)
+
+1. The model server runs as a private Hugging Face Space on an A10G (`a10g-small`, sleeps after 30 idle minutes). Reason: the team's choice. M2 passed there: a German question ranks the matching English passage first, by embedding and by both re-rankers.
+2. Measured on the GPU: one query embedding 0.3 s; re-ranking 30 pages of about 1,000 tokens takes 6.1 s with the 4B model and 1.9 s with the 0.6B. So the PRD pool sizes with the 4B break the 5 second target. Pool sizes, page length and re-ranker are compared in M7 before any default changes.
+3. The Space is created with its GPU in the same call. Reason: a Docker Space on free hardware was refused (HTTP 402) without a PRO account.
+4. The full index is rebuilt on the GPU with an empty embedding cache. Reason: the first 3,814 vectors came from the laptop in another number format; one index should come from one server.
+5. Tool and accessory items with a name of several words become registry products when their table row has an article number. Reason: found in review, 37 such rows had numbers that no question could reach through the number index.
 
 ## Eval scoring and batch behaviour (4 Dec, 16:55)
 
@@ -80,4 +88,4 @@ Each line is one decision and its reason. Newest group first. Five lines per gro
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** add `HF_TOKEN=hf_...` (Write) to `.env`. About 2 minutes.
+**Next:** open [flow.md](flow.md). About 2 minutes.
