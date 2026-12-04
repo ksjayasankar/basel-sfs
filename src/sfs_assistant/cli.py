@@ -211,12 +211,15 @@ def eval_command(
         bool, typer.Option("--compare", help="Compare saved runs side by side: sfs eval --compare RUN [RUN ...]. No RUN: all.")
     ] = False,
     list_: Annotated[bool, typer.Option("--list", help="List the saved runs.")] = False,
+    rescore: Annotated[
+        str | None, typer.Option("--rescore", help="Score a saved run again from its answers and verdicts; no Apertus call.")
+    ] = None,
     runs: Annotated[list[str] | None, typer.Argument(help="Runs for --compare: names, unique name prefixes or paths.")] = None,
 ) -> None:
     """Evaluate on a practice set and save the run, or list and compare saved runs (PRD section 11)."""
     from sfs_assistant.eval.judge import Judge
     from sfs_assistant.eval.report import compare_runs, format_run_list, list_runs, resolve_run
-    from sfs_assistant.eval.run_eval import load_eval_items, run_eval
+    from sfs_assistant.eval.run_eval import RescoreError, check_file_names, load_eval_items, rescore_run, run_eval
 
     try:
         settings = load_settings()
@@ -238,6 +241,30 @@ def eval_command(
             typer.echo("No saved eval runs to compare.")
             return
         typer.echo(compare_runs(paths))
+        return
+    if rescore is not None:
+        from sfs_assistant.eval.run_eval import AnsweredQuestion
+        from sfs_assistant.store import Index, IndexStoreError
+
+        try:
+            run_dir = resolve_run(rescore, eval_root)
+            index = Index.open(settings.paths.index, settings)
+            answers_path = run_dir / "answers.jsonl"
+            answered = [
+                AnsweredQuestion.model_validate_json(line)
+                for line in (answers_path.read_text(encoding="utf-8").splitlines() if answers_path.is_file() else [])
+                if line.strip()
+            ]
+            check_file_names(answered, {doc_id: doc.title for doc_id, doc in index.docs.items()})
+            rescore_run(
+                run_dir,
+                settings=settings,
+                file_names={doc_id: doc.file_name for doc_id, doc in index.docs.items()},
+                echo=typer.echo,
+            )
+        except (ValueError, RescoreError, IndexStoreError, ConfigError) as error:
+            typer.echo(str(error), err=True)
+            raise typer.Exit(code=1) from None
         return
     if runs:
         typer.echo("Run names are only used with --compare.", err=True)
@@ -278,6 +305,10 @@ def eval_command(
             warm_up=pipeline.warm_up,
             test_run=set_ is EvalSet.test,
             echo=typer.echo,
+            # Read after the answers, when the pipeline has its index loaded.
+            file_names=(lambda: {doc_id: doc.file_name for doc_id, doc in pipeline.index.docs.items()})
+            if hasattr(type(pipeline), "index")
+            else None,
         )
     except KeyboardInterrupt:
         typer.echo("Stopped. Answers finished so far are in the run directory's answers.jsonl.", err=True)

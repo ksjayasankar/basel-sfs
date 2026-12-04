@@ -614,3 +614,142 @@ def test_cli_eval_without_pipeline_says_so(tmp_path: Path, fake_env: None, monke
     outcome = CliRunner().invoke(cli.app, ["eval", "--set", "train"])
     assert outcome.exit_code == 2
     assert "pipeline cannot be loaded" in outcome.output
+
+
+# --------------------------------------------------------------------------- document names (label title or file name)
+
+from sfs_assistant.eval.run_eval import (  # noqa: E402
+    CandidateDoc,
+    RescoreError,
+    check_file_names,
+    names_match,
+    reference_matches,
+    rescore_run,
+)
+
+# Invented names in the patterns of the data: label titles, and file names whose parts come in another order.
+SHEET_FILE = "XY-6.1_Product Sheet_EN_V3.01.pdf"
+SHEET_S_FILE = "XY-S-6.1_Product Sheet_EN_V3.01.pdf"
+DOP_FILE = "XY-6,1_Declaration of Performance.pdf"
+CERT_FILE = "FM CoC_1234567_20220606_XY-6,1.pdf"
+OVERVIEW_FILE = "System and Product Overview_RF fixing systems_EN_V4.01.pdf"
+BOARD_FILE = "2026_01_06 Board drilling advice_Acme_Stonepanel_en.pdf"
+APPROVAL_FILE = "ETA 21-0042-v2-2026-04-14.pdf"
+
+
+def doc(title: str, file_name: str | None, page: int = 1, language: str | None = "en", version: str | None = None) -> CandidateDoc:
+    return CandidateDoc(doc_id=1, title=title, file_name=file_name, page=page, language=language, version=version)
+
+
+def ref(raw: str):  # type: ignore[no-untyped-def]
+    parsed = parse_source_of_truth(raw)
+    assert parsed.kind == "pages", parsed
+    return parsed.refs[0]
+
+
+def test_expected_name_matches_the_file_name_in_another_order() -> None:
+    expected = ref("Product Sheet XY-6,1 | EN | V3.01, S. 2")
+    assert reference_matches(expected, doc("XY-6,1", SHEET_FILE, version="V3.01"))  # label title alone does not say "Product Sheet"
+    assert not names_match("Product Sheet XY-6,1", "XY-6,1")
+    assert names_match("Product Sheet XY-6,1", "XY-6.1_Product Sheet_EN_V3.01")
+
+
+@pytest.mark.parametrize(
+    ("title", "file_name"),
+    [
+        ("XY-S-6,1", SHEET_S_FILE),  # a different product whose code contains the expected one
+        ("XY-6,1 Declaration of Performance", DOP_FILE),  # same product, another kind of document
+        ("FM CoC_1234567_20220606_XY-6,1", CERT_FILE),  # same product, a certificate
+    ],
+)
+def test_product_sheet_does_not_match_other_documents_of_the_code(title: str, file_name: str) -> None:
+    assert not reference_matches(ref("Product Sheet XY-6,1 | EN | V3.01, S. 2"), doc(title, file_name))
+
+
+def test_kind_of_document_words_are_kept() -> None:
+    assert names_match("XY-6,1 Declaration of Performance", "XY-6,1_Declaration of Performance")
+    assert not names_match("XY-6,1 Declaration of Performance", "XY-6.1_Product Sheet_EN_V3.01")
+
+
+def test_file_stem_with_underscores_language_and_date() -> None:
+    expected = ref("Board drilling advice_Acme_Stonepanel_en, 06.01.2026, S. 2")
+    assert reference_matches(expected, doc("Board drilling advice Acme Stonepanel", BOARD_FILE, page=2))
+    assert not reference_matches(expected, doc("Board drilling advice", "2026_01_06 Board drilling advice_Other_Panel_en.pdf"))
+
+
+def test_overview_title_matches_its_file_name() -> None:
+    expected = ref("System and Product Overview_RF fixing systems | EN | V4.01, p. 1")
+    assert reference_matches(expected, doc("System and Product Overview", OVERVIEW_FILE, version="V4.01"))
+    assert names_match("System and Product Overview", "System & Product Overview")
+
+
+def test_codes_are_compared_whole_in_any_spelling() -> None:
+    assert names_match("Approval 21-0042", "Approval 21/0042-v2")  # a "-v2" ending is a version, not part of the code
+    assert names_match("ETA 21-0042", Path(APPROVAL_FILE).stem)
+    assert names_match("XY-6,1 Sheet", "xy 6_1 sheet")  # a word before a code may be read together with it
+    assert not names_match("XY-6,1 Sheet", "XY-6,12 Sheet")
+    assert not names_match("XY-6,1 Sheet", "AXY-6,1 Sheet")
+
+
+def test_language_and_version_break_ties_when_both_sides_state_them() -> None:
+    expected = ref("Product Sheet XY-6,1 | EN | V3.01, S. 2")
+    assert not reference_matches(expected, doc("Product Sheet XY-6,1", None, language="de"))
+    assert not reference_matches(expected, doc("Product Sheet XY-6,1", None, version="V2.00"))
+    assert reference_matches(expected, doc("Product Sheet XY-6,1", None, language=None, version=None))
+    assert reference_matches(expected, doc("Product Sheet XY-6,1", None, version="V3.01.0"))
+
+
+def test_glossary_terms_translate_kind_words() -> None:
+    glossary = {"de": {"produktdatenblatt": ["product sheet"]}}
+    assert names_match("Produktdatenblatt XY-6,1", "XY-6.1_Product Sheet_EN_V3.01", glossary)
+    assert not names_match("Produktdatenblatt XY-6,1", "XY-6.1_Product Sheet_EN_V3.01")
+    assert not names_match("Produktdatenblatt XY-6,1", "XY-6,1_Declaration of Performance", glossary)
+
+
+def test_scores_use_file_names_and_save_them() -> None:
+    parsed = parse_source_of_truth("Product Sheet XY-6,1 | EN | V3.01, S. 2")
+    cited = [Citation(doc_id=7, title="XY-6,1", language="en", version="V3.01", page=2, text="XY-6,1 | EN | V3.01, p. 2")]
+    without = score_sources(parsed, cited, failed=False)
+    assert without.doc_match is False
+    score = score_sources(parsed, cited, failed=False, file_names={7: SHEET_FILE})
+    assert (score.doc_match, score.page_match) == (True, True)
+    assert score.cited_docs[0]["file_name"] == SHEET_FILE
+    retrieved = [RetrievedPage(doc_id=7, title="XY-6,1", page=2, language="en", version="V3.01"),
+                 RetrievedPage(doc_id=8, title="XY-S-6,1", page=2, language="en", version="V3.01")]  # fmt: skip
+    hit = score_retrieval(parsed, retrieved, file_names={7: SHEET_FILE, 8: SHEET_S_FILE})
+    assert (hit.doc_in_context, hit.pages_in_context) == (True, 1)
+    assert [d["file_name"] for d in hit.docs] == [SHEET_FILE, SHEET_S_FILE]
+    # A saved run is read without the index: the file name stored in the record is used.
+    assert score_retrieval(parsed, hit.docs).pages_in_context == 1
+
+
+def test_rescore_uses_file_names_without_calling_apertus(tmp_path: Path, settings: Settings) -> None:
+    rows = [dict(TRAIN_ROWS[0], **{"Source of truth": "Product Sheet XY-6,1 | EN | V1.0, S. 2"})]
+    set_path = write_set(tmp_path / "train.jsonl", rows)
+    items = load_eval_items(set_path)
+
+    def answer(question: str) -> AnswerResult:
+        return ANSWERS[question].model_copy(update={
+            "citations": [Citation(doc_id=7, title="XY-6,1", language="en", version="V1.0", page=2, text="XY-6,1, p. 2")],
+            "retrieved": [RetrievedPage(doc_id=7, title="XY-6,1", page=2, language="en")],
+        })  # fmt: skip
+
+    client = FakeJudgeClient()
+    run = run_eval(set_name="train", items=items, answer_fn=answer, judge=make_judge(tmp_path, client), settings=settings,
+                   flags=None, out_root=tmp_path / "eval", set_path=set_path, echo=lambda _: None)  # fmt: skip
+    assert run.rows[0]["source"]["doc_match"] is False  # no file names known when the run was made
+    calls = client.calls
+
+    again = rescore_run(run.run_dir, settings=settings, file_names={7: SHEET_FILE.replace("V3.01", "V1.0")}, echo=lambda _: None)
+    assert client.calls == calls
+    assert again.rows[0]["source"]["page_match"] is True and again.rows[0]["retrieval"]["page_in_context"] is True
+    assert again.rows[0]["must_have"] == run.rows[0]["must_have"]  # verdicts are reused
+    assert (run.run_dir / "metrics.jsonl.before-rescore").is_file()
+    assert json.loads((run.run_dir / "summary.json").read_text())["source"]["page"]["hit"] == 1
+
+
+def test_rescore_refuses_a_rebuilt_index() -> None:
+    answered = [AnsweredQuestion(id="A", response_time_s=1.0, result=result("q", "answer", "a", [citation("Sheet A", 2, doc_id=3)]))]
+    check_file_names(answered, {3: "Sheet A"})
+    with pytest.raises(RescoreError, match="rebuilt"):
+        check_file_names(answered, {3: "Another document"})

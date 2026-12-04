@@ -16,7 +16,7 @@ import json
 import re
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -25,11 +25,12 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from sfs_assistant.answer.schema import AnswerResult, Citation
-from sfs_assistant.config import Settings, base_dir
+from sfs_assistant.config import Settings, base_dir, load_glossary
 from sfs_assistant.eval.judge import PROMPT_VERSION, Judge, JudgeTask, Verdict
 from sfs_assistant.eval.report import format_console, summarize, write_summary_md
 from sfs_assistant.retrieval.entities import detect_language
 from sfs_assistant.retrieval.normalize import normalize_code
+from sfs_assistant.store import word_tokens
 
 AnswerFn = Callable[[str], AnswerResult]
 Echo = Callable[[str], None]
@@ -299,35 +300,159 @@ def parse_bracket_sources(text: str) -> ParsedSource:
     return ParsedSource(raw=text, kind="pages", refs=refs)
 
 
-def _title_tokens(title: str) -> list[str]:
-    # An underscore between words is a space; between digits it is a decimal mark ("BS-6_1").
-    spaced = re.sub(r"(?<!\d)_|_(?!\d)", " ", title)
-    return [key for key in (normalize_code(word) for word in spaced.split()) if key]
+# --- document names ----------------------------------------------------------
+#
+# Expected sources name a document by its label title or by its file name, with the parts in any
+# order ("Product Sheet BS-6,1" for the file "BS-6.1_Product Sheet_EN_V3.01.pdf"). A name is split
+# into chunks at spaces, at "&" (read as "and") and at underscores that are not between digits
+# (between digits an underscore is a decimal mark, "BS-6_1"). Each chunk is one of:
+#   - a version ("V3.01", or a "-v2" ending of a code chunk, with any date after it): left out of the name;
+#   - a code, when it holds a digit: compared whole, as its product-code match key
+#     (`normalize.normalize_code`), so "BS-6,1" = "bs-6.1" = "BS-6_1" but never "BS-S-6,1" or "BS-6";
+#   - words otherwise: lower-case word tokens (`store.word_tokens`), so case, hyphens and accents
+#     inside words do not matter.
+# A word chunk directly before a code chunk may also be read together with it ("XY 6,1" = "XY-6,1").
+#
+# Rule: the expected name matches a candidate name when every expected code is a code of the
+# candidate and every expected word is a word of the candidate (or, through the glossary, all words
+# of one of its English terms are). The candidate may have more words and codes. Words that name
+# the kind of document ("product sheet", "declaration of performance") are words like any other,
+# so "Product Sheet BS-6,1" matches neither the BS-6,1 declaration of performance nor its certificate.
+
+_VERSION_CHUNK = re.compile(r"(?:v|version)\d+(?:\.\d+)*[a-z]?", re.IGNORECASE)
+# A code chunk ending in a version, possibly followed by a date: "21/0042-v2", "21-0042-v2-2026-04-14".
+_VERSION_SUFFIX = re.compile(r"(.*\d.*?)[-_](?:v|version)\d+(?:\.\d+)*[a-z]?(?:[-_.]\d+)*", re.IGNORECASE)
+_EDGE_PUNCTUATION = re.compile(r"^[^\w]+|[^\w]+$")
+_DIGIT = re.compile(r"\d")
+
+
+def _name_chunks(name: str) -> list[str]:
+    text = re.sub(r"(?<!\d)_|_(?!\d)", " ", name.replace("&", " and "))
+    chunks: list[str] = []
+    for raw in text.split():
+        chunk = _EDGE_PUNCTUATION.sub("", raw)
+        suffix = _VERSION_SUFFIX.fullmatch(chunk)
+        if suffix is not None:
+            chunk = suffix.group(1)
+        if chunk and not _VERSION_CHUNK.fullmatch(chunk):
+            chunks.append(chunk)
+    return chunks
+
+
+@dataclass(frozen=True)
+class _NameParts:
+    words: frozenset[str]
+    codes: frozenset[str]  # single code chunks and word-plus-code pairs, as match keys
+
+    @classmethod
+    def of(cls, name: str) -> _NameParts:
+        chunks = _name_chunks(name)
+        words: set[str] = set()
+        codes: set[str] = set()
+        for position, chunk in enumerate(chunks):
+            if not _DIGIT.search(chunk):
+                words.update(word_tokens(chunk))
+                continue
+            codes.add(normalize_code(chunk))
+            if position > 0 and not _DIGIT.search(chunks[position - 1]):
+                codes.add(normalize_code(f"{chunks[position - 1]}-{chunk}"))
+        codes.discard("")
+        return cls(frozenset(words), frozenset(codes))
+
+
+def _flat_glossary(glossary: Mapping[str, Mapping[str, Sequence[str]]] | None) -> dict[str, list[list[str]]]:
+    """{single-word term: [word tokens of each English term]} over all languages of the glossary."""
+    flat: dict[str, list[list[str]]] = {}
+    for terms in (glossary or {}).values():
+        for term, english in terms.items():
+            tokens = word_tokens(term)
+            if len(tokens) == 1:
+                flat.setdefault(tokens[0], []).extend(word_tokens(e) for e in english)
+    return flat
+
+
+def names_match(expected: str, candidate: str, glossary: Mapping[str, Mapping[str, Sequence[str]]] | None = None) -> bool:
+    """True when the expected document name matches the candidate name (rule in the comment above)."""
+    chunks = _name_chunks(expected)
+    have = _NameParts.of(candidate)
+    if not chunks or (not have.words and not have.codes):
+        return False
+    joined: set[int] = set()  # word chunks read together with the code after them
+    for position, chunk in enumerate(chunks):
+        if not _DIGIT.search(chunk):
+            continue
+        if normalize_code(chunk) in have.codes:
+            continue
+        previous = chunks[position - 1] if position > 0 else ""
+        if previous and not _DIGIT.search(previous) and normalize_code(f"{previous}-{chunk}") in have.codes:
+            joined.add(position - 1)
+            continue
+        return False
+    words = {w for position, chunk in enumerate(chunks) if not _DIGIT.search(chunk) and position not in joined
+             for w in word_tokens(chunk)}  # fmt: skip
+    missing = words - have.words
+    if not missing:
+        return True
+    flat = _flat_glossary(glossary)
+    return all(any(alt and set(alt) <= have.words for alt in flat.get(word, [])) for word in missing)
 
 
 def titles_match(expected: str, cited: str) -> bool:
-    """True when the expected title equals the cited title, or appears in it on word boundaries.
+    """`names_match` without a glossary; kept for callers that compare two titles."""
+    return names_match(expected, cited)
 
-    Both are compared as product-code match keys ('BS-6,1' = 'BS 6.1' = 'BS-6_1'), so case,
-    punctuation, underscores and spacing do not matter. 'Product Sheet BS-6' does not match
-    'Product Sheet BS-6,1', because the match must end on a word boundary of the cited title.
-    """
-    wanted = "".join(_title_tokens(expected))
-    tokens = _title_tokens(cited)
-    if not wanted or not tokens:
+
+def _version_key(version: str | None) -> tuple[str, ...] | None:
+    """The version number's parts without trailing zero parts: 'V1' = 'V1.0', 'V3.01' differs from 'V3.1'."""
+    match = re.search(r"\d+(?:\.\d+)*", version or "")
+    if match is None:
+        return None
+    parts = match.group(0).split(".")
+    while len(parts) > 1 and int(parts[-1]) == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+@dataclass(frozen=True)
+class CandidateDoc:
+    """A cited or retrieved page with what the source match needs; saved in metrics.jsonl."""
+
+    doc_id: int | None
+    title: str
+    file_name: str | None
+    page: int | None
+    language: str | None = None
+    version: str | None = None
+
+    def record(self) -> dict[str, Any]:
+        return {"doc_id": self.doc_id, "title": self.title, "file_name": self.file_name, "page": self.page,
+                "language": self.language, "version": self.version}  # fmt: skip
+
+
+def reference_matches(
+    ref: SourceRef, doc: CandidateDoc, glossary: Mapping[str, Mapping[str, Sequence[str]]] | None = None
+) -> bool:
+    """The expected document is this document: its name matches the label title or the file name
+    (without extension), and a language or version that both sides state is the same."""
+    stem = Path(doc.file_name).stem if doc.file_name else ""
+    if not (names_match(ref.title, doc.title, glossary) or (stem and names_match(ref.title, stem, glossary))):
         return False
-    have = "".join(tokens)
-    boundaries = {0}
-    offset = 0
-    for token in tokens:
-        offset += len(token)
-        boundaries.add(offset)
-    start = have.find(wanted)
-    while start != -1:
-        if start in boundaries and start + len(wanted) in boundaries:
-            return True
-        start = have.find(wanted, start + 1)
-    return False
+    if ref.language and doc.language and ref.language.lower() != doc.language.lower():
+        return False
+    want, have = _version_key(ref.version), _version_key(doc.version)
+    return not (want and have and want != have)
+
+
+FileNames = Mapping[int, str]
+
+
+def _candidate(page: Any, file_names: FileNames | None) -> CandidateDoc:
+    """CandidateDoc from a Citation, a RetrievedPage or a saved dict; the file name from `file_names` by doc_id."""
+    get = page.get if isinstance(page, dict) else (lambda key, default=None: getattr(page, key, default))
+    doc_id = get("doc_id")
+    file_name = get("file_name") or (file_names.get(doc_id) if file_names is not None and doc_id is not None else None)
+    return CandidateDoc(doc_id=doc_id, title=str(get("title") or ""), file_name=file_name, page=get("page"),
+                        language=get("language"), version=get("version"))  # fmt: skip
 
 
 class SourceScore(BaseModel):
@@ -339,23 +464,33 @@ class SourceScore(BaseModel):
     pages_expected: int | None = None
     no_source_ok: bool | None = None  # rows that expect no source: cited nothing (or only the optional pages)
     cited: list[str] = []
+    cited_docs: list[dict[str, Any]] = []  # title, file name, page, language, version of each citation
 
 
-def score_sources(parsed: ParsedSource, citations: Sequence[Citation], *, failed: bool) -> SourceScore:
-    """Compare the expected sources with the assistant's citations.
+def score_sources(
+    parsed: ParsedSource,
+    citations: Sequence[Citation],
+    *,
+    failed: bool,
+    file_names: FileNames | None = None,
+    glossary: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
+) -> SourceScore:
+    """Compare the expected sources with the assistant's citations (`reference_matches`).
 
     `failed` is set when the answering call raised: every applicable source metric is then False.
+    `file_names` maps doc_id to the document's file name, so a source named by its file matches.
     """
     cited = [citation.text for citation in citations]
-    score = SourceScore(kind=parsed.kind, parsed=parsed.display(), cited=cited)
+    docs = [_candidate(citation, file_names) for citation in citations]
+    score = SourceScore(kind=parsed.kind, parsed=parsed.display(), cited=cited, cited_docs=[d.record() for d in docs])
     if parsed.kind == "not_parsed":
         return score
 
     def doc_hit(ref: SourceRef) -> bool:
-        return any(titles_match(ref.title, citation.title) for citation in citations)
+        return any(reference_matches(ref, doc, glossary) for doc in docs)
 
     def page_hit(ref: SourceRef, page: int) -> bool:
-        return any(titles_match(ref.title, citation.title) and citation.page == page for citation in citations)
+        return any(reference_matches(ref, doc, glossary) and doc.page == page for doc in docs)
 
     pairs = [(ref, page) for ref in parsed.refs for page in ref.pages]
     if parsed.kind == "pages":
@@ -374,8 +509,7 @@ def score_sources(parsed: ParsedSource, citations: Sequence[Citation], *, failed
         score.no_source_ok = not citations
     else:  # optional: citing nothing is right, and so is citing only the named pages
         score.no_source_ok = all(
-            any(titles_match(ref.title, citation.title) and citation.page in ref.pages for ref in parsed.refs)
-            for citation in citations
+            any(reference_matches(ref, doc, glossary) and doc.page in ref.pages for ref in parsed.refs) for doc in docs
         )
     return score
 
@@ -388,29 +522,30 @@ class RetrievalScore(BaseModel):
     pages_in_context: int | None = None
     pages_expected: int | None = None
     retrieved: int = 0  # pages given to Apertus
+    docs: list[dict[str, Any]] = []  # title, file name, page, language, version of each page given to Apertus
 
 
-def _title_and_page(page: Any) -> tuple[str, int | None]:
-    if isinstance(page, dict):
-        return str(page.get("title") or ""), page.get("page")
-    return str(getattr(page, "title", "") or ""), getattr(page, "page", None)
-
-
-def score_retrieval(parsed: ParsedSource, retrieved: Sequence[Any]) -> RetrievalScore:
+def score_retrieval(
+    parsed: ParsedSource,
+    retrieved: Sequence[Any],
+    *,
+    file_names: FileNames | None = None,
+    glossary: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
+) -> RetrievalScore:
     """Retrieval hit: the expected document and page among the pages given to Apertus (`AnswerResult.retrieved`).
 
-    Same title and page rules as the source match. It separates "the right page never reached
+    Same document and page rules as the source match. It separates "the right page never reached
     Apertus" from "Apertus had the page and answered wrongly".
     """
-    pages = [_title_and_page(page) for page in retrieved]
-    score = RetrievalScore(retrieved=len(pages))
+    pages = [_candidate(page, file_names) for page in retrieved]
+    score = RetrievalScore(retrieved=len(pages), docs=[p.record() for p in pages])
     if parsed.kind != "pages" or not pages:
         return score
     pairs = [(ref, number) for ref in parsed.refs for number in ref.pages]
     score.pages_expected = len(pairs)
-    score.doc_in_context = any(titles_match(ref.title, title) for ref in parsed.refs for title, _ in pages)
+    score.doc_in_context = any(reference_matches(ref, p, glossary) for ref in parsed.refs for p in pages)
     score.pages_in_context = sum(
-        1 for ref, number in pairs if any(titles_match(ref.title, title) and page == number for title, page in pages)
+        1 for ref, number in pairs if any(reference_matches(ref, p, glossary) and p.page == number for p in pages)
     )
     score.page_in_context = score.pages_in_context > 0
     return score
@@ -464,8 +599,15 @@ def score_question(
     *,
     kind: SetKind,
     languages: Sequence[str],
+    file_names: FileNames | None = None,
+    glossary: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
 ) -> dict[str, Any]:
-    """One metric row. None means not available; a failed question is a failure, not a gap."""
+    """One metric row. None means not available; a failed question is a failure, not a gap.
+
+    `file_names` (doc_id to file name) lets a source named by its file match; the names are saved
+    in the row, so a saved run can be read without the index.
+    """
+    match = {"file_names": file_names, "glossary": glossary}
     result = answered.result
     failed = result is None
     by_item = {(v.kind, v.item): v for v in verdicts}
@@ -547,8 +689,8 @@ def score_question(
         )
 
         parsed = parse_source_of_truth(item.source_of_truth)
-        row["source"] = score_sources(parsed, result.citations if result else [], failed=failed).model_dump()
-        row["retrieval"] = score_retrieval(parsed, getattr(result, "retrieved", None) or []).model_dump()
+        row["source"] = score_sources(parsed, result.citations if result else [], failed=failed, **match).model_dump()
+        row["retrieval"] = score_retrieval(parsed, getattr(result, "retrieved", None) or [], **match).model_dump()
     else:
         verdict = _verdict_for(by_item, "agreement", item.reviewed_answer)
         # A failed question has no verdict; the summary divides by all rows, so it still counts against the run.
@@ -556,8 +698,10 @@ def score_question(
         row["agreement_reason"] = "question failed" if failed else (verdict.reason if verdict else "")
         row["agreement_error"] = verdict.error if verdict else None
         parsed = parse_bracket_sources(item.reviewed_answer)
-        row["reviewed_source"] = score_sources(parsed, result.citations if result else [], failed=failed).model_dump()
-        row["retrieval"] = score_retrieval(parsed, getattr(result, "retrieved", None) or []).model_dump()
+        row["reviewed_source"] = score_sources(
+            parsed, result.citations if result else [], failed=failed, **match
+        ).model_dump()
+        row["retrieval"] = score_retrieval(parsed, getattr(result, "retrieved", None) or [], **match).model_dump()
     return row
 
 
@@ -620,8 +764,13 @@ def run_eval(
     warm_up: Callable[[], None] | None = None,
     test_run: bool = False,
     echo: Echo = print,
+    file_names: Callable[[], FileNames] | None = None,
+    glossary: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
 ) -> EvalRun:
     """Answer every item one at a time, judge in parallel, compute metrics and save the run.
+
+    `file_names` returns doc_id to file name for the index the answers came from (called after the
+    answers, when the index is loaded); `glossary` defaults to config/glossary.yaml.
 
     With `test_run`, nothing printed and nothing in summary.md contains question text, answers or
     expected answers: only ids, numbers and pass or fail marks.
@@ -680,8 +829,10 @@ def run_eval(
         verdicts_per_item.append(all_verdicts[position : position + len(tasks)])
         position += len(tasks)
 
+    names = file_names() if file_names is not None else None
+    terms = glossary if glossary is not None else load_glossary()
     rows = [
-        score_question(item, one, verdicts, kind=kind, languages=settings.languages.keep)
+        score_question(item, one, verdicts, kind=kind, languages=settings.languages.keep, file_names=names, glossary=terms)
         for item, one, verdicts in zip(items, answered, verdicts_per_item)
     ]
     _write_jsonl(
@@ -717,6 +868,88 @@ def run_eval(
     return EvalRun(run_dir=run_dir, summary=summary, rows=rows)
 
 
+class RescoreError(Exception):
+    """A saved run cannot be scored again (files missing, or the index no longer matches it)."""
+
+
+RESCORE_BACKUP_SUFFIX = ".before-rescore"
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def check_file_names(answered: Sequence[AnsweredQuestion], titles: Mapping[int, str]) -> None:
+    """Every cited or retrieved doc_id must still carry the same title, or the index was rebuilt since the run."""
+    for one in answered:
+        if one.result is None:
+            continue
+        for page in [*one.result.citations, *one.result.retrieved]:
+            if titles.get(page.doc_id) != page.title:
+                raise RescoreError(
+                    f"Question {one.id}: document {page.doc_id} is {titles.get(page.doc_id)!r} in the index but "
+                    f"{page.title!r} in the run. The index was rebuilt since the run, so file names cannot be "
+                    "looked up; run the set again instead."
+                )
+
+
+def rescore_run(
+    run_dir: Path,
+    *,
+    settings: Settings,
+    file_names: FileNames | None,
+    glossary: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
+    echo: Echo = print,
+) -> EvalRun:
+    """Score a saved run again from its answers and judge verdicts, without calling Apertus.
+
+    The first rescore keeps the original metrics.jsonl, summary.json and summary.md next to the new
+    ones with the suffix `.before-rescore`.
+    """
+    config_path = run_dir / "config.json"
+    for needed in (config_path, run_dir / "answers.jsonl", run_dir / "judge.jsonl", run_dir / "summary.json"):
+        if not needed.is_file():
+            raise RescoreError(f"{run_dir.name}: {needed.name} is missing; the run cannot be scored again.")
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    set_file = config.get("set_file")
+    if not set_file or not Path(set_file).is_file():
+        raise RescoreError(f"{run_dir.name}: the set file {set_file!r} named in config.json does not exist.")
+    items = load_eval_items(Path(set_file))
+    kind: SetKind = config.get("set_kind") or set_kind_of(items)
+    test_run = bool(config.get("test_run"))
+
+    answers = {row["id"]: AnsweredQuestion.model_validate(row) for row in _read_jsonl(run_dir / "answers.jsonl")}
+    verdicts: dict[str, list[Verdict]] = {}
+    for row in _read_jsonl(run_dir / "judge.jsonl"):
+        question_id = row.pop("id")
+        verdicts.setdefault(question_id, []).append(Verdict.model_validate(row))
+    scored = [item for item in items if item.id in answers]
+    if not scored:
+        raise RescoreError(f"{run_dir.name}: no saved answer belongs to a question of {Path(set_file).name}.")
+    answered = [answers[item.id] for item in scored]
+
+    terms = glossary if glossary is not None else load_glossary()
+    rows = [
+        score_question(item, one, verdicts.get(item.id, []), kind=kind, languages=settings.languages.keep,
+                       file_names=file_names, glossary=terms)  # fmt: skip
+        for item, one in zip(scored, answered)
+    ]
+    for name in ("metrics.jsonl", "summary.json", "summary.md"):
+        original = run_dir / name
+        backup = run_dir / (name + RESCORE_BACKUP_SUFFIX)
+        if original.is_file() and not backup.exists():
+            backup.write_bytes(original.read_bytes())
+    _write_jsonl(run_dir / "metrics.jsonl", rows)
+    old = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    summary = {**old, **summarize(rows, kind=kind, percentile_q=settings.eval.time_percentile)}
+    summary["rescored_at"] = datetime.now().isoformat(timespec="seconds")
+    _write_json(run_dir / "summary.json", summary)
+    write_summary_md(run_dir / "summary.md", summary, rows, scored, answered, test_run=test_run)
+    echo(format_console(summary, rows, test_run=test_run))
+    echo(f"Scored again: {run_dir} (originals kept with the suffix {RESCORE_BACKUP_SUFFIX})")
+    return EvalRun(run_dir=run_dir, summary=summary, rows=rows)
+
+
 __all__ = [
     "TEST_SET_WARNING",
     "AnsweredQuestion",
@@ -742,4 +975,10 @@ __all__ = [
     "set_kind_of",
     "split_items",
     "titles_match",
+    "CandidateDoc",
+    "RescoreError",
+    "check_file_names",
+    "names_match",
+    "reference_matches",
+    "rescore_run",
 ]
