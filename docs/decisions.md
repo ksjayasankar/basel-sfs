@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** (14:30) submission is handed in by the owner (repository public, video link, ZIP with deck and report). Left: the final question list of SFS through `uv run sfs batch FILE --out answers.xlsx` (from the terminal, not the UI's batch view), and the pitch from 15:00 with pre-asked demo answers and the video as fallback. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
+**Next action:** (15:32) the final test is handed in (`results/` on the default branch, pushed 15:31). Left today: the pitch (demo with pre-asked answers, the video as fallback). After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
 
-**State:** (13:34, 5 Dec) v2 is the submission, pushed with full history (repository still private). The hosted demo runs without a login since 13:33 and was checked from outside. Report and README carry team, video link and demo address; practice set and slides are no longer tracked. 1,357 Python tests pass.
+**State:** (15:32, 5 Dec) v2 is the submission; the repository is public since about 13:40 and holds everything up to the final test answers. The hosted demo runs without a login since 13:33. Submission form sent by the owner with video link and ZIP (deck and report). Final test: 25 questions answered once at 15:28, file in `results/`. The answer pipeline is frozen and stays frozen.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Final test of SFS: 25 questions, one run, handed in (5 Dec, 15:32)
+
+1. The organisers published 25 questions without answers at 14:17 and asked for id, question, answer, `started_at` and `answered_at` per question, pushed to `results/` of the team repository. `sfs batch` writes no timestamps, so `scripts/final_test.py` was added: it answers every question once through the same call as `sfs batch` (`answer_one` on `Pipeline.answer`) and adds the two timestamps. No change to the answer pipeline. Written by the orchestrator, not by a coder, because of the time; two tests cover it.
+2. One run at 15:28 on commit `b9e2000`, in file order, 2 minutes 24 seconds. 25 answers, no error: 8 answers with sources, 12 "not in the documentation", 4 questions back, 1 out of scope. Median 5.4 s, longest 12.4 s (the first question). Languages: 16 German, 7 English, 1 French, 1 Italian; each answered in its language.
+3. Handed in as it came out: `results/SFS_final_answers_Saarlanders.json` and `.xlsx` with a note on the fields, commit `c1eb78d`, checked on the public repository (same checksum as the local file). Nothing edited, nothing asked a second time.
+4. Rejected: asking weak answers again or changing anything after reading them. Weak ones seen and left: FS-037 answers a sleeve question with a diameter only; FS-002 appends a pointer to the wind load service to a refusal; FS-011 is right in form but rated low. They are the system's honest output, and a change now would be tuning on the final test.
+5. The golden answers are not known to us; how many of the 12 refusals are right cannot be said. By their wording, eight ask for price, stock, weight, order quantity, a foreign product or an unconfirmed claim, which the documents do not hold.
 
 ## Submission pieces, and a slow endpoint at the deadline (5 Dec, 14:30)
 
