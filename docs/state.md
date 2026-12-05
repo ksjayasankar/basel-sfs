@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** streaming, the seconds counter and the ask-back follow-up are built, verified on the real pipeline and committed. The owner restarts their own server to see all of it (Ctrl+C, `uv run sfs serve`, `http://127.0.0.1:8000/`). Then, with the owner: fine-tuning from the parked list. The biggest lever on waiting time is the re-rank (7.4 of about 14 seconds); the small re-ranker would save about 5 seconds (comparison table), and that change of a default needs the owner's word.
+**Next action:** the confirming run for the faster re-ranker configuration is running (started 01:19, about 15 minutes; script and run list in `/private/tmp/claude-501/s/558536090568/scratchpad/confirm/`). When it ends: read it against the rule under "Confirming run" below. If the rule is met: change the three defaults in `config/settings.yaml`, run train, extra and lookup once more on the new defaults as the new baseline, and revert if that second run breaks the rule. If the rule is not met: change nothing and say so.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -81,9 +81,33 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 01:16 on 5 December. Nothing of mine runs: no coder, no eval, no server. Working tree clean. 998 Python tests and 146 UI tests pass.
+Checked at 01:19 on 5 December. One job runs: **the confirming run** (eval runs through the real pipeline, one at a time, in the background). No coder, no server of mine. Working tree clean apart from this file. 998 Python tests and 146 UI tests pass.
 
-The owner has their own `uv run sfs serve` on port 8000, started before the React switch, so it still serves v1 without streaming. It must never be stopped by me or a coder: test servers are stopped by their own port only (`pkill -f "sfs serve --port 8790"`), and "is it gone" is checked with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
+The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
+
+## Confirming run: small re-ranker at 512 tokens plus pinned overview page (5 December, started 01:19)
+
+The owner's words (5 December, about 01:17), to my question whether to run it: "update state and decisions. Then run it." What I had proposed: one confirming run of this configuration, then make it the default if it holds.
+
+**The configuration:** `reranker=Qwen/Qwen3-Reranker-0.6B`, `retrieval.rerank_max_tokens=512`, `retrieval.pinned_doc_types=system_overview`. Each part was measured alone on 4 December (table below under "Flag comparison runs"); the three together were never run.
+
+**The runs, in this order, one at a time:** candidate on the training set; the current default (4B re-ranker) on the training set, so that the response times are compared within the same hour; candidate on the extra set; candidate on the lookup check.
+
+**The rule, fixed before the run** (each threshold is the closing-run baseline minus the spread that single runs showed in the comparison table):
+
+| Measure | Baseline | The candidate holds if |
+|---|---|---|
+| Training set, status right | 9 of 10 | at least 8 |
+| Training set, must-have facts | 23 of 28 | at least 22 |
+| Training set, must-not statements | 2 | at most 2 |
+| Extra set, disagrees | 2 of 10 | at most 2 |
+| Extra set, agrees plus partly | 8 of 10 | at least 8 |
+| Lookup check | 78 of 80 | at least 77 |
+| Median response time, training set | measured in the same hour | at least 3 seconds faster than the default |
+
+All seven must be met. If they are, the three settings become the defaults in `config/settings.yaml`, and train, extra and lookup are run once more on the new defaults: that run is the new baseline, and it is also the second sample. If the second run breaks the rule, the defaults go back and both runs are reported.
+
+**What this can not show:** 10 plus 10 questions and one or two runs do not separate a difference of one count from noise. The rule only guards against a clear loss.
 
 ## Streaming, seconds counter, ask-back follow-up (decided by the owner, 5 December, about 00:49): done 01:15
 
@@ -487,4 +511,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** the owner restarts `uv run sfs serve` and tries the React UI with streaming on `http://127.0.0.1:8000/`. About 2 minutes.
+**Next:** read the confirming run against the rule when it ends. About 15 minutes.

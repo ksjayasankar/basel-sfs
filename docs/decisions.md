@@ -1,10 +1,17 @@
 # Decisions
 
-**Next action:** restart your server to see streaming and the React UI: Ctrl+C in its terminal, then `uv run sfs serve`, then open `http://127.0.0.1:8000/`.
+**Next action:** nothing needed from you now. The confirming run for the faster re-ranker is running; about 15 minutes, then I switch the default only if the rule below is met.
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Confirming run for the faster re-ranker (5 Dec, 01:19)
+
+1. The run is started. Reason: the owner's words: "update state and decisions. Then run it."
+2. What "it holds" means was fixed before the run: seven thresholds, each the baseline minus the spread of single runs (table in `state.md`). Reason: a rule chosen after seeing the numbers can be made to fit them.
+3. The current default runs once more in the same batch. Reason: the gateway's speed changes by the hour, so times from yesterday evening do not compare.
+4. If the rule is met, the default changes and the sets run once more on the new default. Reason: that run is the new baseline, and a second sample; if it breaks the rule, the default goes back.
 
 ## Streaming built and measured (5 Dec, 01:16)
 
@@ -235,4 +242,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** restart `uv run sfs serve` and open `http://127.0.0.1:8000/`. About 2 minutes.
+**Next:** nothing needed from you now; the confirming run takes about 15 minutes.
