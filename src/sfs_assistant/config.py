@@ -27,6 +27,11 @@ DOMAIN_NOTES_FILE = "domain_notes.md"
 JsonMode = Literal["json_schema", "json_object", "prompt"]
 ParseProfile = Literal["tables", "fast", "skip"]
 
+# httpx's own idle time for a pooled connection (`httpx.Limits.keepalive_expiry`), in seconds.
+# `llm.keepalive_s` and `model_server.keepalive_s` default to it, which keeps the behaviour from
+# before these settings existed.
+DEFAULT_KEEPALIVE_S = 5.0
+
 
 class ConfigError(Exception):
     """A configuration file, setting or environment variable is missing or invalid."""
@@ -233,6 +238,7 @@ class LLMSettings(_Strict):
     retry_attempts: int = Field(ge=0)
     retry_base_delay_s: float = Field(ge=0)
     retry_max_delay_s: float = Field(ge=0)
+    keepalive_s: float = Field(default=DEFAULT_KEEPALIVE_S, gt=0)  # idle time of a pooled gateway connection
 
 
 class ModelSettings(_Strict):
@@ -438,6 +444,7 @@ class ModelServerClientSettings(_Strict):
     retry_attempts: int = Field(ge=0)
     retry_base_delay_s: float = Field(ge=0)
     retry_max_delay_s: float = Field(ge=0)
+    keepalive_s: float = Field(default=DEFAULT_KEEPALIVE_S, gt=0)  # idle time of a pooled connection
 
 
 class ServeSettings(_Strict):

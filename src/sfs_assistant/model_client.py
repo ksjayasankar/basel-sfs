@@ -90,9 +90,15 @@ class ModelServerClient:
         self._dim = self._settings.models.embedding_dim
         self._embedding_model = self._settings.models.embedding
         if http_client is None:
+            # An idle connection the server has already closed is noticed before reuse and replaced;
+            # one closed while a request is on the way raises a TransportError, which `_request` retries.
             http_client = httpx.Client(
                 timeout=httpx.Timeout(cfg.timeout_s, connect=cfg.connect_timeout_s),
-                limits=httpx.Limits(max_connections=cfg.max_connections, max_keepalive_connections=cfg.max_connections),
+                limits=httpx.Limits(
+                    max_connections=cfg.max_connections,
+                    max_keepalive_connections=cfg.max_connections,
+                    keepalive_expiry=cfg.keepalive_s,
+                ),
             )
         self._http = http_client
         # One "waking up" line per outage, not one per retry and thread.

@@ -11,6 +11,7 @@ latency and attempt count are logged, at DEBUG level.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import logging
 import mimetypes
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import openai
+from openai._constants import DEFAULT_CONNECTION_LIMITS as SDK_CONNECTION_LIMITS
 from pydantic import BaseModel, ValidationError
 
 from sfs_assistant.config import ConfigError, JsonMode, Settings, load_settings
@@ -36,6 +38,9 @@ StreamCallback = Callable[[str | None], None]
 
 # Response headers worth recording: they tell us how close we are to the gateway's limits.
 _RATE_LIMIT_HEADER_MARKERS = ("ratelimit", "rate-limit", "retry-after")
+# `open_connection` only opens a connection; a gateway that does not list its models within this
+# time is not worth waiting for at start-up.
+_OPEN_CONNECTION_TIMEOUT_S = 10.0
 
 
 class LLMError(Exception):
@@ -260,6 +265,19 @@ def _rate_limit_headers(headers: Any) -> dict[str, str]:
     }
 
 
+def sdk_http_client(keepalive_s: float) -> Any:
+    """The HTTP client the SDK would build itself, except for the idle time of pooled connections.
+
+    `openai.DefaultHttpxClient` sets the SDK's own timeout, connection limits and redirect handling;
+    only `keepalive_expiry` changes. The SDK still sends the timeout given to `openai.OpenAI` (and to
+    each call) with every request. An idle connection the gateway has already closed is noticed
+    before reuse and replaced; one closed while a request is on the way raises
+    `openai.APIConnectionError`, which `_is_retryable` retries.
+    """
+    limits = dataclasses.replace(SDK_CONNECTION_LIMITS, keepalive_expiry=keepalive_s)
+    return openai.DefaultHttpxClient(limits=limits)
+
+
 class ApertusClient:
     """Thread-safe client for the Apertus gateway.
 
@@ -283,12 +301,20 @@ class ApertusClient:
                 api_key=self.settings.env.require("LLM_API_KEY"),
                 timeout=self.settings.llm.timeout_s,
                 max_retries=0,
+                http_client=sdk_http_client(self.settings.llm.keepalive_s),
             )
         self._sdk = sdk_client
         _GATE.set_limit(self.settings.llm.max_parallel_calls)
 
     def __repr__(self) -> str:
         return f"ApertusClient(model={self._default_model!r})"
+
+    def open_connection(self) -> None:
+        """Open a pooled connection to the gateway with `GET /models`; no model is called.
+
+        One attempt, no retry, at most `_OPEN_CONNECTION_TIMEOUT_S`. Raises the SDK's error on failure.
+        """
+        self._sdk.models.list(timeout=min(self.settings.llm.timeout_s, _OPEN_CONNECTION_TIMEOUT_S))
 
     # ---- plain chat
 
