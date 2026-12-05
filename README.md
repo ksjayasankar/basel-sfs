@@ -167,7 +167,7 @@ Who already has an index can copy `data/index/` into place and skip `sfs ingest`
 
 **Checked and not checked**
 
-Checked on 5 December 2026 on a fresh clone (Apple M2 Pro, 16 GB, macOS, packages and the two helper models already in the local caches): `scripts/run_local.sh --yes` installed, started the model server, passed `sfs doctor`, built an index from 20 documents and started the browser UI, in about 2 minutes; `uv run sfs ask` then gave a cited answer; a second run of the script while the first was running reused the running model server and left it alone; Ctrl+C stopped both servers; `uv run pytest -q` passed. The script's stops for a missing `uv` and a missing `.env` were tried too.
+Checked on 5 December 2026 on a fresh clone (Apple M2 Pro, 16 GB, macOS, packages and the two helper models already in the local caches): `scripts/run_local.sh --yes` installed, started the model server, passed `sfs doctor`, built an index from 20 documents and started the browser UI, in about 2 minutes; `uv run sfs ask` then gave a cited answer; a second run of the script while the first was running reused the running model server and left it alone; stopping the script with a TERM signal stopped the UI and the model server it had started (Ctrl+C sends INT, which the script handles the same way, but was not tried in a terminal); `uv run pytest -q` passed. The script's stops for a missing `uv` and a missing `.env` were tried too.
 
 Not checked: an empty uv or Hugging Face cache (the first download of the packages, of the two helper models and of Docling's layout models); Linux; Windows (use WSL); a machine with less than 16 GB of memory; a full `sfs ingest` of all documents from zero in one run on a fresh clone.
 
