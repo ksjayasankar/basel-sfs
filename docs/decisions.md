@@ -1,10 +1,20 @@
 # Decisions
 
-**Next action:** (12:32) the owner: run the final question list of SFS through `uv run sfs batch FILE --out answers.xlsx` when the mentor hands it out and give the Excel file back; make the repository public; give the video link; export the deck; restart the app on the laptop so it runs version 2; rehearse with the run sheet. Submit 14:20, pitch from 15:00 (7 minutes plus 2 for questions). After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
+**Next action:** (13:23) the owner: decide on the demo's login (to open it: `.venv/bin/python deploy/demo/deploy_demo.py --yes-create --public-space --open-access --hardware a10g-small --sleep-time 21600`; the session was not allowed to do it); run the final question list of SFS through `uv run sfs batch FILE --out answers.xlsx`; make the repository public; give the video link; export the deck; restart the app on the laptop. Submit 14:20, pitch from 15:00. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
 
 **State:** (12:12, 5 Dec) v2 is the submission. Pushed with full history to the team's repository on GitHub (created from the event's template; still private). The hosted demo runs and was checked from outside and in a browser. Report and deck carry the team's names. 1,355 Python tests pass.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Practice set and slides out, demo address in, login to go (5 Dec, 13:23)
+
+1. The owner (about 13:15): the practice set and the slides shall not be in the repository. Both folders are removed from the repository's files and ignored; the local copies stay, because `sfs eval` reads them. README and report say that they come with the event's template. The template's own list of fixed paths does not name the two folders.
+2. Not done: taking them out of the earlier history. They entered with the first commit (the import of the event's public template), so they stay readable there. Reason: a rewrite changes every commit id, and the documents cite commit ids. The owner can still ask for it.
+3. The owner: the hosted demo's address shall be included. It is now in README (top and run section) and in the report (header and section 7). This replaces the earlier rule to keep the address out of tracked files. The README's team name placeholder is filled.
+4. The owner: no user and password for the demo. Prepared, not switched: the start script still refuses an empty password unless `SFS_OPEN_ACCESS=1` is set on purpose, and the deploy script has `--open-access`, which sets that switch and removes the password secret. The switch on the live demo was refused to this session by the permission system; not worked around; the owner runs the command.
+5. What open access means, told to the owner: everyone who has the address (it is in the public repository) can ask questions; each one is a call on the team's Apertus key; answers carry content of SFS documents. The index store stays private and the demo is deleted after the event.
+6. The deploy script no longer prints a password that came from the shell (the flaw noted at 12:09).
+7. The report PDF is remade: 5 pages plus 3 lines of references on a sixth.
 
 ## Pitch preparation (5 Dec, 12:32)
 
