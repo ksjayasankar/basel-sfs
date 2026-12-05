@@ -1,10 +1,10 @@
 // Texts v1 has directly in index.html / app.js rather than in the dictionaries. Kept here, not in components.
 
 /** Wordmark in the sidebar and the top bar. */
-export const BRAND_MARK = "SFS";
+export const BRAND_MARK = "FixFinder";
 
 /** Footer note of the sidebar, one entry per line. */
-export const SIDEBAR_NOTE = ["Apertus v1.5", "SFS | Hack Apertus Basel | 4–5 December 2026"] as const;
+export const SIDEBAR_NOTE = ["Apertus v1.5", "SFS | Hack Apertus Basel"] as const;
 
 /** Placeholder of the batch question list. */
 export const BATCH_PLACEHOLDER =

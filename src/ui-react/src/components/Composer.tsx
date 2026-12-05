@@ -94,7 +94,7 @@ export function Composer({ busy, modeText, onSend, ref }: Props) {
             <IconSend />
           </button>
         </div>
-        <p className="fine"><span className="warn-txt">{t("disclaimer")}</span><ModeText text={modeText} /></p>
+        <p className="fine"><ModeText text={modeText} /></p>
       </div>
     </form>
   );

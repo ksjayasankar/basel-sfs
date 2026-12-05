@@ -1,4 +1,4 @@
-/* SFS Product Knowledge Assistant – chatbot UI.
+/* FixFinder – chatbot UI.
    Visual language from the SFS challenge deep dive (Hack Apertus Basel 2026): white pages, bold black
    headlines with an SFS-red subtitle, light-grey rounded cards, red circular icons, thin footer line. */
 :root {
@@ -104,7 +104,7 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 /* ---------- Main column ---------- */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .topbar { height: 56px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--faint); }
-.top-sfs { display: none; color: var(--red); font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
+.top-sfs { display: none; color: var(--red); font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
 .top-title { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-mode { font-size: 13px; color: var(--muted); }
 #menu, .top-new { display: none; }
@@ -334,7 +334,6 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .send:hover { filter: brightness(1.08); }
 .send:disabled { opacity: .35; cursor: not-allowed; }
 .fine { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: 8px 0 0; font-size: 12px; color: var(--muted); text-align: center; }
-.fine .warn-txt { color: var(--text); }
 
 /* ---------- Batch run: the final test ---------- */
 .batch { max-width: 1120px; margin: 0 auto; padding: clamp(24px, 5vh, 52px) 24px 64px; }

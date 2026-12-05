@@ -23,7 +23,7 @@ export function Sidebar({ view, chats, chatId, modeText, onNewChat, onView, onOp
   return (
     <aside className="sidebar" id="sidebar">
       <div className="sb-head">
-        <a className="wordmark" href="./"><b>{BRAND_MARK}</b><span>{t("brand")}</span></a>
+        <a className="wordmark" href="./"><b>{BRAND_MARK}</b></a>
         <button className="icon-btn sb-close" id="close-nav" aria-label={t("menu")} onClick={onCloseNav}>
           <IconClose />
         </button>

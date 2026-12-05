@@ -25,7 +25,7 @@ interface Props {
 export function App({ apiBase: apiBaseProp, timeoutMs = DEFAULT_TIMEOUT_MS }: Props) {
   const { t, lang, dict } = useI18n();
   const apiBase = useMemo(() => apiBaseProp ?? apiBaseFrom(), [apiBaseProp]);
-  const modeText = `${t("live")} · ${apiBase}`;
+  const modeText = t("live");
 
   const { chats, update } = useChats();
   const chatsRef = useRef(chats);
