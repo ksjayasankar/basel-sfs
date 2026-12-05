@@ -197,6 +197,18 @@ uv run pytest -q                             # unit tests; they need no gateway,
 
 Every run is saved under `data/eval/` with its settings. `--set test` is for the final measurement only; it is never used to tune prompts or code.
 
+**What we measured** (closing run of 5 December 2026 on the default settings, helper models on one A10G GPU, no failed question; details, limits and rejected changes in `technical_report.md`):
+
+| Set | Result |
+|---|---|
+| Training set, 10 questions | kind of reply right 9 of 10; must-have facts 23 of 28; median answer time 5.8 s |
+| Extra set, 10 questions | 3 agree with the reviewed answer, 5 partly, 2 disagree |
+| Table lookups, 80 made from the index | 80 of 80, with the table's page cited |
+| Probe questions made by rule, 120 | 107 of 120 (refusals 40 of 40, comparisons 13 of 20, vague questions 15 of 20) |
+| Test set, 5 questions, measured once at the end | kind of reply right 5 of 5; must-have facts 10 of 15; expected source cited 0 of 3; median 6.0 s |
+
+The goal of answers in under 5 seconds is not reached.
+
 ### Use it from code (UI and API)
 
 ```python

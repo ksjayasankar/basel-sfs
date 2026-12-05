@@ -1,6 +1,6 @@
 # Technical report — SFS Product Knowledge Assistant, `team name`
 
-> **Draft, offered to the teammates who own the report.** Written in the build session from `docs/state.md` on 5 December; every number is from a saved run. To use it: copy it over `technical_report.md` in the repository root and change the picture link from `flow.svg` to `docs/flow.svg`. The numbers of the final run and the header fields are still to be filled.
+> **Draft, offered to the teammates who own the report.** Written in the build session from `docs/state.md`; every number is from a saved run, the results from the closing run of 5 December (08:29 to 08:42, commit `d4ae53b`). To use it: copy it over `technical_report.md` in the repository root and change the picture link from `flow.svg` to `docs/flow.svg`. The header fields are still to be filled.
 
 - **Challenge partner:** SFS
 - **Challenge:** SFS Product Knowledge Assistant - Trusted answers from technical product documentation
@@ -12,9 +12,9 @@
 
 SFS gave the teams 819 files of technical documentation on flat roof fastening products. Questions in German, English, French or Italian must be answered with the document and page the answer comes from, and the assistant must say so when the documents do not hold the answer.
 
-Our assistant is a search pipeline with exactly one call to Apertus v1.5 70B [1] per question. The documents are prepared once: pages are parsed, Apertus labels each document and transcribes pages without a text layer, and a registry of products and article numbers is built next to a hybrid index. Per question, code finds product codes and article numbers, re-ranked search pools fill the context (8 pages by default), and Apertus returns JSON with reasoning, status (answer, not documented, out of scope, ask back), answer and pages used. Code then drops citations to pages outside the context and checks numbers against the cited pages.
+Our assistant is a search pipeline with exactly one call to Apertus v1.5 70B [1] per question. The documents are prepared once: pages are parsed, Apertus labels each document and transcribes pages without a text layer, and a registry of products and article numbers is built next to a hybrid index. Per question, code finds product codes and article numbers, re-ranked search pools fill the context (8 pages by default), and Apertus returns JSON with reasoning, status (answer, not documented, out of scope, ask back), answer and pages used. Code then drops citations to pages outside the context, checks numbers against the cited pages, replaces internal document ids by titles and removes product codes the model put into an ask-back.
 
-Default configuration (4B re-ranker, 8 context pages): status right for 9 of 10 training questions, 23 of 28 must-have facts, expected page cited for 4 of 6; on 10 extra questions 4 answers agree with the SFS-reviewed answer, 4 partly, 2 disagree; 78 of 80 table lookups right; 91 and 93 of 100 rule-made probe questions in two runs. Median response time on the training set: 12.8 s. The spec's goal of under 5 s is not met.
+Final configuration (0.6B re-ranker, 8 context pages; closing run of 5 December): status right for 9 of 10 training questions, 23 of 28 must-have facts, expected page cited for 3 of 6; on 10 extra questions 3 answers agree with the SFS-reviewed answer, 5 partly, 2 disagree; 80 of 80 table lookups right; 107 of 120 rule-made probe questions on the development half and 107 of 120 on the held-out half. The 5 test questions, measured once after everything was frozen: status right 5 of 5, 10 of 15 must-have facts, expected source cited for 0 of 3. Median response time: 5.8 s on the training set, 6.0 s on the test set. The spec's goal of under 5 s is not met.
 
 ## 2. Architecture
 
@@ -37,10 +37,10 @@ The picture is `docs/flow.svg`; `docs/flow.md` describes each box with its sourc
 3. **Re-rank:** each pool separately, with Qwen3-Reranker-0.6B (the 4B is one setting away), plus small bonuses for document type and newest edition.
 4. **Context** (code): the registry's page for a named number first, then the best page of each named product's own data sheet, then top pages per pool, filled to 8 pages; guaranteed pages and whole short documents can add more, under a cap of 12,000 tokens. Table rows holding a named article number or sized code are found in code and put in an evidence block before the pages.
 5. **One Apertus call** with an enforced JSON schema (section 3).
-6. **Checks after the call** (code): cited pages not in the context are dropped; an answer with no valid citation left gets the one retry, then a fixed refusal; numbers of three or more digits not on a cited page set confidence to low; refusals get a handoff pointer (web shop, calculation service, technical support).
+6. **Checks after the call** (code): cited pages not in the context are dropped; an answer with no valid citation left gets the one retry, then a fixed refusal; numbers of three or more digits not on a cited page set confidence to low; an internal document id in the answer text is replaced by the document's title; product codes that the model lists in an ask-back and that the question did not name are removed; refusals get a handoff pointer (web shop, calculation service, technical support).
 7. **Streaming:** `POST /ask/stream` sends stage events, the draft answer while it is written, then the checked reply; the UI marks the draft as unchecked.
 
-**Where it ran.** Apertus: the event's CSCS / Keera gateway. Embedding and re-ranking: our model server, on a rented GPU (private Hugging Face Space, A10G, 24 GB) and, on 5 December, also on the laptop itself. Everything else, including the HTTP API (on 127.0.0.1, no question logging) and the React UI, on a laptop with 16 GB of memory.
+**Where it ran.** Apertus: the event's CSCS / Keera gateway. Embedding and re-ranking: our model server, on a rented GPU (private Hugging Face Space, A10G, 24 GB) and, on 5 December, also on the laptop itself (parts of the measuring round ran that way). Everything else, including the HTTP API (on 127.0.0.1, no question logging) and the React UI, on a laptop with 16 GB of memory.
 
 **Interfaces for integration.** `POST /ask` and `POST /ask/stream` take a question and return status, answer, sources (document, page, address of the page image) and the response time; `sfs batch` takes XLSX, CSV or JSONL and writes XLSX and JSONL with answer, sources, status, confidence and response time, one question at a time so that the times are honest. Every default is one line in `config/settings.yaml`.
 
@@ -68,13 +68,13 @@ The picture is `docs/flow.svg`; `docs/flow.md` describes each box with its sourc
 - **How it is used:** inference only, one call per question. A second call happens only when a reply with status "answer" cites no page from the context: one retry with a note that a citation is required. A reply cut off at the 700-token limit is retried once with a higher limit; network errors are retried with backoff.
 - **Where it runs:** the event's hosted endpoint (CSCS / Keera gateway).
 
-**Prompt.** The system prompt names no product: a role line; eight rules (use only the pages; "not documented" with a handoff entry when they lack the answer; "out of scope"; ask back when product, substrate or thickness is missing; say so when a product is not documented for the use asked; copy numbers exactly; prefer the newest edition; cite only supporting pages); how to read the evidence block; the output fields; the handoff pointers; reading conventions. The user message holds the evidence block, the context (documents as XML with short ids D1, D2 and their pages), the answer language and the question.
+**Prompt.** The system prompt names no product: a role line; nine rules (use only the pages; "not documented" with a handoff entry when they lack the answer; "out of scope"; ask back when product, substrate or thickness is missing; say so when a product is not documented for the use asked; copy numbers exactly; prefer the newest edition; cite only supporting pages; answer a comparison, or the question which product suits a use, from what the pages state about each item even if no page compares them); how to read the evidence block; the output fields; the handoff pointers; reading conventions. The user message holds the evidence block, the context (documents as XML with short ids D1, D2 and their pages), the answer language and the question.
 
 **Schema.** Reasoning (at most 40 words: what the question names, and which document, page and row the answer rests on), status, handoff id, answer, used pages (document id and page), confidence. The gateway writes keys in alphabetical order, so the fields carry letter prefixes (`a_reasoning` to `f_confidence`) to put reasoning first: the model locates the row before it writes the answer. On 14 fixed contexts, 12 runs each, correct replies went from 84 to 101 of 168; two table questions got worse.
 
 **Settings.** Temperature 0, thinking off. This does not make the gateway repeat itself: with an identical prompt 5 of 10 answers came back word for word the same, with the same scores.
 
-**Other models.** Apertus also transcribes image pages and labels documents at indexing time, and is the judge in evaluation (one yes or no per fact; agreement with reviewed answers). The judge is thus the model that writes the answers; no other judge was tested. EmbeddingGemma 2 (768 dimensions) embeds pages and questions. Qwen3-Reranker-4B scores pages against the question; the 0.6B model is an option.
+**Other models.** Apertus also transcribes image pages and labels documents at indexing time, and is the judge in evaluation (one yes or no per fact; agreement with reviewed answers). The judge is thus the model that writes the answers; no other judge was tested. EmbeddingGemma 2 (768 dimensions) embeds pages and questions. Qwen3-Reranker-0.6B scores pages against the question; the 4B model is an option.
 
 ## 4. Evaluation
 
@@ -82,28 +82,30 @@ The picture is `docs/flow.svg`; `docs/flow.md` describes each box with its sourc
 
 - **Training set:** 10 SFS questions, 6 expecting a refusal or ask-back. Scored: status, 28 must-have facts (judged one by one), must-not statements, expected page (6 questions). Looked at all day; it guards against losses only.
 - **Extra set:** 10 answerable SFS questions with expert-reviewed answers; the judge says agrees, partly or disagrees.
-- **Lookup check:** 80 questions made from the registry with a fixed seed (product of an article number and the reverse, four languages), exact match in code. Saturated; it guards against losses in table reading.
-- **Probe questions:** made by rule from index and registry, scored in code. Two halves of 100, five families of 20: refusal kinds (some not named in the prompt), made-up product codes, vague questions, two facts in one question, and answerable twins to catch over-caution. The halves share no wording, product or value; of the held-out half only totals are read. A sixth family (comparisons) was being added.
+- **Lookup check:** 80 questions made from the registry with a fixed seed, three seeds in all (product of an article number and the reverse, four languages), exact match in code. Saturated; it guards against losses in table reading.
+- **Probe questions:** made by rule from index and registry, scored in code. Two halves of 120, six families of 20: refusal kinds (some not named in the prompt), made-up product codes, vague questions, two facts in one question, answerable twins to catch over-caution, and comparisons of two products. The halves share no wording, product or value; of the held-out half only totals are read, and it decides a change once.
 - **Checks over saved runs:** 9 checks in code, such as an internal id in the answer, codes in an ask-back, numbers on no cited page.
 
-**Current default** (4B re-ranker, 8 pages):
+**Final configuration** (0.6B re-ranker with pages cut to 512 tokens, 8 pages, nine prompt rules, two repairs). Closing run of 5 December, 08:29 to 08:42, model server on the A10G, commit `d4ae53b`, no failed question:
 
-| Set (run) | Result |
+| Set | Result |
 |---|---|
-| Training (5 Dec, 01:21) | status 9 of 10; must-have 23 of 28; must-not 2; expected page in context 5 of 6, cited 4 of 6 |
-| Training, time | median 12.8 s, 95th percentile 15.6 s (re-rank 6.7 s, answer call 6.2 s); closing run of 4 Dec: 17.2 s and 24.0 s |
-| Extra (closing run) | 4 agree, 4 partly, 2 disagree; reviewed page cited 2 of 10; median 15.0 s |
-| Lookup (closing run) | 78 of 80; registry page cited 80 of 80 |
-| Probes, development half (two runs) | 91 and 93 of 100; per family of 20: refusal 18 and 19, made-up code 20 and 20, vague 17 and 18, two facts 16 and 16, answerable 20 and 20 |
-| Checks, training run | ask-back naming a product code 1 of 1; internal id 0 of 10; number on no cited page 0 of 5 |
+| Training | status 9 of 10; must-have 23 of 28; must-not 1; expected page in context 4 of 6, cited 3 of 6 |
+| Training, time | median 5.8 s, 95th percentile 6.9 s (embedding the question 0.4 s, re-rank 1.3 s, answer call 4.1 s) |
+| Extra | 3 agree, 5 partly, 2 disagree; median 7.4 s |
+| Lookup (seed 3) | 80 of 80, 20 of 20 in each language; registry page cited 80 of 80 |
+| Probes, development half | 107 of 120; per family of 20: refusal 20, made-up code 20, vague 15, two facts 19, answerable 20, comparisons 13 |
+| Probes, held-out half (read once, same settings, model server on the laptop) | 107 of 120: refusal 20, made-up code 20, vague 12, two facts 20, answerable 20, comparisons 15 |
+| Test set, 5 questions (measured once, after the freeze) | status 5 of 5; must-have 10 of 15; must-not 0; expected document in context 2 of 3, cited 0 of 3; median 6.0 s |
+| Checks, held-out runs | ask-back naming a product code 0 of 12 (5 of 13 without the repair); internal id 0 of 120; number on no cited page 0 of 63 answers |
 
-Two default runs on 97 identical probe questions differed in 2 results: that is the noise a change must beat.
+Two default runs on 100 identical probe questions differed in 4 results (2 gained, 2 lost, no family by more than 1): that is the noise a change must beat. It was measured with the 4B re-ranker and not again with the 0.6B.
 
-**Tried and rejected.** Feature flags, one run each (4 December):
+**Tried and rejected.** Feature flags, one run each (4 December, when the 4B re-ranker was the default):
 
 | Configuration | Status | Facts of 28 | Extra | Lookup | Median s |
 |---|---|---|---|---|---|
-| default (4B re-ranker) | 9 | 23 | 4, 4, 2 | 78 | 17.2 |
+| 4B re-ranker (the default then) | 9 | 23 | 4, 4, 2 | 78 | 17.2 |
 | 0.6B re-ranker | 8 | 22 | 3, 5, 2 | 79 | 7.9 |
 | 0.6B, pages cut to 512 tokens | 9 | 23 | 3, 5, 2 | not run | 8.8 |
 | no re-ranker | 8 | 18 | 3, 4, 3 | 77 | 8.1 |
@@ -113,13 +115,27 @@ Two default runs on 97 identical probe questions differed in 2 results: that is 
 
 Only the loss without a re-ranker is clear; the rest is within noise.
 
-*Faster re-ranker, a separate configuration* (0.6B, pages cut to 512 tokens, fresh runs on 5 December): status 9 of 10, 23 of 28 facts, extra 4, 4, 2, lookup 80 of 80, median 6.3 s against 12.8 s for the default in the same hour. It found the expected page once less (in context 4 of 6, cited 3 of 6). It met all seven pass rules; whether it becomes the default was still open at the time of writing.
+*Faster re-ranker* (0.6B, pages cut to 512 tokens, fresh runs on 5 December): status 9 of 10, 23 of 28 facts, extra 4, 4, 2, lookup 80 of 80, median 6.3 s against 12.8 s for the 4B in the same hour. It found the expected page once less (in context 4 of 6, cited 3 of 6). It met all seven pass rules and is the default since 5 December.
 
 *Pinned overview page* with the faster re-ranker: 19 of 28 facts in two runs; with that page first, two answers shrank to one sentence. Dropped.
 
-**Against overfitting.** A change must name a failure class, not a question, and nothing from a practice set enters prompt, code or settings. Rule-made questions in two halves widen the base; a change is compared question by question with the default of the same hour, under a pass rule written before the run, and decided once on the held-out half. The 5 test questions decide nothing. An independent review found the prompt fitted to training questions in two places (the reasoning instruction and the examples of facts to add); each has a general replacement that is measured like any other change.
+*Measuring round of 5 December.* Each change was run against the default of the same hour on the development probes, under a pass rule written before the run (no family more than 1 lower, total not more than 1 lower, a named gain where one was claimed):
 
-**Status.** The measuring round of five prompt changes and two repairs in code is still running; until it ends all of them are off and the default above is unchanged.
+| Change | Net of 120 | Verdict |
+|---|---|---|
+| reasoning instruction in parts | 0 (vague 5 lower) | rejected |
+| general wording for the facts to add | 1 lower; with the other changes, vague 2 lower | rejected |
+| evidence block after the context | 3 lower | rejected |
+| closing reminder of the rules | 3 lower | rejected |
+| rule 9 (comparisons, "which product suits") | 3 higher (comparisons 13 to 16) | adopted |
+| two repairs in code (ids, codes in ask-backs) | checks only | adopted |
+| two fixes in reading sizes from a question | 13 touched probes: 3 gained, 0 lost | adopted |
+
+Rule 9 with the two repairs was then read once on the held-out half: 104 to 107 of 120, comparisons 12 to 15, no family lower. Its guards passed: training status 9 of 10 and 22 of 28 facts (one fewer than the default's 23 in that hour; the closing run gave 23), extra 3, 5, 2, lookup 80 of 80 against 79.
+
+**Against overfitting.** A change must name a failure class, not a question, and nothing from a practice set enters prompt, code or settings. Rule-made questions in two halves widen the base; a change is compared question by question with the default of the same hour, under a pass rule written before the run, and decided once on the held-out half. The 5 test questions decide nothing. An independent review found the prompt fitted to training questions in two places (the reasoning instruction and the examples of facts to add); each got a general replacement that was measured like any other change; both lost on the probes (table above), so the two places stand as the review found them.
+
+**Status.** The pipeline was frozen on 5 December at 08:42, after the closing run and the one measurement of the test set. Nothing in prompts, settings or pipeline code was changed afterwards.
 
 ## 5. Data
 
@@ -130,16 +146,16 @@ Only the loss without a re-ranker is clear; the rest is within noise.
 
 ## 6. Limitations
 
-- **Response time:** default median 12.8 to 17.2 s; goal under 5 s not met. The 4B re-rank takes about 6.7 s, the answer call 4 to 12 s depending on gateway load.
+- **Response time:** median 5.8 s (training set) and 6.0 s (test set) with the model server on an A10G; goal under 5 s not met. The answer call takes 4.1 to 4.5 s, re-ranking 1.3 s. With the model server on the laptop: about 15 s.
+- **Test set:** a third of the must-have facts is missing (10 of 15), and the expected source document was cited for none of the 3 questions that name one (it was in the context for 2). We did not read the test questions, so the cause is unknown. On the training set the expected page is cited for 3 of 6.
+- **Vague questions:** the ask-back comes in 15 of 20 (development) and 12 of 20 (held-out) probes; in the rest the assistant answers for a product that search returned.
+- **Comparisons:** 13 of 20 and 15 of 20 probes pass; the pass rule checks status and citations, not the content of the comparison.
 - **Image pages (M6 not passed):** of ten table cells transcribed by Apertus, 1 was right; prose is fine. Such pages are marked in the context.
-- **Ask-backs list product codes** against the rule (about a third of the ask-backs on the probes); **internal ids** ("D1") reached answers in 18 of about 40 saved runs. Repairs in code exist, off until measured.
-- **Two values in one question:** 4 of 20 probes miss one value or both, with the right page in the context.
-- **Comparisons:** a first run of the new family (20 questions, made while it was built) passed 13 of 20; 6 were refused.
 - **Wrong use:** one training question gets values for a substrate the product is not meant for. When registry and catalogue disagree, answers often name both numbers.
-- **Sizes written as a range** are not read as a size (2 of 80 lookups). Some narrow table columns are merged in parsing; 607 table rows are not tied to a product.
-- **Evaluation and stability:** 10 plus 10 questions, Apertus judging itself, wording not reproducible at temperature 0. What stands first in the context changes answer length, a known effect of position in long contexts [5].
-- **Load:** four jobs at once on the model server made a re-rank take about 17 s; the Space sleeps after 30 idle minutes and takes up to about 5 minutes to wake. On 5 December the gateway refused calls with a valid key for about two minutes; the client retries such a refusal, but an outage of minutes fails the question (the UI offers a retry).
-- **Not tested:** the hidden SFS set, on-premise or air-gapped installation, several users at once.
+- **Tables:** some narrow table columns are merged in parsing; 607 table rows are not tied to a product.
+- **Evaluation and stability:** 10 plus 10 plus 5 SFS questions, the rest made by rule; Apertus judging itself; wording not reproducible at temperature 0; noise measured with the 4B re-ranker only. An independent review listed 11 faults of the probe measure (for example, an answerable probe passes on status and citation alone); two passes it found false would put a run 2 lower. The prompt keeps two places that a review called fitted to training questions. What stands first in the context changes answer length, a known effect of position in long contexts [5].
+- **Load and operation:** four jobs at once on the model server made a re-rank take about 17 s; the Space sleeps after 30 idle minutes and takes up to about 5 minutes to wake. On 5 December the gateway refused calls with a valid key for about two minutes, and the venue's network could not reach the rented GPU for about an hour (the model server on the laptop took over). The client retries; an outage of minutes fails the question (the UI offers a retry).
+- **Not tested:** SFS's own final list of questions, on-premise or air-gapped installation, Apertus on own hardware, several users at once.
 
 ## 7. Reproducibility
 
@@ -159,11 +175,11 @@ uv run sfs eval --set train          # also extra, lookup, probes
 uv run pytest -q                     # unit tests, no services needed
 ```
 
-**Seeds.** Lookup: seed 1. Probes: seed 20261205 (fingerprints of both halves in `docs/state.md`). Answers and judge at temperature 0. Each eval run is saved under `data/eval/` with its configuration and commit.
+**Seeds.** Lookup: `eval.lookup_seed` 1 (default), 2 and 3 (the closing run used 3). Probes: seed 20261205 (fingerprints of both halves in `docs/state.md`). Answers and judge at temperature 0. Each eval run is saved under `data/eval/` with its configuration and commit.
 
 **Build time.** Embedding all pages: about 4 minutes on the A10G. Parsing: 3.0 s per page with the table model, 0.28 s with the model-free reader. The time of a full build was not recorded.
 
-**Code.** Branch `build`; the exact commit is the one tagged for submission. 1,247 Python tests passed on commit `ee02566`; the React UI has 146 tests.
+**Code.** Branch `build`; the results above are from commit `d4ae53b`, and later commits change documents only. 1,289 Python tests pass on that commit; the React UI has 146 tests.
 
 **Disclosure.** Code and documents were written with AI coding assistants: Claude Fable 5.2 as orchestrator, Claude Opus as coders, Claude Sonnet for installing tools. They are not part of the running system, which calls only the models named in section 3. The first version of the team's browser UI (`src/ui/`) had canned demo answers as a frontend aid; they were used for no demo and no score, and the shipped UI (`src/ui-react/`) has no mock mode.
 
