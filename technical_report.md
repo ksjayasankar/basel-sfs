@@ -156,7 +156,7 @@ On that clone the model server was ready in 20 s and the first cited answer came
 
 **Seeds and runs.** Lookup seeds 1 to 3; probe seed 20261205; temperature 0 for answers and judge. Every evaluation run is saved with its configuration.
 
-**Code.** Version 1 is the git tag `v1-frozen`; version 2 is the head of the repository. The setting `answer.evidence_conflict_rows: all` gives version 1's behaviour. 1,355 Python tests and 146 UI tests pass.
+**Code.** Version 1 is the git tag `v1-frozen`; version 2 is the head of the repository. The setting `answer.evidence_conflict_rows: all` gives version 1's behaviour. 1,357 Python tests and 146 UI tests pass (one Python test needs the SFS dataset and is skipped without it).
 
 **Disclosure.** Code and documents were written with AI coding assistants (Claude Fable 5.2 as orchestrator, Claude Opus as coders, Claude Sonnet for installing tools). They are not part of the running system, which calls only the models named in section 3. An early version of the browser UI (`src/ui/`) held canned demo answers as a frontend aid; they were used for no demo and no score, and the shipped UI (`src/ui-react/`) has no mock mode.
 
