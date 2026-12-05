@@ -2,13 +2,12 @@
 // Wording follows the SFS challenge deep dive (4 Dec 2026): correct, cited and honest.
 
 const en = {
-    title: "SFS Product Knowledge Assistant", brand: "Product Knowledge Assistant",
+    title: "FixFinder",
     subtitle: "Answers from technical documentation, with sources",
-    disclaimer: "Prototype – verify before technical or safety-relevant use.",
     chatTab: "Chat", batchTab: "Batch run", recent: "Recent chats", noHistory: "No chats yet", deleteChat: "Delete chat", menu: "Menu", language: "Language",
     placeholder: "Ask about isofast, isotak, isoweld, a product or a material number…",
-    send: "Send", newChat: "New chat", assistant: "SFS Assistant",
-    greet: "Hi, I'm the SFS assistant.",
+    send: "Send", newChat: "New chat", assistant: "FixFinder",
+    greet: "Hi, I'm FixFinder.",
     greetSub: "Correct, cited and honest.",
     emptyBody: "Ask about SFS flat-roof fastening. I answer from product sheets, DoPs and approvals in DE · EN · FR · IT – with document and page, or a clear “not documented”.",
     scrollHint: "Scroll to look into the flat roof",
@@ -78,13 +77,12 @@ const en = {
 export type Dict = typeof en;
 
 const de: Dict = {
-    title: "SFS Produktwissen-Assistent", brand: "Produktwissen-Assistent",
+    title: "FixFinder",
     subtitle: "Antworten aus technischen Dokumenten, mit Quellen",
-    disclaimer: "Prototyp – vor technischer oder sicherheitsrelevanter Verwendung prüfen.",
     chatTab: "Chat", batchTab: "Batch-Lauf", recent: "Letzte Chats", noHistory: "Noch keine Chats", deleteChat: "Chat löschen", menu: "Menü", language: "Sprache",
     placeholder: "Frage zu isofast, isotak, isoweld, einem Produkt oder einer Materialnummer…",
-    send: "Senden", newChat: "Neuer Chat", assistant: "SFS-Assistent",
-    greet: "Hallo, ich bin der SFS-Assistent.",
+    send: "Senden", newChat: "Neuer Chat", assistant: "FixFinder",
+    greet: "Hallo, ich bin FixFinder.",
     greetSub: "Korrekt, belegt und ehrlich.",
     emptyBody: "Fragen Sie zur SFS-Flachdachbefestigung. Ich antworte aus Produktdatenblättern, Leistungserklärungen und Zulassungen in DE · EN · FR · IT – mit Dokument und Seite oder einem klaren „nicht dokumentiert“.",
     scrollHint: "Scrollen, um ins Flachdach zu sehen",
@@ -151,13 +149,12 @@ const de: Dict = {
   };
 
 const fr: Dict = {
-    title: "Assistant produits SFS", brand: "Assistant produits",
+    title: "FixFinder",
     subtitle: "Réponses tirées de la documentation technique, avec sources",
-    disclaimer: "Prototype – à vérifier avant tout usage technique ou lié à la sécurité.",
     chatTab: "Chat", batchTab: "Traitement par lot", recent: "Chats récents", noHistory: "Aucun chat pour l'instant", deleteChat: "Supprimer le chat", menu: "Menu", language: "Langue",
     placeholder: "Question sur isofast, isotak, isoweld, un produit ou un numéro d'article…",
-    send: "Envoyer", newChat: "Nouveau chat", assistant: "Assistant SFS",
-    greet: "Bonjour, je suis l'assistant SFS.",
+    send: "Envoyer", newChat: "Nouveau chat", assistant: "FixFinder",
+    greet: "Bonjour, je suis FixFinder.",
     greetSub: "Juste, sourcé et honnête.",
     emptyBody: "Posez vos questions sur la fixation de toitures plates SFS. Je réponds à partir des fiches produit, déclarations de performance et agréments en DE · EN · FR · IT – avec document et page, ou un « non documenté » clair.",
     scrollHint: "Faites défiler pour voir la toiture plate",
@@ -224,13 +221,12 @@ const fr: Dict = {
   };
 
 const it: Dict = {
-    title: "Assistente prodotti SFS", brand: "Assistente prodotti",
+    title: "FixFinder",
     subtitle: "Risposte dalla documentazione tecnica, con fonti",
-    disclaimer: "Prototipo – verificare prima di un uso tecnico o rilevante per la sicurezza.",
     chatTab: "Chat", batchTab: "Elaborazione batch", recent: "Chat recenti", noHistory: "Ancora nessuna chat", deleteChat: "Elimina chat", menu: "Menu", language: "Lingua",
     placeholder: "Domanda su isofast, isotak, isoweld, un prodotto o un numero di materiale…",
-    send: "Invia", newChat: "Nuova chat", assistant: "Assistente SFS",
-    greet: "Ciao, sono l'assistente SFS.",
+    send: "Invia", newChat: "Nuova chat", assistant: "FixFinder",
+    greet: "Ciao, sono FixFinder.",
     greetSub: "Corretto, citato e onesto.",
     emptyBody: "Chiedi del fissaggio SFS per tetti piani. Rispondo da schede prodotto, dichiarazioni di prestazione e omologazioni in DE · EN · FR · IT – con documento e pagina, o un chiaro «non documentato».",
     scrollHint: "Scorri per vedere il tetto piano",

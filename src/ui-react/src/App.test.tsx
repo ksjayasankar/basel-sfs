@@ -91,7 +91,7 @@ describe("chat", () => {
     const user = userEvent.setup();
     renderApp();
     await waitFor(() => expect($("#welcome")?.classList.contains("no3d")).toBe(true));
-    expect(screen.getByText("Live · http://api.test", { selector: ".top-mode" })).toBeTruthy();
+    expect(screen.getByText("Live", { selector: ".top-mode" })).toBeTruthy();
 
     await user.type(input(), "How long is it?{Enter}");
     expect($(".turn .msg.user .bubble")?.textContent).toBe("How long is it?");

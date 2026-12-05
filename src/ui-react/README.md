@@ -1,4 +1,4 @@
-# SFS Product Knowledge Assistant: browser UI (React)
+# FixFinder: browser UI (React)
 
 The team's chat UI, ported from plain HTML, CSS and JavaScript (`src/ui/`, kept unchanged) to React with TypeScript and Vite. It is a port, not a redesign: the same stylesheet, class names, texts, storage keys and addresses. `sfs serve` serves the built files in `dist/`.
 
