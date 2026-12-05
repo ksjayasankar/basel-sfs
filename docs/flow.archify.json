@@ -207,7 +207,7 @@
       "id": "apertus",
       "type": "cloud",
       "label": "Apertus v1.5 70B",
-      "sublabel": "CSCS gateway, Switzerland",
+      "sublabel": "CSCS / Keera gateway",
       "explanation": "The only language model at run time. Reached through llm.py with LLM_NAME, LLM_BASE_URL and LLM_API_KEY. Used for image pages, document labels, the answer and the eval judge.",
       "pos": [
         1025,
@@ -442,9 +442,9 @@
       "dot": "violet",
       "title": "Models",
       "items": [
-        "Apertus v1.5 70B: image pages, labels, answer, eval judge",
-        "EmbeddingGemma 2: search vectors",
-        "Qwen3-Reranker: page scoring"
+        "Apertus v1.5 70B: image pages and labels when indexing, the answer, the eval judge",
+        "EmbeddingGemma 2: search vectors of pages and of the question",
+        "Qwen3-Reranker: page scoring for each question"
       ]
     },
     {
