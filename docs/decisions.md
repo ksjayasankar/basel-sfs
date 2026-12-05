@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** say which re-ranker you want: (a) small one for the chat and the 4B for batch and eval, both stated in the report (my pick), (b) small one everywhere, (c) leave the 4B everywhere.
+**Next action:** restart the GPU Space on Hugging Face (it shows "paused" since about 04:20; Settings, Restart), or tell me to. Every run waits for it. Then say which re-ranker you want: (b) the small one everywhere, about 6 s, or (c) the 4B everywhere, about 13 s.
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed. Harness round (5 Dec, from 01:34): checks over saved runs, rule-made probe questions (two halves) and nine answer settings are committed, every setting off; the default scores 91 and 93 of 100 on the development probes; the pass rules are written and the measuring runs start next.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Model server paused (5 Dec, 04:32)
+
+1. Stage B was stopped after 16 answers; nothing is read from it and it starts again from its first run. Reason: the GPU Space shows the stage "paused" since about 04:20, so every later question was an error row; a run with error rows is not a measurement.
+2. I do not restart the Space. Reason: my one call to restart it was refused by this session's permission layer; a paid machine on the owner's account that someone or something paused is the owner's to start. The owner was notified at 04:31.
+3. Work that needs no server goes on: wave 3 in its own work tree, its review, the offline counts, the documents. Reason: the freeze at 12:00 does not move.
+4. A local model server with the small re-ranker is tried as a fallback for the demo and for the paired runs of wave 3. It does not replace stage B. Reason: rules D and H name runs made with the 4B on the GPU as the other side; a comparison across two servers and two re-rankers would not be the comparison the rules describe.
+5. If the server comes back late, the one test-set measurement comes first, then stage B, then wave 3. A change whose runs did not happen stays off.
 
 ## Failure analysis and wave 3 (5 Dec, 04:29)
 
