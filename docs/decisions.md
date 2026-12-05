@@ -6,6 +6,12 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Development pair read: the candidate shrinks (5 Dec, 07:09)
+
+1. `answer.extras_wording=general` is rejected. Reason: with it and the synthesis rule together the vague family lost 2 of 20 on the development half, below the "no harm" limit of -1; the total stayed at 106 of 120.
+2. The candidate is now the synthesis rule alone plus the two repairs. Reason: the rule written at 04:16 says so for this case; it was the change with the highest total on the first reading.
+3. The shrunk candidate goes straight to the held-out pair on the GPU, with no further development run. Reason: the written rule gives it none; a new development run would be a second try.
+
 ## New GPU Space answers; the rest of the round moves to it (5 Dec, 06:48)
 
 1. Runs after the pick go to the GPU Space, not the laptop. Reason: the Space answers since 06:46 and passed its check; it is about four times as fast; the final system runs on the GPU.

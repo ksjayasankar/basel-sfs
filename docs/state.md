@@ -515,6 +515,24 @@ The first run of stage B, the default on the training set through the local mode
   4. How: when the pick line is in `stageB3.tsv` I stop the local script and start `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB4.sh` (results in `stageB4.tsv`, logs `b4_*.log`). The local script will by then have begun the held-out default run; that partial folder (a `-probes-held` folder started between the pick and the stop) is not read by anyone.
   5. Times measured in the GPU runs are response times again and may be quoted with the hardware named.
 
+### Development pair read (07:09): the candidate shrinks to one prompt change
+
+Both runs on the local model server, small re-ranker and both reading fixes on both sides, 120 questions each, 0 error rows: default `20261205-063727-probes`, candidate with both prompt changes and both repairs `20261205-065330-probes`. Read by `judge.py` (the output is in `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB3_pick.txt`).
+
+| Family | Default | Candidate (2 changes) | Gained | Lost | Net |
+|---|---|---|---|---|---|
+| Refusal | 20 | 20 | 0 | 0 | 0 |
+| Unknown product | 20 | 20 | 0 | 0 | 0 |
+| Vague | 17 | 15 | 0 | 2 | -2 |
+| Two facts | 18 | 19 | 1 | 0 | +1 |
+| Answerable | 20 | 20 | 0 | 0 | 0 |
+| Compare | 11 | 12 | 4 | 3 | +1 |
+| Total | 106 | 106 | 5 | 5 | 0 |
+
+- **By the rule written at 04:16:** the candidate with two prompt changes fails "no harm" (the vague family is at -2, below -1). So the candidate shrinks to the single change with the highest total on the first reading: `answer.synthesis_rule=true`, plus the two repairs. `answer.extras_wording=general` is out, finally. This shrunk candidate is what the held-out pair measures; it gets no further development run (the rule gives it none).
+- **The new default itself** (small re-ranker, both reading fixes) passes 106 of 120 on the development half, the same count as the 4B default last night.
+- The local script was stopped at 07:09:29 before its held-out run had made a folder: there is no partial held-out folder. `stageB4.sh` started at 07:09 on the GPU Space.
+
 ### Submission: which server to show (the owner asked at about 06:40)
 
 The owner's question: "during submssion, do we show the GPU as the server? is it allowed? their main thing is that they can easily migrate this to their local setup".
