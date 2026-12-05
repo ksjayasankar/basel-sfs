@@ -112,6 +112,9 @@ the build context.
 
 ## What was tested (5 December 2026) and what was not
 
+- The live demo, first with the password (12:10) and then with `--open-access` (13:33): page, health
+  line, cited answers and the streaming route from outside, and the UI in a headless browser.
+
 Tested:
 
 - Unit tests of the gate (`tests/test_api.py`): 401 with `WWW-Authenticate` without or with wrong

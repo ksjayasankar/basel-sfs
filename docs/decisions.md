@@ -1,10 +1,16 @@
 # Decisions
 
-**Next action:** (13:23) the owner: decide on the demo's login (to open it: `.venv/bin/python deploy/demo/deploy_demo.py --yes-create --public-space --open-access --hardware a10g-small --sleep-time 21600`; the session was not allowed to do it); run the final question list of SFS through `uv run sfs batch FILE --out answers.xlsx`; make the repository public; give the video link; export the deck; restart the app on the laptop. Submit 14:20, pitch from 15:00. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
+**Next action:** (13:34) the owner: make the repository public; run the final question list of SFS through `uv run sfs batch FILE --out answers.xlsx`; fill the deck's demo area and export it; restart the app on the laptop. Submit 14:20, pitch from 15:00. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
 
-**State:** (12:12, 5 Dec) v2 is the submission. Pushed with full history to the team's repository on GitHub (created from the event's template; still private). The hosted demo runs and was checked from outside and in a browser. Report and deck carry the team's names. 1,355 Python tests pass.
+**State:** (13:34, 5 Dec) v2 is the submission, pushed with full history (repository still private). The hosted demo runs without a login since 13:33 and was checked from outside. Report and README carry team, video link and demo address; practice set and slides are no longer tracked. 1,357 Python tests pass.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Demo open, video link in (5 Dec, 13:34)
+
+1. The owner ran the deploy script with `--open-access` at about 13:28. The rebuilt container took over at 13:33. Checked from outside without any login: the page loads, the health line shows 649 documents and 5,780 pages, a product question gets its cited answer (10.5 s, the first after the start), a price question gets "not documented" (7.9 s), the streaming route answers.
+2. The owner gave the video link. It is in the report's Demo field and in the README; the PDF is remade. No placeholder is left in either file.
+3. The file with the old login (`data/demo_access.txt`, git-ignored) has no use any more; it is deleted with the other data after the event.
 
 ## Practice set and slides out, demo address in, login to go (5 Dec, 13:23)
 
