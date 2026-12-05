@@ -4,6 +4,8 @@ Saarlanders
 
 **FixFinder** is our submission. Demo video: <https://youtu.be/3Hn-5N8IpDs>. Hosted demo: <https://jesmilan-sfs-demo.hf.space>. Report: [Saarlanders_Report.pdf](Saarlanders_Report.pdf) (source: [technical_report.md](technical_report.md)). How to run it: "Getting started" below.
 
+**Template and AI tools.** The repository started from the Hack Apertus template (`HackApertus/basel-sfs`). Code and documents were written with AI coding assistants: Claude Code with Claude Fable 5.2 as orchestrator, Claude Opus as coders and Claude Sonnet for installing tools. They are not part of the running system, which calls only Apertus v1.5 70B and two open-weight helper models (EmbeddingGemma 2 and Qwen3-Reranker-0.6B).
+
 Template repository for [Hack Apertus](https://hackapertus.ch/) submissions.
 Every project keeps the same layout, so organizers and judges find the same
 things in the same place.
