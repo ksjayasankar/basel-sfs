@@ -164,25 +164,26 @@ Rule 9 with the two repairs was then read once on the held-out half: 104 to 107 
 
 **Hardware.** A laptop with 16 GB of memory, an A10G (24 GB) for the model server, the Apertus gateway. Python 3.12 through `uv`.
 
-**Commands** (details in `README.md`):
+**Commands** (details in `README.md`). Everything on one machine, two terminals; checked on a fresh clone on 5 December (Apple M2 Pro, 16 GB, no GPU):
 
 ```bash
-uv sync && cp .env.example .env      # LLM_NAME, LLM_BASE_URL, LLM_API_KEY, MODEL_SERVER_URL, MODEL_SERVER_TOKEN
-uv run sfs smoke                     # gateway check
-uv run python src/model_server/deploy_space.py   # or run src/model_server locally
-uv run sfs ingest                    # documents in data/raw/ as delivered
+uv sync --extra server && cp .env.example .env   # fill in LLM_NAME, LLM_BASE_URL, LLM_API_KEY, MODEL_SERVER_TOKEN
+uv run --env-file .env python -m model_server.app  # terminal 1: search model and re-ranker
+uv run sfs ingest                    # terminal 2, once: documents in data/raw/ as delivered
 uv run sfs ask "..."                 # --trace shows the pages
 uv run sfs serve                     # API and UI at http://127.0.0.1:8000/
-uv run sfs batch questions.xlsx --out answers.xlsx
+uv run sfs batch questions.xlsx --out answers.xlsx   # a list of questions: answers, sources, times
 uv run sfs eval --set train          # also extra, lookup, probes
 uv run pytest -q                     # unit tests, no services needed
 ```
 
+On that clone: model server ready in 20 s, one cited answer in 14.4 s, 1,288 tests passed and 1 skipped (it needs the documents). With a GPU for the two helper models (`src/model_server/deploy_space.py`, or the same server on own hardware) an answer takes about 6 s.
+
 **Seeds.** Lookup: `eval.lookup_seed` 1 (default), 2 and 3 (the closing run used 3). Probes: seed 20261205 (fingerprints of both halves in `docs/state.md`). Answers and judge at temperature 0. Each eval run is saved under `data/eval/` with its configuration and commit.
 
-**Build time.** Embedding all pages: about 4 minutes on the A10G. Parsing: 3.0 s per page with the table model, 0.28 s with the model-free reader. The time of a full build was not recorded.
+**Build time.** Parsing the 819 files: 11 minutes on the laptop (3.0 s per page with the table model, 0.28 s with the model-free reader, several files at once). Embedding all pages: about 4 minutes on the A10G. The Apertus steps of the build (648 image pages, 651 labels) were not timed in one piece.
 
-**Code.** Branch `build`; the results above are from commit `d4ae53b`, and later commits change documents only. 1,289 Python tests pass on that commit; the React UI has 146 tests.
+**Code.** The results above are from commit `d4ae53b`; later commits change documents and `.env.example` only. 1,289 Python tests pass on that commit; the React UI has 146 tests.
 
 **Disclosure.** Code and documents were written with AI coding assistants: Claude Fable 5.2 as orchestrator, Claude Opus as coders, Claude Sonnet for installing tools. They are not part of the running system, which calls only the models named in section 3. The first version of the team's browser UI (`src/ui/`) had canned demo answers as a frontend aid; they were used for no demo and no score, and the shipped UI (`src/ui-react/`) has no mock mode.
 
