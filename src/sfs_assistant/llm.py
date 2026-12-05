@@ -265,17 +265,17 @@ def _rate_limit_headers(headers: Any) -> dict[str, str]:
     }
 
 
-def sdk_http_client(keepalive_s: float) -> Any:
+def sdk_http_client(*, base_url: str, timeout_s: float, keepalive_s: float) -> Any:
     """The HTTP client the SDK would build itself, except for the idle time of pooled connections.
 
-    `openai.DefaultHttpxClient` sets the SDK's own timeout, connection limits and redirect handling;
-    only `keepalive_expiry` changes. The SDK still sends the timeout given to `openai.OpenAI` (and to
-    each call) with every request. An idle connection the gateway has already closed is noticed
-    before reuse and replaced; one closed while a request is on the way raises
-    `openai.APIConnectionError`, which `_is_retryable` retries.
+    Without `http_client`, `openai.OpenAI` builds `DefaultHttpxClient(base_url=..., timeout=...)`, which
+    sets the SDK's connection limits and follows redirects; this is the same call with only
+    `keepalive_expiry` changed. The SDK still sends its timeout with every request. An idle
+    connection the gateway has already closed is noticed before reuse and replaced; one closed while
+    a request is on the way raises `openai.APIConnectionError`, which `_is_retryable` retries.
     """
     limits = dataclasses.replace(SDK_CONNECTION_LIMITS, keepalive_expiry=keepalive_s)
-    return openai.DefaultHttpxClient(limits=limits)
+    return openai.DefaultHttpxClient(base_url=base_url, timeout=timeout_s, limits=limits)
 
 
 class ApertusClient:
@@ -296,12 +296,16 @@ class ApertusClient:
         self._default_model = self.settings.answer_model()
         if sdk_client is None:
             # The SDK's own retries are off: ours are bounded, logged and counted in `attempts`.
+            base_url = self.settings.env.require("LLM_BASE_URL")
+            timeout_s = self.settings.llm.timeout_s
             sdk_client = openai.OpenAI(
-                base_url=self.settings.env.require("LLM_BASE_URL"),
+                base_url=base_url,
                 api_key=self.settings.env.require("LLM_API_KEY"),
-                timeout=self.settings.llm.timeout_s,
+                timeout=timeout_s,
                 max_retries=0,
-                http_client=sdk_http_client(self.settings.llm.keepalive_s),
+                http_client=sdk_http_client(
+                    base_url=base_url, timeout_s=timeout_s, keepalive_s=self.settings.llm.keepalive_s
+                ),
             )
         self._sdk = sdk_client
         _GATE.set_limit(self.settings.llm.max_parallel_calls)
