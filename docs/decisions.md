@@ -6,6 +6,14 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## GPU Space: the reviewer's finding; runs stay on the laptop (5 Dec, 07:59)
+
+1. Most likely cause: the venue's Wi-Fi stalls requests to hf.space names it does not know (reviewer: about 70 %; security software on the laptop about 20 %; Hugging Face's edge about 10 %). Reason it is not the token or the account: the request hangs the same with no token, the right one and a wrong one.
+2. All remaining runs, also the closing run, stay on the local model server unless the owner changes network. Reason: names flip between answering and hanging within minutes here, and a run with error rows is not a measurement.
+3. Response times in the report are the A10G times of the night, labelled as such. Reason: local times are not response times.
+4. I do nothing to get around the network. Reason: changing network or asking the venue's IT is the owner's decision.
+5. The live demo must not depend on the Space from this Wi-Fi: local model server (about 15 seconds an answer) or a hotspot. Reason: `.env` names the Space, and a server started with it would hang on every question.
+
 ## Held-out pair read once: the candidate passes rule H (5 Dec, 07:57)
 
 1. Rule H passes: default 104 of 120, candidate 107; comparisons 12 to 15 (gain 3, loss 0); the other five families unchanged; no error rows. Reason it counts: read once, totals only, both runs on the same (local) server.
