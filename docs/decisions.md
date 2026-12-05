@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** (15:32) the final test is handed in (`results/` on the default branch, pushed 15:31). Left today: the pitch (demo with pre-asked answers, the video as fallback). After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
+**Next action:** (15:38) the final test is handed in (`results/SFS_final_answers_Saarlanders.json` on the default branch; first push 15:31, template format 15:38). The owner posts "done" with the file's link in the organisers' channel. Left today: the pitch. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
 
 **State:** (15:32, 5 Dec) v2 is the submission; the repository is public since about 13:40 and holds everything up to the final test answers. The hosted demo runs without a login since 13:33. Submission form sent by the owner with video link and ZIP (deck and report). Final test: 25 questions answered once at 15:28, file in `results/`. The answer pipeline is frozen and stays frozen.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Final test: the file in the organisers' template format (5 Dec, 15:38)
+
+1. The owner passed on the organisers' channel message: fill the answer template and save it as `results/SFS_final_answers_<team-name>.json`. The template was in the organisers' repository for 8 minutes (14:17 to 14:25) and then removed for "free output format"; it has `team`, `repo` and per answer `id`, `answer`, `sources` as `document` and `page`, `response_time_s`. Our file name already matched.
+2. Decision: one file that fits both, the template's fields plus `question`, `started_at`, `answered_at` of the newer README. Changed against the first push: `repo` in the header, each source as file name, page and citation text (before: citation text only).
+3. No question was asked again. `scripts/final_test.py --from-run` rewrites the file from the 15:28 run; checked: answers, times, timestamps and status are identical, the citation texts are identical, all 11 cited pages resolve to exactly one document of the index. A new run of the script writes this format directly from the citations.
+4. Rejected: running the 25 questions again to get the new format (a second attempt at the final test); an XML file next to the JSON (the organisers ask for one of the two).
+5. Document file names of the SFS dataset now stand in a public file (10 names). They are what the template asks for ("document file name + page"); no document text is in the file. 1,362 Python tests pass.
 
 ## Final test of SFS: 25 questions, one run, handed in (5 Dec, 15:32)
 

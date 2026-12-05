@@ -1,11 +1,12 @@
 {
-  "set": "SFS final test",
   "team": "Saarlanders",
+  "repo": "https://github.com/ksjayasankar/basel-sfs",
+  "set": "SFS final test",
   "assistant": "FixFinder: hybrid search, re-ranking, one Apertus v1.5 70B call per question, checks in code",
   "code_version": "b9e2000",
   "run_started_at": "2026-12-05T15:28:46.286+01:00",
   "run_finished_at": "2026-12-05T15:31:10.400+01:00",
-  "note": "Answers are unedited. started_at is taken just before a question is sent, answered_at when the checked reply is complete; response_time_s is the time of that one call. One warm-up call before the first question is not counted. Each source names the document and the page.",
+  "note": "Answers are unedited. started_at is taken just before a question is sent, answered_at when the checked reply is complete; response_time_s is the time of that one call. One warm-up call before the first question is not counted. Each source gives the document's file name, the page and the citation text the assistant showed. This file was written from the answers of the run named above; no question was asked again.",
   "count": 25,
   "answers": [
     {
@@ -14,14 +15,22 @@
       "question": "Welche Lastverteilteller und Tüllen kann ich mit der BS-6,1 kombinieren?",
       "answer": "Mit der BS-6,1 können Sie den Lastverteilteller FI-P-6,8 kombinieren. Für die Befestigung mit Tüllen stehen folgende FI-R-20n-Tüllen zur Auswahl (jeweils lose, VPE je nach Größe):\n- FI-R-20×40n (CL max. 75 mm)\n- FI-R-20×70n (CL max. 95 mm, 105 mm)\n- FI-R-20×100n (CL max. 125 mm, 135 mm, 145 mm)\n- FI-R-20×130n (CL max. 155 mm, 165 mm, 175 mm)\n- FI-R-20×160n (CL max. 185 mm, 195 mm, 205 mm)\n- FI-R-20×190n (CL max. 215 mm, 225 mm, 235 mm, 245 mm)\n- FI-R-20×230n (CL max. 255 mm, 265 mm, 275 mm, 285 mm)\n- FI-R-20×270n (CL max. 295 mm, 305 mm, 315 mm, 325 mm, 335 mm, 345 mm, 355 mm, 365 mm, 375 mm, 385 mm, 405 mm, 415 mm, 425 mm).",
       "sources": [
-        "Flachdach Katalog 2025 | DE, p. 162",
-        "Flachdach Katalog 2025 | DE, p. 164"
+        {
+          "document": "SFS_Flachdach_Katalog_2025_DE_WEB.pdf",
+          "page": 162,
+          "citation": "Flachdach Katalog 2025 | DE, p. 162"
+        },
+        {
+          "document": "SFS_Flachdach_Katalog_2025_DE_WEB.pdf",
+          "page": 164,
+          "citation": "Flachdach Katalog 2025 | DE, p. 164"
+        }
       ],
-      "status": "answer",
-      "confidence": "high",
+      "response_time_s": 12.387,
       "started_at": "2026-12-05T15:28:46.286+01:00",
       "answered_at": "2026-12-05T15:28:58.674+01:00",
-      "response_time_s": 12.387
+      "status": "answer",
+      "confidence": "high"
     },
     {
       "id": "FS-002",
@@ -29,11 +38,11 @@
       "question": "Welche Bohrleistung hat die IR2-4,8?",
       "answer": "Die Bohrleistung (Bohrzeit in Sekunden) der IR2-4,8 ist in den vorliegenden technischen Unterlagen nicht angegeben. Für die Berechnung der erforderlichen Anzahl von Befestigungselementen und die Windlastberechnung wenden Sie bitte den SFS Roof Calculator oder den SFS Wind Uplift Calculation Service an.\n\nFür die Windlastbemessung und die Anzahl der Befestiger pro Quadratmeter nutzen Sie bitte den SFS Roof Calculator oder den SFS Windsog-Berechnungsservice.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 5.36,
       "started_at": "2026-12-05T15:28:58.674+01:00",
       "answered_at": "2026-12-05T15:29:04.034+01:00",
-      "response_time_s": 5.36
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-005",
@@ -41,11 +50,11 @@
       "question": "Welche Tülle nehme ich für die ACS-N-6,1?",
       "answer": "Bitte nennen Sie die zu befestigende Membran (z. B. EPDM, PVC, Bitumen) und die Dicke der Membran, damit die passende Tülle ausgewählt werden kann.",
       "sources": [],
-      "status": "clarify",
-      "confidence": "low",
+      "response_time_s": 5.234,
       "started_at": "2026-12-05T15:29:04.035+01:00",
       "answered_at": "2026-12-05T15:29:09.269+01:00",
-      "response_time_s": 5.234
+      "status": "clarify",
+      "confidence": "low"
     },
     {
       "id": "FS-008",
@@ -53,13 +62,17 @@
       "question": "Which fasteners and stress plates can I use with the IF240 tool?",
       "answer": "The IF240 tool is designed for belted fasteners IR2-M-4,8 and IR2-S-M-4,8, and for stress plates IR-82×40, IF/IG-C-82×40 and IF-70×70. Fastener lengths supported are 60–240 mm.",
       "sources": [
-        "Tools and Accessories | EN | V2.05, p. 8"
+        {
+          "document": "Tools_and_Accessories_V2.05.pdf",
+          "page": 8,
+          "citation": "Tools and Accessories | EN | V2.05, p. 8"
+        }
       ],
-      "status": "answer",
-      "confidence": "high",
+      "response_time_s": 5.452,
       "started_at": "2026-12-05T15:29:09.270+01:00",
       "answered_at": "2026-12-05T15:29:14.722+01:00",
-      "response_time_s": 5.452
+      "status": "answer",
+      "confidence": "high"
     },
     {
       "id": "FS-011",
@@ -67,13 +80,17 @@
       "question": "Welche Brandklasse und welche Zertifikatsnummer hat die BS-6,1 laut Leistungserklärung?",
       "answer": "Brandklasse: A1\nZertifikatsnummer: 3050259",
       "sources": [
-        "Declaration of Performance BS-6,1 | EN, p. 3"
+        {
+          "document": "BS-6,1_Declaration of Performance.pdf",
+          "page": 3,
+          "citation": "Declaration of Performance BS-6,1 | EN, p. 3"
+        }
       ],
-      "status": "answer",
-      "confidence": "low",
+      "response_time_s": 4.788,
       "started_at": "2026-12-05T15:29:14.722+01:00",
       "answered_at": "2026-12-05T15:29:19.511+01:00",
-      "response_time_s": 4.788
+      "status": "answer",
+      "confidence": "low"
     },
     {
       "id": "FS-012",
@@ -81,13 +98,17 @@
       "question": "Welche Befestiger sind für Porenbeton freigegeben?",
       "answer": "Für Porenbeton ist der Befestiger isotak ® LBS-S-T25-8,0 freigegeben. Er ist für die Befestigung von Dachabdichtungen und Dämmungen auf Porenbeton mit einer Mindestqualität P 3.3 (DIN 4223-1) vorgesehen und besteht aus austenitischem Edelstahl AISI 304 (EN 1.4301).",
       "sources": [
-        "Flat roof fastening systems for aerated concrete deck | EN | 02/2017, p. 9"
+        {
+          "document": "05_Chapter_05_FR_Int_03.02.2017.pdf",
+          "page": 9,
+          "citation": "Flat roof fastening systems for aerated concrete deck | EN | 02/2017, p. 9"
+        }
       ],
-      "status": "answer",
-      "confidence": "high",
+      "response_time_s": 5.899,
       "started_at": "2026-12-05T15:29:19.512+01:00",
       "answered_at": "2026-12-05T15:29:25.411+01:00",
-      "response_time_s": 5.899
+      "status": "answer",
+      "confidence": "high"
     },
     {
       "id": "FS-013",
@@ -95,15 +116,27 @@
       "question": "Which sleeves can be held on the drive bit, and with which accessory?",
       "answer": "The T25-32-M6-RINGn drive bit with a ring holds sleeves RP48n, RP50n, RP75n and R50-LN onto the drive bit.",
       "sources": [
-        "Product Sheet RP75n | EN | V3.01, p. 4",
-        "Product Sheet TPA50n | EN | V3.01, p. 4",
-        "Product Sheet R50-LN | EN | V3.01, p. 3"
+        {
+          "document": "RP75n_Product Sheet_EN_V3.01.pdf",
+          "page": 4,
+          "citation": "Product Sheet RP75n | EN | V3.01, p. 4"
+        },
+        {
+          "document": "TPA50n_Product Sheet_EN_V3.01.pdf",
+          "page": 4,
+          "citation": "Product Sheet TPA50n | EN | V3.01, p. 4"
+        },
+        {
+          "document": "R50-LN_Product Sheet_EN_V3.01.pdf",
+          "page": 3,
+          "citation": "Product Sheet R50-LN | EN | V3.01, p. 3"
+        }
       ],
-      "status": "answer",
-      "confidence": "high",
+      "response_time_s": 5.989,
       "started_at": "2026-12-05T15:29:25.412+01:00",
       "answered_at": "2026-12-05T15:29:31.401+01:00",
-      "response_time_s": 5.989
+      "status": "answer",
+      "confidence": "high"
     },
     {
       "id": "FS-014",
@@ -111,13 +144,17 @@
       "question": "Welche Korrosionsbeständigkeit hat die BS-6,1 und nach welcher Norm wird sie geprüft?",
       "answer": "Die BS-6,1 weist eine Korrosionsbeständigkeit von mindestens 15 Zyklen im Kesternich-Test auf. Die Prüfung erfolgt nach den Normen EAD 030351-00-0402, A2.4 und FM Approval Standard 4470.",
       "sources": [
-        "Product Sheet BS-6,1 | EN | V3.01, p. 1"
+        {
+          "document": "BS-6.1_Product Sheet_EN_V3.01.pdf",
+          "page": 1,
+          "citation": "Product Sheet BS-6,1 | EN | V3.01, p. 1"
+        }
       ],
-      "status": "answer",
-      "confidence": "high",
+      "response_time_s": 5.809,
       "started_at": "2026-12-05T15:29:31.403+01:00",
       "answered_at": "2026-12-05T15:29:37.212+01:00",
-      "response_time_s": 5.809
+      "status": "answer",
+      "confidence": "high"
     },
     {
       "id": "FS-015",
@@ -125,13 +162,17 @@
       "question": "Quelle est l'épaisseur minimale du support bois pour la BS-6,1 et quelle profondeur d'ancrage faut-il respecter ?",
       "answer": "Pour la BS-6,1, l'épaisseur minimale du support bois est de 18 mm et la profondeur d'ancrage (SD) doit être d'au moins 30 mm.",
       "sources": [
-        "Product Sheet BS-6,1 | EN | V3.01, p. 1"
+        {
+          "document": "BS-6.1_Product Sheet_EN_V3.01.pdf",
+          "page": 1,
+          "citation": "Product Sheet BS-6,1 | EN | V3.01, p. 1"
+        }
       ],
-      "status": "answer",
-      "confidence": "high",
+      "response_time_s": 5.495,
       "started_at": "2026-12-05T15:29:37.212+01:00",
       "answered_at": "2026-12-05T15:29:42.707+01:00",
-      "response_time_s": 5.495
+      "status": "answer",
+      "confidence": "high"
     },
     {
       "id": "FS-016",
@@ -139,11 +180,11 @@
       "question": "Quali fissaggi posso usare su supporto in acciaio con il sistema isotak?",
       "answer": "Le pagine fornite non elencano i fissaggi metallici specifici da abbinare al sistema isotak per supporto in acciaio. Per informazioni sui fissaggi compatibili con il supporto in acciaio, si prega di contattare il supporto tecnico SFS.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 5.664,
       "started_at": "2026-12-05T15:29:42.708+01:00",
       "answered_at": "2026-12-05T15:29:48.371+01:00",
-      "response_time_s": 5.664
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-018",
@@ -151,11 +192,11 @@
       "question": "Ist die BS-6,1×140 aktuell ab Lager verfügbar?",
       "answer": "Die Verfügbarkeit und Preise der BS-6,1×140 sind in den technischen Unterlagen nicht dokumentiert. Bitte nutzen Sie den SFS Webshop oder wenden Sie sich an Ihr SFS Verkaufsbüro.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 4.705,
       "started_at": "2026-12-05T15:29:48.372+01:00",
       "answered_at": "2026-12-05T15:29:53.078+01:00",
-      "response_time_s": 4.705
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-020",
@@ -163,11 +204,11 @@
       "question": "Welche Ersatzteile gibt es für das IF240 und was kosten sie?",
       "answer": "Die technischen Produktdokumente (Update of IF240 basic tool, Installation and user instructions for IF240-C-M/IF240-B-M) listen die Ersatzteile und Zubehörteile für das IF240 auf, geben jedoch keine Preise an. Der Flyer IF240-B und IT260-B nennt Aktionspreise für Umrüstsätze und den Akkuschrauber, aber keine Einzelpreise für einzelne Ersatzteile. Für aktuelle Preise und Verfügbarkeit wenden Sie sich bitte an den SFS Webshop oder Ihr SFS Verkaufsbüro.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 7.043,
       "started_at": "2026-12-05T15:29:53.079+01:00",
       "answered_at": "2026-12-05T15:30:00.122+01:00",
-      "response_time_s": 7.043
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-021",
@@ -175,11 +216,11 @@
       "question": "Wie schwer ist ein Karton BS-6,1×300?",
       "answer": "Das Gewicht eines Kartons BS-6,1×300 ist in den technischen Unterlagen nicht angegeben. Bitte wenden Sie sich für Verpackungsinformationen an den SFS Webshop oder Ihr SFS Verkaufsbüro.\n\nFür Preise und Verfügbarkeit nutzen Sie bitte den SFS Webshop oder wenden Sie sich an Ihre SFS Verkaufsniederlassung.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 4.988,
       "started_at": "2026-12-05T15:30:00.123+01:00",
       "answered_at": "2026-12-05T15:30:05.111+01:00",
-      "response_time_s": 4.988
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-022",
@@ -187,11 +228,11 @@
       "question": "Is the BSA fastening system available in the UK?",
       "answer": "The provided documents do not specify the regional availability of the BSA fastening system, including whether it is stocked in the UK. For availability and stock information, please use the SFS web shop or contact your SFS sales office.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 4.128,
       "started_at": "2026-12-05T15:30:05.112+01:00",
       "answered_at": "2026-12-05T15:30:09.240+01:00",
-      "response_time_s": 4.128
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-023",
@@ -199,11 +240,11 @@
       "question": "Welche Mindestbestellmenge gilt für die TPA50n?",
       "answer": "Die Produktblätter enthalten keine allgemeine Mindestbestellmenge für die TPA50n. Die Verpackungseinheiten (PU) variieren je nach Länge (z. B. 1500, 1000, 500 oder 250 Stück pro Packung). Für konkrete Bestellinformationen wenden Sie sich bitte an den SFS Vertrieb.\n\nFür Preise und Verfügbarkeit nutzen Sie bitte den SFS Webshop oder wenden Sie sich an Ihre SFS Verkaufsniederlassung.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 5.233,
       "started_at": "2026-12-05T15:30:09.241+01:00",
       "answered_at": "2026-12-05T15:30:14.474+01:00",
-      "response_time_s": 5.233
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-025",
@@ -211,11 +252,11 @@
       "question": "Kann die Sarnafil AT-25 mit isoweld genutzt werden?",
       "answer": "Die Kompatibilität der Sarnafil AT-25 mit isoweld ist in den vorliegenden Dokumenten nicht aufgeführt. Bitte prüfen Sie die aktuelle SFS-Dachbahn-Kompatibilitätsliste oder wenden Sie sich an den SFS technischen Support.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 5.645,
       "started_at": "2026-12-05T15:30:14.474+01:00",
       "answered_at": "2026-12-05T15:30:20.119+01:00",
-      "response_time_s": 5.645
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-026",
@@ -223,11 +264,11 @@
       "question": "Welche Befestiger nehme ich für 120 mm Dämmung auf Bimsbeton?",
       "answer": "Für eine 120 mm Dämmung auf Bimsbeton ist in den vorliegenden Katalogen keine Kombination aus Befestiger FB-S-T25-7,5 und Lastverteilteller dokumentiert. Die maximal verfügbare Klemmlänge (CL max.) für diesen Befestiger beträgt 80 mm. Für höhere Aufbauten wenden Sie sich bitte an den SFS Befestiger-Finder Flachdach oder kontaktieren Sie den technischen Support.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 5.881,
       "started_at": "2026-12-05T15:30:20.121+01:00",
       "answered_at": "2026-12-05T15:30:26.001+01:00",
-      "response_time_s": 5.881
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-028",
@@ -235,11 +276,11 @@
       "question": "Can I use an EJOT tube washer with the BS-6,1?",
       "answer": "The provided technical documents do not mention EJOT tube washers or their compatibility with the BS-6,1 fastener. They only list SFS-compatible sleeves and stress plates such as RP48n, FI-P-16, and IRD-82x40. For information on third-party accessories, please contact SFS technical support.",
       "sources": [],
-      "status": "out_of_scope",
-      "confidence": "low",
+      "response_time_s": 5.361,
       "started_at": "2026-12-05T15:30:26.002+01:00",
       "answered_at": "2026-12-05T15:30:31.362+01:00",
-      "response_time_s": 5.361
+      "status": "out_of_scope",
+      "confidence": "low"
     },
     {
       "id": "FS-031",
@@ -247,11 +288,11 @@
       "question": "Kann ich die BS-6,1 auch in Aluminium-Trapezblech setzen?",
       "answer": "Die BS-6,1 ist laut den technischen Unterlagen nur für Stahl- und Holzsubstrate zugelassen. Für Aluminium-Trapezblech ist sie nicht dokumentiert. Bitte wenden Sie sich an den technischen Support von SFS, um eine geeignete Lösung zu ermitteln.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 4.36,
       "started_at": "2026-12-05T15:30:31.363+01:00",
       "answered_at": "2026-12-05T15:30:35.723+01:00",
-      "response_time_s": 4.36
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-033",
@@ -259,11 +300,11 @@
       "question": "Welche Schraube brauche ich?",
       "answer": "Bitte nennen Sie das zu befestigende Material (z. B. Stahlblech, Aluminium), die Blechdicke, die Dachkonstruktion und die spezifische Anwendung (z. B. Trauf- oder Firstbefestigung), damit wir die passende Schraube auswählen können.",
       "sources": [],
-      "status": "clarify",
-      "confidence": "low",
+      "response_time_s": 7.798,
       "started_at": "2026-12-05T15:30:35.724+01:00",
       "answered_at": "2026-12-05T15:30:43.522+01:00",
-      "response_time_s": 7.798
+      "status": "clarify",
+      "confidence": "low"
     },
     {
       "id": "FS-034",
@@ -271,11 +312,11 @@
       "question": "Welche Schraube nehme ich für 270 mm Dämmung auf Holz bei einer Sanierung?",
       "answer": "Bitte nennen Sie die Holzstärke, die Gesamtdicke der Dämmung, die Dampfbremse und die Membran, damit die richtige Schraube ausgewählt werden kann.",
       "sources": [],
-      "status": "clarify",
-      "confidence": "low",
+      "response_time_s": 5.041,
       "started_at": "2026-12-05T15:30:43.523+01:00",
       "answered_at": "2026-12-05T15:30:48.564+01:00",
-      "response_time_s": 5.041
+      "status": "clarify",
+      "confidence": "low"
     },
     {
       "id": "FS-035",
@@ -283,11 +324,11 @@
       "question": "Which stress plate should I use?",
       "answer": "Please specify the substrate type (steel, timber, concrete), substrate thickness, roof surface rigidity (rigid vs non-rigid), and the fastener product you intend to use so the correct stress plate can be recommended.",
       "sources": [],
-      "status": "clarify",
-      "confidence": "low",
+      "response_time_s": 5.335,
       "started_at": "2026-12-05T15:30:48.565+01:00",
       "answered_at": "2026-12-05T15:30:53.900+01:00",
-      "response_time_s": 5.335
+      "status": "clarify",
+      "confidence": "low"
     },
     {
       "id": "FS-037",
@@ -295,13 +336,17 @@
       "question": "Welche Tülle passt auf die IR2-4,8?",
       "answer": "Die Tülle hat einen Durchmesser von Ø 4.9.",
       "sources": [
-        "Product Sheet IR2-4,8 / IR2-M-4,8 | EN | V3.01, p. 1"
+        {
+          "document": "IR2-4.8_Product Sheet_EN_V3.01.pdf",
+          "page": 1,
+          "citation": "Product Sheet IR2-4,8 / IR2-M-4,8 | EN | V3.01, p. 1"
+        }
       ],
-      "status": "answer",
-      "confidence": "high",
+      "response_time_s": 4.579,
       "started_at": "2026-12-05T15:30:53.901+01:00",
       "answered_at": "2026-12-05T15:30:58.480+01:00",
-      "response_time_s": 4.579
+      "status": "answer",
+      "confidence": "high"
     },
     {
       "id": "FS-039",
@@ -309,11 +354,11 @@
       "question": "The RP50n works with the ACS-N-6,1, right?",
       "answer": "The provided product sheets and declarations do not contain any information about compatibility between RP50n and ACS-N-6,1.\n\nPlease contact SFS technical support.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 5.037,
       "started_at": "2026-12-05T15:30:58.481+01:00",
       "answered_at": "2026-12-05T15:31:03.517+01:00",
-      "response_time_s": 5.037
+      "status": "not_documented",
+      "confidence": "low"
     },
     {
       "id": "FS-040",
@@ -321,11 +366,11 @@
       "question": "Sarnafil TS77-15E has an isoweld pull-through design value of 1200 N, correct?",
       "answer": "The provided documents do not list a specific isoweld pull-through design value of 1200 N for Sarnafil TS77-15E. The closest membrane listed is 'Sarnafil TS77-15 1,5 mm' with a limited pull-through design value of 800 N.\n\nPlease contact SFS technical support.",
       "sources": [],
-      "status": "not_documented",
-      "confidence": "low",
+      "response_time_s": 6.862,
       "started_at": "2026-12-05T15:31:03.518+01:00",
       "answered_at": "2026-12-05T15:31:10.380+01:00",
-      "response_time_s": 6.862
+      "status": "not_documented",
+      "confidence": "low"
     }
   ]
 }
