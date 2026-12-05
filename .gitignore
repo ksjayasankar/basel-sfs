@@ -53,3 +53,6 @@ data/
 *.tsbuildinfo
 src/ui-react/coverage/
 src/ui-react/.vite/
+
+# The team's own question file: used for one measurement, not published (owner's decision, 5 December)
+/practice_set/team_questions.*

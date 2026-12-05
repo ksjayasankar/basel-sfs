@@ -1,10 +1,19 @@
 # Decisions
 
-**Next action:** (11:14, branch `v2`) v2 is complete and holds the UI commit made on `build` after the tag (app renamed to FixFinder). The main folder is still on `build`: the owner's server runs from it and UI work goes on there. At the owner's word: `git merge --ff-only v2` in the main folder, then restart the server. After that only the submission points are left (state.md, section "Submission plan"). Code freeze 12:00.
+**Next action:** (11:24) the main folder is on v2 since 11:20 (`build` = `v2`); the owner restarts their server once to run it. Open for the owner: team name, members and video link for the report's header (then the PDF is made again), deck placeholders and PDF, push target and history. Code freeze 12:00, submit 14:30.
 
-**State:** (10:44, 5 Dec) v1 is frozen as the tag `v1-frozen` (closing run and the one test-set measurement). v2 = v1 plus `answer.evidence_conflict_rows: one_per_doc` and kept-open connections, on by default in branch `v2` (commit `9174ee3`, 1,317 tests). v2 measured: conflict check 24 of 24 (v1: 10), held-out probes 107 of 120 (v1: 107), lookup 80 of 80, extra 3, 5, 2. The test set was not run on v2. The main folder is still v1 while the owner records the video.
+**State:** (11:24, 5 Dec) v2 is what gets submitted and is checked out in the main folder: v1 (tag `v1-frozen`) plus one setting for conflicting article numbers, kept-open connections and the owner's UI commit (FixFinder). 1,317 Python tests and 146 UI tests pass there. The report is `technical_report.md` in the root: 5 pages as PDF, limit 6. The test set was not run on v2.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Main folder on v2, report cut to the page limit (5 Dec, 11:24)
+
+1. The main folder was moved to v2 at 11:20 on the owner's word ("also switch"), by fast-forward. Checked there: the new defaults load, 1,317 tests pass, the owner's server on port 8000 was left running (it serves v1 until they restart it). The "new UI commit" the owner mentioned is `c88c80a`, already merged.
+2. The team's question file is not published (owner: "dont push the question file"). It is now ignored by git (`/practice_set/team_questions.*`); the report says that the file is not in the repository.
+3. The report is `technical_report.md` in the repository root, the template's file, with the picture link `docs/flow.svg`. The long draft `docs/technical_report_draft.md` is removed; git history keeps it, and its detail is in `state.md` and here. Reason: one report in the tree, in the place the template gives it.
+4. Cut from about 4,700 to about 2,900 words: 5 pages as A4 PDF at 10 pt (limit 6). Taken out at the owner's wish for a clean report: commit hashes, clock times, licence names of models and code (the template's own licence line stays), setting names where the sentence works without them, internal milestone names, the tables of single runs merged into one.
+5. Kept on purpose: the test-set numbers with the note that they are version 1's, every limitation with a number, the disclosure of AI coding assistants and of the old UI's canned demo answers, the lookup and probe seeds and the tag name (the template asks for seeds and the exact commit; the tag names it without a hash).
+6. Still placeholders in the report's header: team name, members, video link. Reason: only the owner has them. The PDF is made again when they are in.
 
 ## Product page on request: asked, started, dropped (5 Dec, 11:14)
 
