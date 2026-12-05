@@ -1,10 +1,20 @@
 # Decisions
 
-**Next action:** (11:59) the owner decides about the hosted demo (SFS data in a private store at Hugging Face, public address behind a password, hardware and hours) and gives team name, members, video link and the push target. Then: `deploy/demo/deploy_demo.py --yes-create` if they agree, the report PDF again, the push. Submit 14:30.
+**Next action:** (12:09) check the hosted demo when its first build ends (open health page, refusal without login, one cited answer with login). The owner makes the repository public (the session was not allowed to), gives the video link for the report's Demo field and the deck's demo area, and exports the deck as PDF. Submit 14:20. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
 
-**State:** (11:59, 5 Dec) v2 is the submission, checked out in the main folder. Since 12:00 it also holds packaging: `sfs doctor`, `scripts/run_local.sh`, an access gate for a hosted demo (off by default) and `deploy/demo/`. 1,355 Python tests pass. The answer pipeline is unchanged since the v2 defaults. Nothing is hosted and nothing is pushed yet.
+**State:** (12:09, 5 Dec) v2 is the submission. Pushed with full history to the team's repository on GitHub (created from the event's template; still private). The hosted demo is created and building. Report: team Saarlanders filled in, PDF in the root. 1,355 Python tests pass.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Hosting live, repository pushed (5 Dec, 12:09)
+
+1. The owner said yes to hosting at about 12:03, knowing that it stores SFS page text and vectors at Hugging Face; it must run from 14:20. Created at 12:05: a private dataset repository with the index (7 files, 40 MB) and a Space with a public address, the app behind a password, on the same GPU type as the model server.
+2. The Space sleeps after 6 idle hours, not 30 minutes. Reason: a jury member must not wait minutes for a wake-up during the afternoon; the cost is bounded because it still sleeps overnight. My choice; the owner did not name a duration.
+3. The password was made on the laptop and lies in a git-ignored file with owner-only rights (`data/demo_access.txt`); address and password go into the submission form, never into the repository. The deploy script printed the password to the terminal although it came from the shell: a flaw of the script's message, noted, not fixed today.
+4. The Space got the account's write token as its secret for fetching the index. Reason: no read-only token exists yet; the coder recommended one (`HF_INDEX_TOKEN`). Open for the owner.
+5. The report now names the team (Saarlanders, four members), discloses the hosted demo's data store, and lies as `Saarlanders_Report.pdf` in the root, as the event's rules ask (5 pages).
+6. Push: the owner said "push, full history". Before it, the whole history was searched: none of the values of `.env`, no token-shaped string, no data file, no `.env`, only noreply e-mail addresses. The repository was created from the event's template under the owner's GitHub account, private first; the history went to its `main` (the template's single generated commit was replaced) with the tag `v1-frozen`; checked on the remote: 186 files, none under `data/`, the report PDF present.
+7. Making the repository public was refused to this session by the permission system. Not worked around. The owner does it (the event's rules require a public repository).
 
 ## Follow-up scene of the video: not a v2 fault (5 Dec, 11:59)
 
