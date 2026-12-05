@@ -4,7 +4,7 @@
 - **Challenge:** SFS Product Knowledge Assistant - Trusted answers from technical product documentation
 - **Event:** On-site Basel
 - **Team:** Saarlanders — Jayasankar KS, Jesmilan Jesu, Jagalaxmy Moorthy, Srivarshini Rajendran
-- **Demo:** `link to video`
+- **Demo:** https://youtu.be/3Hn-5N8IpDs
 - **Hosted demo:** https://jesmilan-sfs-demo.hf.space
 
 ## 1. Summary

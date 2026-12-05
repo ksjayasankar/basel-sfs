@@ -2,7 +2,7 @@
 
 Saarlanders
 
-**FixFinder** is our submission. Hosted demo: <https://jesmilan-sfs-demo.hf.space>. Report: [Saarlanders_Report.pdf](Saarlanders_Report.pdf) (source: [technical_report.md](technical_report.md)). How to run it: "Getting started" below.
+**FixFinder** is our submission. Demo video: <https://youtu.be/3Hn-5N8IpDs>. Hosted demo: <https://jesmilan-sfs-demo.hf.space>. Report: [Saarlanders_Report.pdf](Saarlanders_Report.pdf) (source: [technical_report.md](technical_report.md)). How to run it: "Getting started" below.
 
 Template repository for [Hack Apertus](https://hackapertus.ch/) submissions.
 Every project keeps the same layout, so organizers and judges find the same
