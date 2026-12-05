@@ -6,6 +6,14 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Wave 3 decided; new GPU Space (5 Dec, 06:38)
+
+1. The sizes fix is a default (`answer.sizes_apart_max: 3`). Reason: on the 13 questions it touches (development half and the seed-3 slice) 3 were gained and none lost; the 25 untouched questions had the same prompt and the same pages and none changed side.
+2. The letter fix is a default (`retrieval.size_letter_across_space: false`) without a measured gain. Reason: it touches only 2 probe questions, fewer than the 5 the rule asks for a measurement; it passes on the offline proof (38 of 46 wrongly kept letters gone, no registered size lost) and the guards. Both touched questions went from fail to pass.
+3. Both defaults were switched before the second run of stage B started. Reason: so that every pair of stage B has the fixes on both sides, and the candidate is measured on top of the defaults it will ship with.
+4. My commit of the new defaults went in with 4 failing tests and was repaired two minutes later. Reason it happened: the command's exit status came from `tail`, not from `pytest`; the tests pinned the old defaults. From now on the test result is read before the commit, as a step of its own.
+5. The model server was deployed as a new Space under another account, with the token the owner put into `.env`. Reason: the old account is out of credits; the owner said to do it. The account's name stays out of the repository; the old Space stays paused.
+
 ## Owner: small re-ranker everywhere; no GPU until a coupon (5 Dec, 06:26)
 
 1. The small re-ranker (0.6B, pages cut to 512 tokens) is the default (`6f7e857`). Reason: the owner chose (b); response time is scored on the final question set, and the small one answers in about 6 seconds on the GPU against about 13, with the same fact scores on the training set and 80 of 80 on the lookup check.

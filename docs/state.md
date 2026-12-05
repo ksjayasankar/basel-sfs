@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** **the GPU model server is down.** The Space on Hugging Face shows the stage `PAUSED` since about 04:17 (not sleeping: a sleeping Space wakes on a request). Every command that searches needs a model server (`sfs ask`, `eval`, `batch`, `serve`, also the owner's own server on port 8000). I did not pause it. My call to restart it was refused by the permission layer of this session, and I do not work around that: **the owner restarts the Space** (Hugging Face, the Space's Settings, "Restart"; if it shows a billing notice, that is the cause) **or tells me to.** A watcher of mine (read-only, once a minute, `/private/tmp/claude-501/s/558536090568/scratchpad/harness/wait_space.py`) reports when it answers again. Then, in this order: `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB2.sh` (about 62 minutes: a default run on the training set, the candidate on the development half, guards, held-out half, small re-ranker); read it with `guards.py` and `judge.py DEFAULT RUN candidate --target compare` (totals only); accepted defaults into `config/settings.yaml`; `w3gpu.sh` (wave 3 on the default configuration, about 10 minutes) and `w3judge.py`; the final full run; the one test-set measurement by 11:30. Without the server until 08:30, the order is cut as written in section "Model server paused". Running now without the GPU: the four wave 3 runs on a local model server (`w3local.sh`, results in `w3local.tsv`; slow, the laptop is short of memory). Open with the owner besides that: the re-ranker, (b) small one everywhere or (c) 4B everywhere; whether the teammates want the report draft in `docs/technical_report_draft.md`.
+**Next action:** stage B of the re-based round is running on the local model server since 06:34 (`/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB3.sh`, results in `stageB3.tsv`, the pick in `stageB3_pick.txt`, last line `done`, expected about 08:25; started under `caffeinate -i`; the laptop must stay awake and on power). While it runs, nothing under `src/` or `config/` is edited. When it ends: (1) the candidate's "no harm" verdict on the development half is in `stageB3_pick.txt`; (2) the held-out half, totals only: `judge.py <def_held folder> <cand_held folder> candidate --target compare` (rule H: no family below -1, total not below -1, compare +1 or more); (3) guards: `guards.py <cand_train> <cand_extra> <lookup_default> <lookup_cand> <def_dev>=<cand_dev> <def_held>=<cand_held>` after `sfs eval --checks` on those four probe runs; rule R part 2: checks 2 and 3 at 1 or fewer in the candidate runs; (4) accepted settings into `config/settings.yaml`, decisions logged; (5) the final full run (training, extra, lookup with seed 3, probes, batch file) and the one test-set measurement by 11:30, on the GPU if the new Space answers by then (response times count only from the GPU). A new GPU Space under another account is building since 06:37 (section "New GPU Space"). Open with the owner: whether the teammates want the report draft in `docs/technical_report_draft.md`.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -91,7 +91,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 04:42 on 5 December. Running, all background jobs of mine: (1) a local model server on port 8790 (small re-ranker; stop it by its port only); (2) the four wave 3 runs against it (`/private/tmp/claude-501/s/558536090568/scratchpad/harness/w3local.sh`, two-facts family, 20 questions each); (3) the read-only watcher for the GPU Space. No coder is running; the work tree of wave 3 is removed, its changes are commit `65ef2e7`. Stage B is stopped (model server paused, see the next section). On the last code commit (`65ef2e7`) 1,288 tests pass.
+Checked at 06:38 on 5 December. Running, all background jobs of mine: (1) a local model server on port 8790 (small re-ranker; stop it by its port only); (2) stage B of the re-based round against it (`stageB3.sh`); (3) the read-only watcher for the new GPU Space. No coder is running. On the last commit (`50b0822`) 1,288 tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -475,6 +475,27 @@ The owner's words: "1. im out of credits, i will restart once i get a new coupon
 8. Rule W3, point 8, now reads: the local runs decide (they are the default configuration since `6f7e857`); a repeat on the GPU is no longer planned.
 
 Script: `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB3.sh` (results in `stageB3.tsv`, the pick in `stageB3_pick.txt`); it starts when the wave 3 runs end. About 20 minutes per run of 120 questions, about 110 minutes in all.
+
+### Wave 3 result (06:35): both reading fixes are defaults (`beb7861`, tests in `50b0822`)
+
+Four runs of the two-facts family on the local model server, small re-ranker on both sides, 0 error rows (`20261205-062206-probes` and `20261205-062518-probes` on the frozen seed, `20261205-062827-probes` and `20261205-063132-probes` on seed 3; the first try `20261205-043711-probes` stood still while the laptop slept, had 4 error rows and was not read). Read with `/private/tmp/claude-501/s/558536090568/scratchpad/harness/w3judge.py`, counts only.
+
+| Slice | Fix | Touched questions | Passed before | Passed with the fix | Gained | Lost |
+|---|---|---|---|---|---|---|
+| Development half | sizes apart | 5 | 4 | 5 | 1 | 0 |
+| Development half | letter | 1 | 0 | 1 | 1 | 0 |
+| Seed 3 | sizes apart | 8 | 5 | 7 | 2 | 0 |
+| Seed 3 | letter | 1 | 0 | 1 | 1 | 0 |
+
+- **Untouched questions (14 and 11): the same prompt size and the same context pages in all 25, and not one changed side.** So the script that says which questions a fix touches is right, and there was no noise in these runs.
+- **Code checks, base against fix:** no check worse. Number on no cited page 1 to 0 (development half); internal id 1 to 2 (seed 3; margin 2).
+- **By rule W3:** the sizes fix passes (13 touched, 3 gained, 0 lost; the seed-3 slice alone 2 gained, 0 lost). The letter fix touches 2 questions, fewer than 5, so it has **no measured gain**; it passes on the offline proof (letters wrongly kept after "e", "o", "a": 38 of 46 before, 1 after; registered sizes lost: 0) and the guards. Both questions it touches went from fail to pass. The lookup check and the training set hold no touched question, so their prompts are unchanged.
+- **Defaults:** `answer.sizes_apart_max: 3`, `retrieval.size_letter_across_space: false`, switched at 06:34:57. The first run of stage B (default on the training set, started 06:34:26) had loaded the old values; no training question is touched, so it reads the same. Every later run of stage B has both fixes on both sides.
+- **My mistake:** commit `beb7861` went in with 4 failing tests. They pinned the old defaults, and my command took its exit status from `tail`, not from `pytest`. Fixed in `50b0822` two minutes later (the tests now pin the new defaults and test both values); 1,288 pass.
+
+### New GPU Space (06:38)
+
+The owner put a token of another Hugging Face account into `.env` and said so at about 06:36. At 06:37 I deployed the model server there with `src/model_server/deploy_space.py` (private Space, `a10g-small`, sleep after 30 minutes; stage "building", the first build downloads about 10.7 GB of models) and put the new address into `MODEL_SERVER_URL` in `.env`. The account's name stays out of this repository. A watcher (`wait_space.py`) reports when it answers or when the build fails (the search model is gated: that account must have accepted its licence). The old Space stays paused under the old account. Until the new one answers, and for every pair of runs already begun, the local server is used.
 
 ### Wave 2, as first planned at 01:49 (kept for the record)
 
