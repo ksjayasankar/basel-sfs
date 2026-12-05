@@ -1,10 +1,26 @@
 # Decisions
 
-**Next action:** (branch `v2`) two coders work until 10:30: one on wrong values from product tables, one on connection reuse. Then each change is read as a pair under the rules below, by 11:15 at the latest. The submission points for the owner in state.md, section "Submission plan", stay open.
+**Next action:** (10:30, branch `v2`) the owner decides about candidate C3 (one row per conflicting document, plus connection reuse): by the letter of the v2 rules it fails the training guard; the request check shows that the two questions behind the failure get the same request with and without it. If the owner adopts it: read the held-out probes run once (it is saved unread), merge branch `v2-on` (defaults on), then the owner chooses v1 or v2 for the submission. If not: v1 is submitted and v2 stays a branch.
 
 **State:** (09:13, 5 Dec) the pipeline is frozen since 08:42 with the small re-ranker, nine prompt rules and two repairs as defaults. Closing run: training status 9 of 10, facts 23 of 28, median 5.8 s; lookup 80 of 80; probes 107 of 120 on both halves. Test set, once: status 5 of 5, facts 10 of 15. Team set, once: status 24 of 30, facts 56 of 81. The React UI with streaming is what `sfs serve` serves. The README's quick start was checked on a fresh clone. The deck has 10 slides with the final numbers. Nothing is pushed yet.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## v2 candidates read (5 Dec, 10:30)
+
+1. C1 (three table settings plus connection reuse) is rejected. Reason: training must-have 23 of 28 against the hour's default of 26, the rule needs 25; a failed rule is final. Also against it: the stricter fill rule takes the pack size from 41 table rows and fills 146 cells that nobody checked.
+2. C2 (C1 plus a registry rule in the prompt) was stopped unread and is rejected. Reason: it contains C1. The rule stays in branch `v2-prompt`, unmerged.
+3. C3 was written down at 10:11, before its start: only `answer.evidence_conflict_rows=one_per_doc`, plus connection reuse. Reason: a rule-made check of 24 questions on products whose catalogue and product sheet give different article numbers went from 10 right to 24 right with the table settings, and with this one setting alone it is again 24 of 24.
+4. C3 fails the training guard by the letter (21 of 28 against 25, needs 24) and passes the others (probes 104 against 103; team set no kind more than 1 lower, the aimed-at question from 0 of 2 to 2 of 2). It is not adopted by me. Reason: "a failed rule is final" was written so that I cannot argue a result away.
+5. What I put to the owner instead: a check without any model call shows that the request to Apertus is byte for byte the same with and without the setting for the two training questions that lost facts (and for 8 of 10 training, 28 of 30 team, 118 of 120 probe questions). The loss is the gateway answering the same request differently. Whether that outweighs the letter of the rule is the owner's decision.
+
+## v2 measuring: what the morning showed about noise (5 Dec, 10:30)
+
+1. The gateway does not repeat itself at temperature 0: of 10 training answers, 4 to 5 are word for word the same between two runs of the same code. One training question flips between a full answer (3 of 3 facts) and "not documented" (0 of 3) on the same request.
+2. Training totals on identical frozen code this morning: must-have 23, 23, 26, 25 of 28; status 9, 9, 10, 10. A guard of "not more than 1 lower" on this set is narrower than its own noise. It stays as written for today; the lesson goes into the report.
+3. New instrument: `prompt_diff.py` (scratch) records the request for each question with and without a setting and calls no model. It splits a set into questions a change can affect and questions it cannot. Reason: on a noisy gateway this is the only clean way to see what a narrow change does.
+4. A fresh default side is run at the same time as each candidate from a separate folder at the frozen tag. Reason: the Apertus call went from 4 s to 12 s during the morning, and an hour-old default is a different gateway.
+5. The team's table questions are answered wrongly for four different reasons (catalogue against product sheet, merged columns from parsing, a header shifted by one column, the model comparing ranges wrongly). Only the first has a fix that could be measured today.
 
 ## v2: pass rules, written before any v2 run (5 Dec, 09:23)
 

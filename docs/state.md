@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** (this is branch `v2`, folder `.worktrees/v2`; v1 is the tag `v1-frozen` in the main folder and is not touched) wait for the two v2 coders (deadline 10:30), then read each change as a pair under the v2 rules in decisions.md, by 11:15 at the latest; then tell the owner the numbers so that they choose v1 or v2 for the submission. The submission points for the owner (section "Submission plan") stay open: push target and history, disk space (under 5 GB free), deck placeholders and PDF, report cut to 6 pages, the team's question file. Code freeze 12:00, submit 14:30.
+**Next action:** (10:30; this is branch `v2`, folder `.worktrees/v2`; v1 is the tag `v1-frozen` in the main folder, untouched, and the owner is recording the demo video on it) the owner decides about candidate C3 (section "v2 candidates"). Saved and NOT read: the held-out probes run of C3 (`harness/v2_c3.held.log` and the newest `*-probes-held` folder in this folder's `data/eval`); read its totals once, and only if the owner adopts C3. Branch `v2-on` (folder `.worktrees/v2-on`) turns C3's settings on by default: merge it into `v2` only then. Open as before: push target and history, disk space, deck placeholders and PDF, report cut to 6 pages, the team's question file. Code freeze 12:00, submit 14:30.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -116,6 +116,43 @@ The owner at 09:18: "so lets freeze this setup. but in a new branch or something
 Also measured: each request through the Space's front door takes 0.26 s even on an open connection; the same request to a model server on the same machine takes 0.004 s. A model server on own hardware therefore saves about half a second per question against the rented Space. The slow-down seen between 08:30 and 09:03 (Apertus call 4.1 s, then 5.8 s) is the gateway generating more slowly under load: nothing in our client changes that.
 
 **Work packages (Opus coders, started 09:23, deadline 10:30):** (T) wrong values from product tables: find the causes behind the team set's table questions, fix them in general (no product, number or value from a question file in code or settings), behind a setting, with a rebuilt v2 index if needed; (L) connection reuse for the Apertus client and the model server client, behind a setting, with a timing comparison.
+
+## v2 candidates (5 December, 09:30 to 10:30)
+
+**What the coders built** (all behind settings that are off by default; branch `v2`, merge commit `3b71dcf`, 1,312 tests):
+
+- Connection reuse: `llm.keepalive_s`, `model_server.keepalive_s` (default 5 s). Measured: 0.13 s saved per question on the model server, 0.04 s on the gateway; no error after idle gaps of 7, 30 and 75 s; the gateway closes idle connections between 30 and 75 s, hence 25 s for it and 300 s for the model server.
+- Table reading: `answer.evidence_fill_strict`, `answer.evidence_conflict_rows` (`all` or `one_per_doc`), `answer.single_size_as_sized`. No index rebuild was needed.
+- A registry rule for the prompt (`answer.registry_rule`), branch `v2-prompt`, commit `eeec74c`, NOT merged.
+
+**Why the team's table questions fail** (the coder's reading of T-002, T-005, T-006, T-008, T-009, T-010): a catalogue gives another article number and pack size than the product sheet and stands first in the context (T-002); parsing merged two columns, so a thread length is filled in as pack size (T-005); a header shifted by one column, so the table was not seen as a product table (T-006); the question does not ask for the fact the expected answer wants (T-008); the model compares ranges wrongly (T-009, T-010).
+
+**Rule-made conflict check** (scratch: `tables/conflict_lookup.py`, question list `tables/conflict_questions.json`): 144 sized codes of 15 products have a registry article number and another number in another document. 24 of them, seeded, asked "What is the article number of <code>?", scored in code:
+
+| Settings | Only the registry's number | Only the other number | Both | Neither |
+|---|---|---|---|---|
+| Default (v1) | 10 | 2 | 12 | 0 |
+| The three table settings | 24 | 0 | 0 | 0 |
+| Only `evidence_conflict_rows=one_per_doc` (C3) | 24 | 0 | 0 | 0 |
+
+**Reach of strict fill over the whole index** (no model call): of 555 table rows with a pack size under the old rule, 511 keep it, 3 change, 41 lose it (6 documents, 19 products); 52 more tables count as product tables and 146 cells are newly filled from the row above; 3 tables are relabelled by the shifted-header rule. Nobody checked the new values: this is why strict fill is dropped.
+
+**Pairs** (default sides from the folder `.worktrees/v2-base` at the frozen tag; all runs 0 error rows):
+
+| Side | Time | Training: status, facts | Team: status, facts, must-not | Development probes |
+|---|---|---|---|---|
+| Default | 09:26 to 09:42 | 10, 26 of 28 | 25, 56 of 81, 5 | 105 |
+| C1: three table settings + reuse | 09:57 to 10:13 | 9, 23 | 23, 59, 3 | 106 |
+| Default again | 10:11 to 10:28 | 10, 25 | 25, 57, 4 | 103 |
+| C3: `one_per_doc` + reuse | 10:11 to 10:28 | 9, 21 | 25, 55, 3 | 104 |
+
+By the v2 rules: C1 fails the training guard (23 against 26, needs 25) and is rejected. C3 fails it by the letter as well (21 against 25, needs 24) and passes the rest.
+
+**The request check for C3** (`harness/prompt_diff.py`, no model call): the request to Apertus differs with the setting for 2 of 10 training questions (FS-003, FS-017: scores the same in every run), 2 of 30 team questions (T-002: 0 of 2 facts in all three default runs, 2 of 2 with C3; T-006: unchanged), 2 of 120 development probes (both pass in every run). The training facts C3 "lost" are on FS-004 and FS-032, whose requests are identical with and without the setting. FS-004 alone moves between 3 of 3 facts and "not documented" on the same frozen code (not documented at 08:30 and 09:03, a full answer at 09:26 and 10:11).
+
+**Seen on v1 while preparing the demo:** "What is the pack size of BS-6,1×300?" got 500 from the product sheet at 09:07 and 250 from the catalogue at 10:05 (English and French). The training set's expected answer says 500. This is the same conflict.
+
+**Running or saved at 10:30:** for C3, held-out probes (saved unread), then lookup and extra set. A coder turns C3's settings on by default in branch `v2-on` (not merged).
 
 ## Team set: the team's own 30 questions, measured once after the freeze (08:57 to 09:01)
 
