@@ -6,6 +6,14 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Measuring round: development half read (5 Dec, 04:17)
+
+1. No limit is widened. Reason: the default against itself on the frozen 100 questions moved no family by more than 1 and the total by 0; the comparison family gave 13 of 20 twice with no question changing side.
+2. `synthesis_rule` passes rule D. Reason: comparisons 13 to 16 of 20 (3 gained, 0 lost), total +3, no family below -1.
+3. `extras_wording=general` passes rule D on "no harm" only. Reason: total -1 (4 gained, 5 lost), no family below -1. It brings no gain; it is in because it replaces examples taken from training questions.
+4. `reasoning_style=parts`, `evidence_position=after_context` and `closing_reminder` are rejected and not run again. Reason: `parts` loses 5 of the vague questions (it answers instead of asking back; its +2 on two facts and +2 on comparisons do not count against that); evidence after the context: total -3, two facts -2; the reminder: total -3, and internal ids in 12 of 120 answers against 5.
+5. The guard "no check worse than on the default" gets a noise margin, written at 04:17, before the first candidate run ended. A check is worse when the candidate lies above the default on the same questions by more than that check moved between default runs: 2 for check 2, 3 for check 3, 1 for check 4; for every other check any rise counts. Reason: three default runs on the same 100 questions gave 1, 1, 3 (check 2), 6, 9, 8 (check 3), 2, 3, 3 (check 4) and 0 everywhere else; without a margin the guard would fail on chance alone. The margin comes from default runs only.
+
 ## Report draft: my mistake, corrected (5 Dec, 02:49)
 
 1. I had the technical report written although the team gave the report, the deck and the video to the teammates on 4 December. Reason it happened: that decision was no longer in my working memory; I found it in this file's first group while updating the milestone table.
