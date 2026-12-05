@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** keep the laptop awake, lid open, on power, and on this network until the closing run and the test-set measurement are through (about 09:15). In the pitch deck, fill in team name, member names, QR code and repository link (slides 1 and 10), and look at slide 6 in presenter mode: does the red dot travel and do the steps light up?
+**Next action:** in the pitch deck, fill in team name, member names, QR code and repository link (slides 1 and 10), and look at slide 6 in presenter mode. Decide which model server the live demo uses: the venue's Wi-Fi does not reach the GPU Space reliably, so either the local model server (about 15 seconds an answer) or a phone hotspot (about 6 seconds).
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time on the GPU 12.8 seconds with the 4B re-ranker, 6.3 with the small one (training set, 5 December 01:21 to 01:37). Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed. Harness round (5 Dec, from 01:34): checks over saved runs, rule-made probe questions (two halves) and nine answer settings are committed, every setting off; the default scores 106 of 120 on the development probes. Measuring round, development half: `synthesis_rule` and `extras_wording=general` pass, three other prompt changes are rejected. An independent review of the failures found two reading bugs; both are fixed behind settings (wave 3). Since about 04:17 the old GPU Space is paused (out of credits). The owner chose the small re-ranker everywhere at about 06:24; it is the default. Both reading fixes of wave 3 passed their rule and are defaults. All runs go through a model server on the laptop (same training-set scores as on the GPU, 15 seconds per answer); the candidate's runs on both halves and the guards are running. A new GPU Space under another account is building.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Closing run read; test set measured once; pipeline frozen (5 Dec, 08:42)
+
+1. The closing run on the GPU is the one that counts: every run 0 error rows, commit `d4ae53b`, clean tree. Training set: status 9 of 10, facts 23 of 28, median 5.8 s. Lookup 80 of 80. Development probes 107 of 120.
+2. The test set was measured once, at 08:41, totals only: status 5 of 5, facts 10 of 15, no forbidden statement, expected document cited 0 of 3, median 6.0 s. Reason for "once": the PRD's rule that the test questions are for measuring only.
+3. The pipeline is frozen from 08:42: no prompt, setting or pipeline code change. Reason: any change would make the test-set measurement stale, and nothing may be tuned on it.
+4. The weak test-set numbers (a third of the facts missing, 0 of 3 expected sources cited) go into the report as measured and are not investigated. Reason: looking at the test questions to explain them is exactly what the rule forbids.
+5. The 5 second goal is reported as not reached (5.8 s and 6.0 s). Reason: it is the measured median; the Apertus call alone takes 4.1 to 4.5 s.
 
 ## Guards pass: the candidate is the default; closing run on the GPU (5 Dec, 08:29)
 

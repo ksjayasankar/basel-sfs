@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the closing run is going on the committed defaults (`/private/tmp/claude-501/s/558536090568/scratchpad/harness/final.sh gpu` under `caffeinate -i`, started about 08:29; results in `final.tsv`, last line `done`): tests, three example questions, training set, extra questions, lookup with seed 3, development probes, batch file of the training set. When it ends: (1) every run 0 error rows, else the whole closing run is repeated with `final.sh local` and only that one is read; (2) numbers into the report draft, the README, the results slide of the deck and this file; (3) the ONE test-set measurement, `uv run sfs eval --set test`, by 11:30, on the same server as the closing run; (4) no prompt change after 10:00; code freeze 12:00; submit 14:30. The defaults since 08:27 (commit `5459ee2`) include the synthesis rule and the two repairs. The GPU Space answers again since 08:02 (a probe logs it every 30 seconds in `probe_space.log`; stop it with `touch probe_space.stop` in that folder). The laptop must stay awake and on power.
+**Next action:** the pipeline is frozen since 08:42: the closing run and the one test-set measurement are done on commit `d4ae53b` (sections "Closing run" and "Test set, measured once"). No prompt, setting or pipeline code changes any more: a change would make the test-set measurement stale. What is left: (1) the final numbers into the report draft (`docs/technical_report_draft.md`), `README.md`, `docs/flow.md` and the results slide of the pitch deck; (2) the limitations list in the report draft; (3) with the owner: team name, names, QR code and repository link in the deck, which server the live demo uses (the venue's Wi-Fi does not reach the Space reliably: local model server or a hotspot), whether the teammates use the report draft; (4) code freeze 12:00, submit 14:30, pitch 15:00 to 17:00; (5) after the event: pause or delete the Spaces, delete the SFS documents. Background jobs of mine still running: the local model server on port 8790 and the probe of the GPU Space (`touch /private/tmp/claude-501/s/558536090568/scratchpad/harness/probe_space.stop` ends it; while it runs the Space stays awake and bills its account about 1 USD per hour).
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -91,7 +91,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 07:53 on 5 December. Running, all background jobs of mine: (1) a local model server on port 8790 (small re-ranker; stop it by its port only); (2) the rest of stage B against it (`stageB5.sh`, started 07:24: default on the held-out half finished 07:40 with 0 error rows, the candidate on the held-out half is running, then candidate on training and extra, then the lookup pair); (3) a watcher that reports when the GPU Space answers (`wait_space.py`); (4) an independent Opus reviewer, read-only, on the question why requests from this laptop do not reach the GPU Space (hand-back by 08:15). No coder is running. No file under `src/` or `config/` changed since commit `50b0822`, where 1,288 tests pass.
+Checked at 08:42 on 5 December. No evaluation is running. Background jobs of mine: (1) a local model server on port 8790 (small re-ranker; stop it by its port only); (2) the probe that asks the GPU Space for its health every 30 seconds (`probe_space.py`; it keeps the Space awake). No coder or reviewer is running. On commit `5459ee2` and later 1,289 tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -603,6 +603,34 @@ All guard runs on the local model server, 0 error rows each; read with `guards.p
 - So the closing run goes to the GPU (`final.sh gpu`), which gives response times on the final defaults. The pipeline's client retries a failed call to the model server up to 8 times.
 - **Rule, before the run:** if any run of the closing run has an error row, or the path closes, the whole closing run is repeated on the laptop (`final.sh local`) and only that one is read; runs from two servers are not mixed. Response times are then quoted from the last complete GPU run, labelled with its date and settings.
 - The test-set measurement follows on the same server as the closing run that is read.
+
+### Closing run (08:29 to 08:41, GPU, commit `d4ae53b`): the final numbers
+
+`final.sh gpu`; every run 0 error rows, working tree clean; read-out kept in `/private/tmp/claude-501/s/558536090568/scratchpad/harness/final_read.txt`. The probe of the Space answered throughout (72 of 73 since 08:04; the one miss at 08:25 was before the run).
+
+| what | run folder | result |
+|---|---|---|
+| tests | | 1,289 pass |
+| three example questions (`sfs ask`) | | all exit 0 |
+| training set, 10 questions | `20261205-083004-train` | status right 9 of 10; must-have facts 23 of 28; must-not violations 1; answer language 10 of 10; expected document in the context 4 of 6, expected page 4 of 6; expected document cited 3 of 6, expected page cited 3 of 6 |
+| training set, response time | same | median 5.8 s, 95th percentile 6.9 s; stage medians: embed the question 0.36 s, re-rank 1.30 s, Apertus call 4.10 s, everything else under 0.02 s |
+| extra questions, 10 | `20261205-083109-extra` | agrees 3, partly 5, disagrees 2; median 7.4 s |
+| lookup, 80 generated questions, seed 3 | `20261205-083242-lookup` | 80 of 80 exact, in each of the four languages 20 of 20; the citation names the table's page 80 of 80; no wrong row |
+| development probes, 120 | `20261205-083550-probes` | 107 of 120: refusal 20 of 20, unknown product 20 of 20, vague 15 of 20, two facts 19 of 20, answerable 20 of 20, compare 13 of 20 |
+| batch file of the training set | `data/batch/final_train_answers.xlsx` | written |
+
+- The 5 second goal (G5): not reached; median 5.8 s on the training set, 6.0 s on the test set. The Apertus call alone is 4.1 to 4.5 s.
+- The held-out half of the probes was read once for the candidate (section "Held-out pair read"): 107 of 120, with vague 12 of 20 and compare 15 of 20. It was not run again on the final commit; the settings are the same as that candidate run's.
+
+### Test set, measured once (08:41, GPU, commit `d4ae53b`)
+
+`uv run sfs eval --set test`, run folder `20261205-084131-test`, 0 error rows. Only totals were read (through `final_read.py`); no question, expected answer or answer text was looked at, before or after.
+
+- Status right 5 of 5. Must-have facts 10 of 15. Must-not violations 0. Answer language 5 of 5.
+- Expected document in the context 2 of 3, expected page 2 of 3. **Expected document cited 0 of 3**, expected page cited 0 of 3.
+- Median 6.0 s, 95th percentile 8.4 s; re-rank 1.34 s, Apertus call 4.48 s.
+- **Weak points to state as they are:** a third of the must-have facts is missing, and on none of the three questions that name an expected source was that document the cited one, although it was in the context for two of them. Why, I do not know and will not look: the test questions are not to be read. On the training set the same measure is 3 of 6.
+- **Frozen from here.** No prompt, setting or pipeline code change after this measurement. Documentation, the report and the deck may change.
 
 ### Submission: which server to show (the owner asked at about 06:40)
 
