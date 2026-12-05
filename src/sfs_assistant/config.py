@@ -328,6 +328,10 @@ class AnswerSettings(_Strict):
     # Sizes given apart from a product name ('the AB-1 in 80 and 120') read as sized products, at most this
     # many per product (answer/evidence.py `sizes_apart`); more are ambiguous and none is used. 1 = before 5 Dec.
     sizes_apart_max: int = Field(default=1, ge=1)
+    # Table reading of the evidence block (answer/evidence.py docstring); each default is the behaviour before.
+    evidence_fill_strict: bool = False  # fill only clean pack unit columns; a merged or shifted one gets a table check line
+    evidence_conflict_rows: Literal["all", "one_per_doc"] = "all"  # rows of a document with another article number
+    single_size_as_sized: bool = False  # a product named without a size whose registry knows one size is that size
 
 
 

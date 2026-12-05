@@ -191,6 +191,11 @@ answer:
   synthesis_rule: true              # true (default since 5 Dec): one more rule, for comparisons and "which product suits this use" questions
   unknown_code_note: false          # true: the model is told when a product code of the question stands in no document
   sizes_apart_max: 3                # sizes given apart from a product name read as sized products, per product; more: none (1 = before 5 Dec)
+  # Table reading in the evidence block (answer/evidence.py docstring), all off by default. All three on:
+  #   --flags answer.evidence_fill_strict=true,answer.evidence_conflict_rows=one_per_doc,answer.single_size_as_sized=true
+  evidence_fill_strict: false       # true: fill a pack unit column only when its header is exactly a fill header and its cells hold one value and no article number; else a "Table check" line
+  evidence_conflict_rows: all       # all | one_per_doc: a document whose rows give another article number for a settled code shows one row, marked as another edition
+  single_size_as_sized: false       # true: a product named without a size whose registry knows exactly one size is read as that sized product
 
 # Feature flags (PRD section 11). Override per eval run: sfs eval --flags use_bm25=false,context_pages=6
 features:

@@ -38,6 +38,22 @@ products for such a code, and the model cannot tell from them that the code itse
 When the question also names known products, one more line names them as written, so the model does
 not take the whole question for unknown.
 
+Strict filling (`answer.evidence_fill_strict`, off by default): the parser sometimes merges narrow
+table columns, so a header cell reads 'mm PU' and its cells hold a thread length and a pack unit side
+by side, or the header slides one column against the values ('PU no.' over the article numbers).
+Filling such a column from above copies a value of the wrong column. With the setting on, a column is
+filled only when its header cell is exactly one of `answer.evidence_fill_headers`, no body cell of the
+column holds more than one value and no body cell is an article number. A pack unit column that fails
+this check is not filled, and the evidence row gets a "Table check" line that says why.
+
+Other editions (`answer.evidence_conflict_rows`, `all` by default): with `one_per_doc`, a document
+whose rows give a different article number for a code the registry settles shows at most one row
+(a catalogue's combination tables repeat the same fastener row many times), and the line that names
+the other numbers says they belong to another edition and that the registry's row is the one to read.
+
+One size (`answer.single_size_as_sized`, off by default): a product named without a size whose
+registry knows exactly one size is read as that sized product, so its row is shown.
+
 The page text stays the authority; the block only points at the rows.
 """
 
@@ -77,6 +93,9 @@ class EvidenceRow:
     page: int
     header: tuple[str, ...]
     cells: tuple[str, ...]  # with filled cells already marked
+    # Strict filling only: pack unit columns left unfilled because the parsed table merged or shifted
+    # them, as (header cell, reason) with reason "merged" or "numbers".
+    unfilled: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -97,6 +116,7 @@ class RegistryNote:
     entry: RegistryEntry
     doc_index: int | None  # the registry's page in the context, as a document position; None if absent
     conflicts: list[tuple[str, int]] = field(default_factory=list)  # (other number, document position)
+    edition_wording: bool = False  # answer.evidence_conflict_rows=one_per_doc: say the others are another edition
 
 
 @dataclass(frozen=True)
@@ -243,6 +263,39 @@ def _fill_columns(header: Sequence[str], fill_headers: Sequence[str]) -> set[int
     return {i for i, cell in enumerate(header) if wanted & set(cell.casefold().split())}
 
 
+def _has_number_column(body: Sequence[Sequence[str]]) -> bool:
+    """Some column whose filled body cells are all article-number-shaped (at least one filled)."""
+    width = max((len(row) for row in body), default=0)
+    for column in range(1, width):
+        cells = [_bare(row[column]) for row in body if column < len(row) and row[column].strip()]
+        if cells and all(_NUMBER_CELL.match(cell) for cell in cells):
+            return True
+    return False
+
+
+def strict_fill_columns(
+    header: Sequence[str], body: Sequence[Sequence[str]], fill_headers: Sequence[str]
+) -> tuple[set[int], dict[int, str]]:
+    """Columns safe to fill from above, and the pack unit columns that are not, with the reason.
+
+    A column is safe when its header cell is exactly a fill header, no body cell holds more than one
+    value ("merged") and no body cell is an article number ("numbers"). A column whose header names a
+    fill header among other words fails as "merged" unless its cells are article numbers.
+    """
+    wanted = {name.casefold() for name in fill_headers}
+    safe: set[int] = set()
+    unsafe: dict[int, str] = {}
+    for column in _fill_columns(header, fill_headers):
+        cells = [_bare(row[column]) for row in body if column < len(row) and row[column].strip()]
+        if any(_NUMBER_CELL.match(cell) for cell in cells):
+            unsafe[column] = "numbers"
+        elif header[column].strip().casefold() not in wanted or any(len(cell.split()) > 1 for cell in cells):
+            unsafe[column] = "merged"
+        else:
+            safe.add(column)
+    return safe, unsafe
+
+
 def _bare(cell: str) -> str:
     return cell.strip().rstrip(_FOOTNOTE_MARKS).strip()
 
@@ -271,8 +324,12 @@ def find_evidence(
     number_headers: Sequence[str],
     fill_headers: Sequence[str],
     max_rows: int,
+    strict_fill: bool = False,
 ) -> list[EvidenceRow]:
-    """Rows of the context tables that hold a named article number or sized product code, in context order."""
+    """Rows of the context tables that hold a named article number or sized product code, in context order.
+
+    `strict_fill` (setting `answer.evidence_fill_strict`) fills only columns `strict_fill_columns` finds safe.
+    """
     wanted_numbers = {number.strip() for number in numbers if number.strip()}
     wanted_codes = code_keys(products)
     if max_rows <= 0 or (not wanted_numbers and not wanted_codes):
@@ -282,11 +339,19 @@ def find_evidence(
     for doc_index, document in enumerate(documents):
         for page in document.pages:
             for header, body in markdown_tables(page.text):
-                fill = (
-                    _fill_columns(header, fill_headers)
-                    if is_product_table(header, code_headers, number_headers)
-                    else set()
-                )
+                unsafe: dict[int, str] = {}
+                product_table = is_product_table(header, code_headers, number_headers)
+                if strict_fill and not product_table:
+                    # A shifted header can lose the article number column's name ('PU no.'); the table
+                    # still counts when its first header names a code column and a column holds numbers.
+                    product_table = bool(header) and _names_any(header[0], code_headers) and _has_number_column(body)
+                if not product_table:
+                    fill: set[int] = set()
+                elif strict_fill:
+                    fill, unsafe = strict_fill_columns(header, body, fill_headers)
+                else:
+                    fill = _fill_columns(header, fill_headers)
+                unfilled = tuple((header[column], reason) for column, reason in sorted(unsafe.items()))
                 last: dict[int, str] = {}  # nearest filled cell above, per fill column
                 for row in body:
                     cells = list(row)
@@ -307,7 +372,7 @@ def find_evidence(
                     if key in seen:
                         continue
                     seen.add(key)
-                    found.append(EvidenceRow(doc_index, page.page, tuple(header), tuple(filled)))
+                    found.append(EvidenceRow(doc_index, page.page, tuple(header), tuple(filled), unfilled))
                     if len(found) >= max_rows:
                         return found
     return found
@@ -330,13 +395,21 @@ def build_evidence(
     max_rows: int,
     unknown_codes: Sequence[str] = (),
     sizes_apart_max: int = 1,
+    strict_fill: bool = False,
+    conflict_rows: str = "all",
+    single_size: bool = False,
 ) -> Evidence:
     """Evidence rows plus registry lines for what the question names (module docstring).
 
     `unknown_codes` (as written in the question) give the unknown-code lines, first in the block, at
     most `UNKNOWN_CODE_LIMIT`; they do not depend on `max_rows`. `sizes_apart_max` is how many sizes given
-    apart from one product name are read as sized products (`sizes_apart`).
+    apart from one product name are read as sized products (`sizes_apart`). `strict_fill`,
+    `conflict_rows` ("all" or "one_per_doc") and `single_size` are the settings
+    `answer.evidence_fill_strict`, `answer.evidence_conflict_rows` and `answer.single_size_as_sized`
+    (module docstring); their defaults keep the behaviour before they existed.
     """
+    if conflict_rows not in ("all", "one_per_doc"):
+        raise ValueError("conflict_rows must be 'all' or 'one_per_doc'")
     unknown: list[RegistryNote | UnknownCodes] = []
     codes = tuple(dict.fromkeys(code.strip() for code in unknown_codes if code.strip()))[:UNKNOWN_CODE_LIMIT]
     if codes:
@@ -345,6 +418,15 @@ def build_evidence(
     if max_rows <= 0:
         return Evidence(unknown, [])
     sized = [*products, *sizes_apart(question, products, registry, max_sizes=sizes_apart_max)]
+    if single_size:
+        sized_keys = {key for key, size, _ in sized if size}
+        for key, size, _ in products:
+            if size or key in sized_keys:
+                continue
+            sizes = {registered for registered_key, registered in registry if registered_key == key}
+            if len(sizes) == 1:
+                sized.append((key, next(iter(sizes)), ""))
+                sized_keys.add(key)
     by_number = {entry.number: entry for entry in registry.values()}
     covered: list[RegistryEntry] = []
     for key, size, _ in sized:
@@ -365,6 +447,7 @@ def build_evidence(
         number_headers=number_headers,
         fill_headers=fill_headers,
         max_rows=10**6,
+        strict_fill=strict_fill,
     )
     notes: list[RegistryNote | UnknownCodes] = list(unknown)
     for entry in covered:
@@ -376,7 +459,7 @@ def build_evidence(
             ),
             None,
         )
-        note = RegistryNote(entry, position)
+        note = RegistryNote(entry, position, edition_wording=conflict_rows == "one_per_doc")
         keys = code_keys([(entry.key, entry.size, entry.display)])
         for row in rows:
             bare = [_bare(cell) for cell in row.cells]
@@ -390,6 +473,24 @@ def build_evidence(
                 note.conflicts.append((number, row.doc_index))
         notes.append(note)
     first = {entry.doc_id for entry in covered}
+    if conflict_rows == "one_per_doc":
+        # A document that gives another number for a settled code shows one row only (module docstring).
+        other = {
+            index
+            for note in notes
+            if isinstance(note, RegistryNote)
+            for _, index in note.conflicts
+            if documents[index].doc_id not in first
+        }
+        shown: set[int] = set()
+        kept: list[EvidenceRow] = []
+        for row in rows:
+            if row.doc_index in other:
+                if row.doc_index in shown:
+                    continue
+                shown.add(row.doc_index)
+            kept.append(row)
+        rows = kept
     rows.sort(key=lambda row: 0 if documents[row.doc_index].doc_id in first else 1)  # stable: context order kept
     return Evidence(notes, rows[:max_rows])
 
@@ -408,6 +509,21 @@ def unknown_code_lines(note: UnknownCodes) -> list[str]:
     if note.codes and note.known:
         lines.append(f"Code check: the question also names {', '.join(note.known)}, which the registry knows.")
     return lines
+
+
+_UNFILLED_REASONS = {
+    "merged": "a cell of this column holds more than one value, so the parsed table merged it with a neighbouring column",
+    "numbers": "this column holds article numbers, so the parsed header is shifted against the values",
+}
+
+
+def table_check_lines(row: EvidenceRow) -> list[str]:
+    """One line per pack unit column of the row's table that strict filling left unfilled."""
+    return [
+        f"Table check: column '{name}': {_UNFILLED_REASONS[reason]}. Its empty cells are not filled here; "
+        "read this value from the page text with care."
+        for name, reason in row.unfilled
+    ]
 
 
 def render_evidence(
@@ -436,12 +552,21 @@ def render_evidence(
                 f"{number} in {short_ids[index]}" + (f" ({titles[index]})" if index < len(titles) else "")
                 for number, index in note.conflicts
             )
-            lines.append(f"Different article number for {entry.display} in other documents: {others}.")
+            if note.edition_wording:
+                own = f"{short_ids[note.doc_index]}, page {entry.page}" if note.doc_index is not None else entry.citation
+                lines.append(
+                    f"Different article number for {entry.display} in other documents: {others}. These rows "
+                    f"belong to another edition; the registry's number and the other values of its row ({own}) "
+                    "are the ones to give."
+                )
+            else:
+                lines.append(f"Different article number for {entry.display} in other documents: {others}.")
     for row in rows:
         lines.append(f'<row doc="{short_ids[row.doc_index]}" page="{row.page}">')
         lines.append(_row(row.header))
         lines.append(_row(row.cells))
         lines.append("</row>")
+        lines.extend(table_check_lines(row))
     lines.append("</evidence>")
     return "\n".join(lines)
 
@@ -455,6 +580,8 @@ __all__ = [
     "UNKNOWN_CODE_LIMIT",
     "UnknownCodes",
     "unknown_code_lines",
+    "strict_fill_columns",
+    "table_check_lines",
     "build_evidence",
     "registry_entries",
     "sizes_apart",

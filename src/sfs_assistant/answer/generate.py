@@ -190,6 +190,9 @@ def evidence_for(
         max_rows=settings.answer.evidence_max_rows,
         unknown_codes=unknown,
         sizes_apart_max=settings.answer.sizes_apart_max,
+        strict_fill=settings.answer.evidence_fill_strict,
+        conflict_rows=settings.answer.evidence_conflict_rows,
+        single_size=settings.answer.single_size_as_sized,
     )
 
 
