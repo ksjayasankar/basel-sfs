@@ -28,7 +28,7 @@
       "type": "frontend",
       "label": "sfs CLI, API",
       "sublabel": "cli.py, api.py",
-      "explanation": "src/sfs_assistant/cli.py. Commands: ingest (stage 1), ask (one question), batch (a file of questions), eval (score a practice set), smoke (check the Apertus gateway) and serve. `sfs serve` starts src/sfs_assistant/api.py: it serves the browser UI at / and answers POST /ask in the shape that UI reads (status, answer with source marks, sources with page and a link to the page image). GET /page-image/{doc_id}/{page} returns the image of a cited page, GET /health the index counts. It listens on this machine only and logs no question or answer.",
+      "explanation": "src/sfs_assistant/cli.py. Commands: ingest (stage 1), ask (one question), batch (a file of questions), eval (score a practice set), smoke (check the Apertus gateway) and serve. `sfs serve` starts src/sfs_assistant/api.py: it serves the browser UI at / and answers POST /ask in the shape that UI reads (status, answer with source marks, sources with page and a link to the page image). POST /ask/stream gives the same answer as lines of JSON while it is made: what is happening (search, re-rank, writing, checking), the draft answer text as the model writes it, then the same final reply as /ask. GET /page-image/{doc_id}/{page} returns the image of a cited page, GET /health the index counts. It listens on this machine only and logs no question or answer.",
       "pos": [
         40,
         690
@@ -178,7 +178,7 @@
       "type": "backend",
       "label": "Answer and check",
       "sublabel": "answer/, one Apertus call",
-      "explanation": "PRD 9.4 and 9.5. Table rows for an article number or sized code named in the question are found in code and shown before the pages. One Apertus call returns JSON: short reasoning, status (answer, not_documented, out_of_scope, clarify), the answer and the pages used. The code then drops citations that were not in the context, checks every number against the cited pages and formats the citations.",
+      "explanation": "PRD 9.4 and 9.5. Table rows for an article number or sized code named in the question are found in code and shown before the pages. One Apertus call returns JSON: short reasoning, status (answer, not_documented, out_of_scope, clarify), the answer and the pages used. For the browser the call can be streamed: answer/stream.py picks the answer text out of the JSON while it arrives, as a draft; the result is the same. The code then drops citations that were not in the context, checks every number against the cited pages and formats the citations.",
       "pos": [
         1040,
         690

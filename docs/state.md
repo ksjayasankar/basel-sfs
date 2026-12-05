@@ -1,8 +1,8 @@
 # State of the build
 
-**Next action:** two coders run (streaming on the server; streaming, seconds counter and ask-back follow-up in the React UI), both due by about 01:50. When both have reported: Python tests, UI type check, tests and build; then on the real pipeline in headless Chrome: a streamed answer (stage text, counter, draft, final with sources), a refusal, the fallback with `serve.stream_answers=false`, an ask-back followed by a reply, and the walk against v1 again. Then commit, update `flow.md` and its picture.
+**Next action:** streaming, the seconds counter and the ask-back follow-up are built, verified on the real pipeline and committed. The owner restarts their own server to see all of it (Ctrl+C, `uv run sfs serve`, `http://127.0.0.1:8000/`). Then, with the owner: fine-tuning from the parked list. The biggest lever on waiting time is the re-rank (7.4 of about 14 seconds); the small re-ranker would save about 5 seconds (comparison table), and that change of a default needs the owner's word.
 
-Written 4 December 2026, 17:45. Updated 5 December, 00:40: the UI is ported to React, verified against v1 in a browser and served by default. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
+Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
 This file says where the build stands, so that work can continue after a break or a lost session. The spec is [PRD.md](PRD.md). The reasons behind each choice are in [decisions.md](decisions.md). The architecture is in [flow.md](flow.md).
 
@@ -76,17 +76,16 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `018728d` | React UI: the whole port (source, lockfile, built files); 69 tests |
 | `3089b00` | `sfs serve` serves the React build by default; test that the shipped UI is complete; READMEs |
 | `9dcdfd9` | React UI, edge cases round 1 (interrupted turn, retry, error sentences, batch stop and CSV, copy fallback, favicon, storage quota); 115 UI tests |
+| `23e7f89` | Streamed answers on the server: `POST /ask/stream`, streaming model call, reader for the answer field, stage events; 998 Python tests |
+| `0fff3ac` | React UI: streamed answers, stage text with seconds counter, follow-up to an ask-back; 146 UI tests |
 
 ## Running now
 
-Checked at 00:59 on 5 December. Two coders run, with disjoint files, both started at 00:58 and due by about 01:50:
+Checked at 01:16 on 5 December. Nothing of mine runs: no coder, no eval, no server. Working tree clean. 998 Python tests and 146 UI tests pass.
 
-1. **Server side of streaming** (Python only: `llm.py`, `answer/generate.py`, new `answer/stream.py`, `pipeline.py`, `api.py`, `config.py`, `settings.yaml`, tests, the HTTP API part of `README.md`). It may run the real pipeline on port 8781 for at most two measurement rounds.
-2. **React UI, round 2** (only `src/ui-react/`, not `src/scene/`): the streaming client, the waiting display with stage text and seconds counter, the draft, and the follow-up to an ask-back.
+The owner has their own `uv run sfs serve` on port 8000, started before the React switch, so it still serves v1 without streaming. It must never be stopped by me or a coder: test servers are stopped by their own port only (`pkill -f "sfs serve --port 8790"`), and "is it gone" is checked with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
 
-Last commit of code: `9dcdfd9` (edge-case round 1, verified in a browser). No server of mine runs. The owner's own server on port 8000 must never be stopped.
-
-## Streaming, seconds counter, ask-back follow-up (decided by the owner, 5 December, about 00:49)
+## Streaming, seconds counter, ask-back follow-up (decided by the owner, 5 December, about 00:49): done 01:15
 
 The owner's words, after I listed four open points with my pick for each: "go with your picks for all 4. Also stream answers as they come."
 
@@ -107,6 +106,32 @@ The owner's words, after I listed four open points with my pick for each: "go wi
 3. The UI falls back to `/ask` when the stream endpoint does not exist (404 or 405). A switch `serve.stream_answers` turns the endpoint off.
 4. For a stream the timeout is silence (no byte for 60 seconds), not total time.
 5. The batch run in the UI keeps `/ask`.
+
+**What I saw on the real pipeline in headless Chrome after both sides were built** (script `/private/tmp/claude-501/s/558536090568/scratchpad/uicheck/stream.mjs BASE_URL OUT_DIR DEBUG_PORT answer|refusal|chain`):
+
+| Second | The turn shows |
+|---|---|
+| 0.4 | "Frage wird gelesen, Dokumente werden durchsucht…" and the counter |
+| 0.8 | "Gefundene Seiten werden geordnet…" (the re-rank, 7.4 s) |
+| 8.3 | "Antwort wird geschrieben…" |
+| 11.3 | neutral chip "Entwurf – Quellen werden noch geprüft", the text growing (14, 38, 70, 106, 113 characters), no sources, no buttons |
+| 13.1 | green "Antwort gefunden", the final text with 2 citation buttons and 2 source cards, copy button |
+
+- Nothing of the draft is stored or announced; the stored turn is pending until the final reply.
+- A refusal streams the same way and ends as "Nicht dokumentiert" with no sources.
+- With `serve.stream_answers=false` the stream route answers 404 and the UI gets its answer through `/ask` (waiting text, counter, then the reply with the word-by-word reveal).
+- Ask-back follow-up: the vague example question gave "Rückfrage nötig"; the typed reply then gave "Antwort gefunden" with a source; the bubble shows only the reply, the note under it says it was sent together with the previous question, and the stored turn holds the two-line text that was sent.
+- The walk against v1 still gives the 2 known differences in 153 fields. No question text in the server logs.
+
+**Is streaming slower? No.** The server coder saw streamed answers finish 3 to 6 seconds later than plain ones in its three runs. I measured it properly (script `stream/ab.py`: the same question through the real pipeline, streamed and plain, alternating, four rounds): model step median 5.9 s streamed against 7.0 s plain, the same token counts, 38 to 48 tokens per second streamed. The coder's difference was gateway load at that moment.
+
+**What streaming buys, honestly.** The first answer text shows about 2 seconds before the final reply (second 11 against second 13), because answers are short and the model writes its reasoning first and its page list last, neither of which is shown. The larger change for the person waiting is the text that says what is happening and the counter. The wait itself is dominated by the re-rank (7.4 s).
+
+**One hardening of mine on the server:** the stream now always ends with a last line, also when writing the final reply as JSON fails (test added); before, such a failure would have left the browser waiting for the silence timeout.
+
+**Known limits (not built):** when the browser goes away mid-answer the model call still runs to its end; each streamed question has its own worker thread, with no cap; a streamed call holds its slot of `llm.max_parallel_calls` for its whole length; the reset path (a second model call after text was shown) is covered by tests with fakes only, it did not occur in the real runs; the access log line of the stream route shows the time to the headers, the `ask stream: 200 ...` line shows the real duration.
+
+**An answer-quality observation for the parked list:** in the follow-up check the answer said the sleeve "must not be combined with other screws such as RP45, R45, R75": those codes are sleeves, not screws. One run; a matter of the pipeline's answer, not of the UI.
 
 **Measured before building (by me):**
 
@@ -462,4 +487,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** check both coders' work on the real pipeline when they report (due by about 01:50). About 30 minutes.
+**Next:** the owner restarts `uv run sfs serve` and tries the React UI with streaming on `http://127.0.0.1:8000/`. About 2 minutes.
