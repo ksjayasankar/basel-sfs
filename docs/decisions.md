@@ -6,6 +6,14 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Wave 2 started; what wave 1 showed (5 Dec, 01:57)
+
+1. Wave 2 was started while the probe coder still works. Reason: its files are separate, and every wave 2 change is off by default, so nothing is judged before the probe sets are frozen.
+2. The settings for wave 2 were added by me first and stay uncommitted until their code is reviewed. Reason: coders must not share `config.py`, and a committed setting without code would be a stub.
+3. The repairs come first among the changes. Reason: the new checks show that every ask-back today lists product codes and that an internal document id reached the answer in 18 of about 40 saved runs; the prompt forbids both and the model does it anyway.
+4. The default is run twice on the development probes before anything is compared. Reason: with an identical prompt only 5 of 10 answers came back word for word the same; the number of answers that flip by themselves is the noise a change must beat.
+5. `best_last` is not measured yet. Reason: with it the evidence row cap would keep the rows of the lowest ranked documents; that has to be fixed first, and the audit ranks it behind "evidence next to the question" anyway.
+
 ## Audit of the harness: what I take from it (5 Dec, 01:49)
 
 1. The probe sets get answerable twins and refusal kinds the prompt does not name. Reason: as briefed they would have rewarded any change that makes the model more cautious, and confirmed the rule written for them.

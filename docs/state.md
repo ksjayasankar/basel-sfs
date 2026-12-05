@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** harness wave 1: the audit is in (section "Audit" below); three coders still run (probe coder until 03:05, check coder and context coder until 02:40). When each reports: review, run the tests, commit. Then: run the checks over all saved runs, freeze the probe sets, measure the default, start wave 2 from the audit's list ("Wave 2, planned" below). Open with the owner: the re-ranker (my pick told to them at about 01:47: small re-ranker at 512 tokens for the chat, the 4B for batch and eval, both stated in the report). No default changes until they say.
+**Next action:** four coders run (checked 01:57): the probe coder of wave 1 (deadline 03:05) and the three coders of wave 2 (deadlines 02:40, 02:50, 03:00). When each reports: review, run the tests, repeat its check for real, commit. The wave 2 settings sit uncommitted in `config.py`, `config/settings.yaml`, `answer/generate.py` and `answer/prompt.py` until their code lands (a setting without code would be a stub). Then: freeze the probe sets, measure the default twice on the development half (how many answers flip by themselves), write the pass rules, measure one change at a time. Open with the owner: the re-ranker (options a, b, c in `docs/decisions.md`).
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -81,7 +81,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 01:39 on 5 December. The follow-up measurement has ended. Running: the four subagents of harness wave 1 (section "Harness engineering") and one short measuring run of mine (the 4B re-ranker at 512 tokens on the training set). 998 Python tests and 146 UI tests pass on the last commit.
+Checked at 01:57 on 5 December. Four Opus coders run: the probe coder (wave 1) and three coders of wave 2 (section "Harness engineering"). No eval of mine, no server of mine. On the last commit 1,062 tests pass; `tests/test_probes.py` belongs to the probe coder and may fail while that work is in progress.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -165,7 +165,43 @@ Sources it names: the long-context guidance of two model vendors (documents firs
 
 **What it would cut, and my call:** the relevance floor gets no measurement round (low value by "The Power of Noise", little time gain since input tokens barely cost time); best-last is tested only after evidence-next-to-the-question; no quote field. I follow all three. Its schedule, which I adopt: no prompt change after 10:00; then one full run on the chosen defaults; the one test-set measurement by 11:30.
 
-### Wave 2, planned (starts when wave 1 is committed and the default is measured on the probes)
+### Wave 1 results so far (01:57)
+
+| Subagent | Result | Commit |
+|---|---|---|
+| Auditor | Reported 01:48; see "Audit" above | none (read-only) |
+| Check coder | 9 checks over saved runs plus answer length per status; 39 tests; I ran it myself on four runs and on a made-up test folder (refused) | `421702f` |
+| Context coder | `retrieval.context_order` and `retrieval.fill_min_score_ratio`, both off; 90 tests in its two files | `ddd67a2` |
+| Probe coder | still working; got the additions from the audit at 01:49 | |
+
+**What the checks show on today's runs (counts by code, no judge):**
+
+| Check | Default, training set | Small re-ranker at 512, training set | Small re-ranker at 512, lookup | Small re-ranker at 512, extra set |
+|---|---|---|---|---|
+| Ask-back names a product code the question did not | 1 of 1 | 1 of 1 | no ask-back | 1 of 1 |
+| Internal document id in the answer | 0 of 10 | 0 of 10 | 1 of 80 | 0 of 10 |
+| Number on no cited page | 0 of 5 answers | 1 of 5 (FS-032) | 1 of 80 | 0 of 7 |
+| Answer without a source, refusal without pointer, self-written address, wrong language, empty answer, cited page not in context | 0 | 0 | 0 | 0 |
+
+So every ask-back today lists product codes, against the rule in the prompt. Over the about 40 older runs the internal id shows up in 18 runs. These two are what wave 2's first change repairs in code.
+
+**The defaults are unchanged by the context coder's work, checked on the real pipeline (01:51 to 01:54, run `20261205-015137-train`):** the same prompt size and the same context pages for 10 of 10 training questions as in the default run of 01:21; must-have facts 23 of 28 and status 9 of 10 as before.
+
+**A fact about noise, from that same run:** with an identical prompt the answer text was word for word the same for only 5 of 10 questions, and the citations for 9 of 10. Temperature 0 does not make the gateway repeat itself exactly; the scores were the same three times, the wording was not. Consequence for the protocol: before any change is judged, the default is run twice on the development half of the probes, and the number of answers that flip between those two runs is the noise a change must beat. (This corrects the audit's "two runs at temperature 0 are wasted".)
+
+**Not fixed, known:** under `best_last` the evidence row cap cuts rows in context order, so with more than 6 rows it keeps those of the lowest ranked documents. `best_last` is not measured before that is fixed.
+
+### Wave 2 (started 01:57)
+
+The settings were added by me first (all at the old behaviour), so that no two coders share `config.py`: `answer.repair_short_ids`, `answer.clarify_codes`, `answer.unsupported_codes`, `answer.reasoning_style`, `answer.extras_wording`, `answer.evidence_position`, `answer.closing_reminder`, `answer.synthesis_rule`, `answer.unknown_code_note`. They stay uncommitted until the code behind them is reviewed.
+
+| Coder | Change | Files | Deadline |
+|---|---|---|---|
+| Check-and-repair coder | Internal document id replaced by the title in code; product codes in an ask-back stripped (or one second call); a product code in an answer that is neither in the question nor on a cited page flagged (or one second call). At most one extra model call per question in total. The measure (`eval/invariants.py`) and the repair share one definition | `answer/verify.py`, `answer/generate.py`, `answer/schema.py`, tests; `pipeline.py` minimal | 03:00 |
+| Prompt coder | Five independent variants, each off: reasoning by parts; the answer field's extras without practice examples; evidence block after the context; a two-line reminder before the question; one rule for comparisons and "which product suits" questions. Wording written without opening the practice sets | `answer/prompt.py`, `tests/test_prompt.py` | 02:40 |
+| Unknown-code coder | A line in the evidence block when a product-code-shaped token of the question resolves to no product and stands on no page of the index | `answer/evidence.py`, a retrieval file, tests; one function of `generate.py` | 02:50 |
+
+### Wave 2, as first planned at 01:49 (kept for the record)
 
 | Coder | Change | Files |
 |---|---|---|
@@ -654,4 +690,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** wait for the three coders of wave 1 (02:40 and 03:05), then review, test and commit their work. About 50 minutes.
+**Next:** wait for the four coders (02:40 to 03:05), then review, test and commit each. About 60 minutes.
