@@ -322,3 +322,100 @@ def test_index_supplies_registry_line(settings: Settings) -> None:
     user = client.calls[0]["messages"][1]["content"]
     assert "Registry: QX-3×20 has the article number 2100012 (D1, page 2)." in user
     assert "| QX-3×20 | 50 (from the row above) | 2100012 |" in user
+
+
+# --------------------------------------------------------------------------- streamed answering
+
+
+class StreamingFakeClient(FakeClient):
+    """FakeClient that, when given `on_text`, hands out each reply as the gateway would: the JSON with
+    the wire names, a few characters at a time."""
+
+    def chat_json(self, messages: list[dict[str, Any]], **kwargs: Any) -> tuple[ModelAnswer, LLMResult]:
+        on_text = kwargs.get("on_text")
+        item = self.script[0]
+        if on_text is not None and not isinstance(item, Exception):
+            text = item[0].model_dump_json(by_alias=True)
+            for start in range(0, len(text), 4):
+                on_text(text[start : start + 4])
+        return super().chat_json(messages, **kwargs)
+
+
+def run_streamed(script: list[Any], settings: Settings, documents: list[ContextDocument],
+                 language: str = "en") -> tuple[Any, list[Any], StreamingFakeClient]:  # fmt: skip
+    events: list[Any] = []
+    client = StreamingFakeClient(script)
+    result = answer_question("How long?", language, documents, client=client, settings=settings,  # type: ignore[arg-type]
+                             handoffs=HANDOFFS, domain_notes=NOTES, on_event=events.append)
+    return result, events, client
+
+
+def drafts(events: list[Any]) -> list[str]:
+    """The draft texts between resets."""
+    texts = [""]
+    for event in events:
+        if event.kind == "reset":
+            texts.append("")
+        elif event.kind == "delta":
+            texts[-1] += event.text
+    return texts
+
+
+def without_timings(result: Any) -> dict[str, Any]:
+    return result.model_dump(exclude={"timings"})
+
+
+def test_streamed_answer_sends_deltas_then_check(settings: Settings, documents: list[ContextDocument]) -> None:
+    script = [(reply(answer="  Up to 300 mm, \"no.\" 2100007 ×.", used=[("D1", 2)]), metrics())]
+    result, events, client = run_streamed(script, settings, documents)
+    assert [e.kind for e in events[:-1]] == ["delta"] * (len(events) - 1)
+    assert events[-1].kind == "stage" and events[-1].stage == "check"
+    assert drafts(events) == ['Up to 300 mm, "no." 2100007 ×.'] == [result.answer]
+    assert "on_text" in client.calls[0]
+    plain = run(FakeClient(script), settings, documents)
+    assert without_timings(result) == without_timings(plain)
+
+
+def test_streamed_citation_retry_resets_the_draft(settings: Settings, documents: list[ContextDocument]) -> None:
+    script = [(reply(answer="First draft.", used=[("D5", 2)]), metrics()),
+              (reply(answer="Second answer.", used=[("D1", 2)]), metrics())]  # fmt: skip
+    result, events, _ = run_streamed(script, settings, documents)
+    kinds = [e.kind for e in events]
+    assert kinds.count("reset") == 1 and kinds[-1] == "stage" and kinds.count("stage") == 1
+    assert kinds.index("reset") < kinds.index("stage")
+    assert drafts(events) == ["First draft.", "Second answer."]
+    assert without_timings(result) == without_timings(run(FakeClient(script), settings, documents))
+
+
+def test_streamed_refusal_draft_differs_from_the_final_answer(settings: Settings, documents: list[ContextDocument]) -> None:
+    script = [(reply(used=[]), metrics()), (reply(answer="Still uncited.", used=[]), metrics())]
+    result, events, _ = run_streamed(script, settings, documents, language="de")
+    assert drafts(events) == ["Up to 300 mm.", "Still uncited."]
+    assert result.status == "not_documented" and result.answer.startswith(settings.answer.uncited_message["de"])
+    assert without_timings(result) == without_timings(run(FakeClient(script), settings, documents, language="de"))
+
+
+def test_streamed_retry_with_invalid_json_still_ends_with_check(settings: Settings, documents: list[ContextDocument]) -> None:
+    failure = InvalidJSONError("bad", raw_text="", result=metrics(attempts=2))
+    result, events, _ = run_streamed([(reply(used=[]), metrics()), failure], settings, documents)
+    assert [e.kind for e in events][-2:] == ["reset", "stage"] and result.status == "not_documented"
+
+
+def test_without_callback_nothing_is_streamed(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = StreamingFakeClient([(reply(), metrics())])
+    run(client, settings, documents)  # type: ignore[arg-type]
+    assert "on_text" not in client.calls[0]
+
+
+def test_streamed_through_the_real_client(fake_env: None, documents: list[ContextDocument]) -> None:
+    from sfs_assistant.llm import ApertusClient
+    from tests.test_llm import FakeStreamSDK, chunks
+
+    settings = load_settings(load_env_file=False)
+    text = reply(answer="Bis 300 mm, Größe ×.", used=[("D1", 2)]).model_dump_json(by_alias=True)
+    events: list[Any] = []
+    client = ApertusClient(settings, sdk_client=FakeStreamSDK([chunks(text, size=2)]), sleep=lambda _: None)
+    result = answer_question("Wie lang?", "de", documents, client=client, settings=settings,
+                             handoffs=HANDOFFS, domain_notes=NOTES, on_event=events.append)
+    assert drafts(events) == ["Bis 300 mm, Größe ×."] == [result.answer]
+    assert events[-1].stage == "check" and result.prompt_tokens == 10

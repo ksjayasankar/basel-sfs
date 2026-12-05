@@ -25,9 +25,10 @@ from sfs_assistant.answer.cite import build_citations, transcribed_sources
 from sfs_assistant.answer.evidence import Evidence, NamedProduct, RegistryEntry, build_evidence, registry_entries
 from sfs_assistant.answer.prompt import build_messages
 from sfs_assistant.answer.schema import AnswerResult, Confidence, ContextDocument, ModelAnswer, Status
+from sfs_assistant.answer.stream import RESET, AnswerTextStream, EventCallback, delta, stage
 from sfs_assistant.answer.verify import resolve_used_pages, unsupported_numbers
 from sfs_assistant.config import Handoff, Settings, load_domain_notes, load_handoffs
-from sfs_assistant.llm import ApertusClient, InvalidJSONError, LLMResult
+from sfs_assistant.llm import ApertusClient, InvalidJSONError, LLMResult, StreamCallback
 
 
 # Statuses whose reply ends with a handoff pointer (PRD 9.4 rules 2 and 3).
@@ -111,11 +112,13 @@ def generate(
     domain_notes: str | None = None,
     citation_required_note: bool = False,
     evidence: Evidence | None = None,
+    on_text: StreamCallback | None = None,
 ) -> tuple[ModelAnswer, dict[str, int], LLMResult]:
     """One answering call. Returns the model's reply, the short id map and the call's metrics.
 
     With no documents the call still happens: the rules then lead to `clarify`, `not_documented`
-    or `out_of_scope`.
+    or `out_of_scope`. With `on_text`, the call is streamed and the raw reply text goes to it piece
+    by piece (`ApertusClient.chat_json`).
     """
     _check_features(settings)
     messages, id_map = build_messages(
@@ -128,6 +131,7 @@ def generate(
         citation_required_note=citation_required_note,
         evidence=evidence,
     )
+    streaming: dict[str, Any] = {} if on_text is None else {"on_text": on_text}
     reply, result = client.chat_json(
         messages,
         schema=ModelAnswer,
@@ -135,8 +139,26 @@ def generate(
         retry_max_tokens=settings.llm.answer_retry_max_tokens,
         temperature=settings.llm.temperature,
         model=settings.answer_model(),
+        **streaming,
     )
     return reply, id_map, result
+
+
+def _draft_writer(on_event: EventCallback) -> StreamCallback:
+    """Raw reply pieces in, draft events out: `delta` with the new answer characters, `reset` on None."""
+    extractor = AnswerTextStream()
+
+    def on_text(piece: str | None) -> None:
+        nonlocal extractor
+        if piece is None:
+            extractor = AnswerTextStream()
+            on_event(RESET)
+            return
+        new = extractor.feed(piece)
+        if new:
+            on_event(delta(new))
+
+    return on_text
 
 
 def _add(total: int | None, value: int | None) -> int | None:
@@ -157,6 +179,7 @@ def answer_question(
     numbers: Sequence[str] = (),
     products: Sequence[NamedProduct] = (),
     index: Any | None = None,
+    on_event: EventCallback | None = None,
 ) -> AnswerResult:
     """Generate, check citations and numbers, and build citations. Fills timings and token counts.
 
@@ -164,6 +187,10 @@ def answer_question(
     question) are what the question names; they select the evidence rows (answer/evidence.py).
     `index` (the search index) supplies the product registry for the registry lines; without it the
     block has rows only.
+
+    With `on_event`, the model calls are streamed and the draft answer text goes to `on_event` as
+    `delta` events (`reset` when a further call follows, including the citation retry); a `check`
+    stage event follows the last model call, before the checks. The result is the same as without.
 
     `timings["generate"]` covers the model calls (both, when the citation retry runs);
     `timings["verify"]` covers the checks and citation building. `llm_calls` counts gateway
@@ -186,6 +213,7 @@ def answer_question(
         completion_tokens = _add(completion_tokens, result.completion_tokens)
 
     def call(note: bool) -> ModelAnswer:
+        streaming: dict[str, Any] = {} if on_event is None else {"on_text": _draft_writer(on_event)}
         reply, _, result = generate(
             question,
             language,
@@ -196,6 +224,7 @@ def answer_question(
             domain_notes=domain_notes,
             citation_required_note=note,
             evidence=evidence,
+            **streaming,
         )
         record(result)
         return reply
@@ -215,6 +244,8 @@ def answer_question(
     uncited = reply.status == "answer" and not valid
     if uncited:
         started = time.perf_counter()
+        if on_event is not None:
+            on_event(RESET)  # the first reply's text is void; the retry's follows
         try:
             reply = call(True)
         except InvalidJSONError as exc:
@@ -225,6 +256,8 @@ def answer_question(
             uncited = False
         generate_s += time.perf_counter() - started
 
+    if on_event is not None:
+        on_event(stage("check"))
     started = time.perf_counter()
     if not uncited:
         valid, _ = resolve_used_pages(reply.used_pages, documents)

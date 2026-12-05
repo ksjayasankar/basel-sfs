@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
+import threading
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -13,6 +15,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from sfs_assistant.answer.schema import AnswerResult, Citation, RetrievedPage
+from sfs_assistant.answer.stream import RESET, delta, stage
 from sfs_assistant.api import UI_STATUS, create_app, ui_index
 from sfs_assistant.config import Settings, load_settings
 from sfs_assistant.model_client import ModelServerUnavailableError
@@ -302,6 +305,185 @@ def test_access_log_has_paths_and_status_but_no_query_or_question(
     text = caplog.text
     for secret in ["Geheime", "Markierung", "2156413", "q=", "lang=", "api=", "Secret question", "300 pieces"]:
         assert secret not in text, secret
+
+
+# --------------------------------------------------------------------------- /ask/stream
+
+
+DRAFT = ["300 ", "pie", "ces."]
+
+
+class StreamFakePipeline(FakePipeline):
+    """FakePipeline that reports stages and a draft through `on_event`, as Pipeline does.
+
+    `fail_at` is the stage after which `fail` is raised ("search" by default: the stream has begun).
+    """
+
+    def __init__(self, index: Index, result: AnswerResult) -> None:
+        super().__init__(index, result)
+        self.fail_at = "search"
+        self.release: threading.Event | None = None
+        self.finished = threading.Event()
+
+    def answer(self, question: str, *, language_hint: str | None = None, on_event: Any = None) -> AnswerResult:
+        self.questions.append(question)
+        self.hints.append(language_hint)
+        try:
+            if on_event is None:
+                if self.fail is not None:
+                    raise self.fail
+                return self.result
+            for name in ["search", "rank", "write"]:
+                on_event(stage(name))
+                if self.fail is not None and name == self.fail_at:
+                    raise self.fail
+            if self.release is not None:
+                self.release.wait(5)
+            on_event(delta("Draft that is void."))
+            on_event(RESET)
+            for piece in DRAFT:
+                on_event(delta(piece))
+            on_event(stage("check"))
+            return self.result
+        finally:
+            self.finished.set()
+
+
+@pytest.fixture
+def stream_pipeline(synthetic: SyntheticIndex) -> StreamFakePipeline:
+    return StreamFakePipeline(synthetic.index, make_result(synthetic))
+
+
+@pytest.fixture
+def stream_client(stream_pipeline: StreamFakePipeline, ui_dir: Path) -> TestClient:
+    return TestClient(create_app(stream_pipeline, ui_settings(ui_dir)))
+
+
+def stream_lines(response: Any) -> list[dict[str, Any]]:
+    body = response.content.decode("utf-8")
+    assert body.endswith("\n")
+    return [json.loads(line) for line in body.split("\n")[:-1]]
+
+
+def test_ask_stream_sends_stages_draft_and_the_ask_reply(
+    stream_client: TestClient, stream_pipeline: StreamFakePipeline
+) -> None:
+    response = stream_client.post("/ask/stream", json={"question": "Pack size?", "language": "de"})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/x-ndjson; charset=utf-8"
+    assert response.headers["cache-control"] == "no-store" and response.headers["x-accel-buffering"] == "no"
+    lines = stream_lines(response)
+    assert lines[:3] == [{"event": "stage", "stage": name} for name in ["search", "rank", "write"]]
+    assert lines[3:9] == [{"event": "delta", "text": "Draft that is void."}, {"event": "reset"},
+                          *({"event": "delta", "text": piece} for piece in DRAFT),
+                          {"event": "stage", "stage": "check"}]  # fmt: skip
+    assert len(lines) == 10 and lines[-1]["event"] == "final" and set(lines[-1]) == {"event", "reply"}
+    assert stream_pipeline.questions == ["Pack size?"] and stream_pipeline.hints == ["de"]
+    # The final reply is exactly the /ask body for the same pipeline.
+    ask = stream_client.post("/ask", json={"question": "Pack size?", "language": "de"})
+    assert lines[-1]["reply"] == ask.json()
+    assert lines[-1]["reply"]["answer"] == "300 pieces. [1] [2]"
+
+
+def test_ask_stream_lines_are_compact_utf8(stream_client: TestClient, stream_pipeline: StreamFakePipeline) -> None:
+    stream_pipeline.result = stream_pipeline.result.model_copy(update={"answer": "Länge ×300"})
+    body = stream_client.post("/ask/stream", json={"question": "Länge?"}).content
+    assert "Länge ×300".encode() in body
+    assert b'{"event":"stage","stage":"search"}\n' in body
+
+
+@pytest.mark.parametrize(
+    "error, status",
+    [(ServiceError("generate", ModelServerUnavailableError("down", url="u", attempts=1, status_code=None)), 503),
+     (PipelineError(PAGE_TEXT), 500), (RuntimeError(PAGE_TEXT), 500)],
+    ids=["service", "pipeline", "other"],
+)
+def test_ask_stream_error_after_start_is_the_ask_error(
+    stream_client: TestClient, stream_pipeline: StreamFakePipeline, error: Exception, status: int
+) -> None:
+    stream_pipeline.fail = error
+    lines = stream_lines(stream_client.post("/ask/stream", json={"question": "Pack size?"}))
+    assert lines[0] == {"event": "stage", "stage": "search"}
+    ask = stream_client.post("/ask", json={"question": "Pack size?"})
+    assert ask.status_code == status
+    assert lines[-1] == {"event": "error", "status": status, "detail": ask.json()["detail"]}
+    assert len(lines) == 2 and PAGE_TEXT not in json.dumps(lines)
+
+
+def test_ask_stream_status_without_ui_status_is_an_error_line(
+    stream_client: TestClient, stream_pipeline: StreamFakePipeline
+) -> None:
+    stream_pipeline.result = stream_pipeline.result.model_construct(**{**dict(stream_pipeline.result), "status": "new"})
+    last = stream_lines(stream_client.post("/ask/stream", json={"question": "Pack size?"}))[-1]
+    assert last["event"] == "error" and last["status"] == 500 and "'new'" in last["detail"]
+
+
+def test_ask_stream_ends_with_an_error_line_when_the_reply_cannot_be_written(
+    stream_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A final reply that is not valid JSON (a NaN) must not leave the client waiting: the stream ends."""
+    from sfs_assistant import api
+
+    monkeypatch.setattr(api, "_ui_reply", lambda *args, **kwargs: {"answer": "x", "score": float("nan")})
+    lines = stream_lines(stream_client.post("/ask/stream", json={"question": "Pack size?"}))
+    assert lines[-1]["event"] == "error" and lines[-1]["status"] == 500
+    assert "ValueError" in lines[-1]["detail"]
+    assert all(line["event"] != "final" for line in lines)
+
+
+@pytest.mark.parametrize("body", [{"question": ""}, {"question": "   "}, {}, {"question": None}, None,
+                                  {"question": {"text": PAGE_TEXT}}])  # fmt: skip
+def test_ask_stream_empty_question_is_422_before_the_stream(
+    stream_client: TestClient, stream_pipeline: StreamFakePipeline, body: Any
+) -> None:
+    response = stream_client.post("/ask/stream", json=body) if body is not None else stream_client.post("/ask/stream")
+    assert response.status_code == 422 and response.headers["content-type"] == "application/json"
+    assert "question is empty" in response.json()["detail"]
+    assert PAGE_TEXT not in response.text and stream_pipeline.questions == []
+
+
+@pytest.mark.parametrize("with_ui", [True, False], ids=["ui", "api-only"])
+def test_ask_stream_switched_off_is_404(stream_pipeline: StreamFakePipeline, ui_dir: Path, tmp_path: Path,
+                                       with_ui: bool) -> None:  # fmt: skip
+    folder = ui_dir if with_ui else tmp_path / "no_ui"
+    client = TestClient(create_app(stream_pipeline, make_settings(f"serve.ui_dir={folder},serve.stream_answers=false")))
+    assert client.post("/ask/stream", json={"question": "Pack size?"}).status_code == 404
+    assert stream_pipeline.questions == []
+    assert client.post("/ask", json={"question": "Pack size?"}).json()["answer"] == "300 pieces. [1] [2]"
+
+
+def test_ask_stream_is_on_by_default() -> None:
+    shipped = Path(__file__).resolve().parent.parent / "config" / "settings.yaml"
+    assert load_settings(shipped, load_env_file=False).serve.stream_answers is True
+
+
+def test_ask_stream_never_logs_question_answer_or_draft(
+    stream_client: TestClient, stream_pipeline: StreamFakePipeline, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG")
+    assert stream_client.post("/ask/stream", json={"question": "Secret question 2156413?"}).status_code == 200
+    stream_pipeline.fail = RuntimeError(PAGE_TEXT)
+    stream_client.post("/ask/stream", json={"question": "Secret question 2156413?"})
+    lines = [record.getMessage() for record in caplog.records if record.name == "sfs_assistant.api"]
+    assert any(line.startswith("POST /ask/stream 200 ") for line in lines)
+    assert any(line.startswith("ask stream: 200 status=answer") for line in lines)
+    assert any(line.startswith("ask stream: 500 RuntimeError") for line in lines)
+    for secret in ["Secret question", "2156413", "300 pieces", "pie", "Draft that is void", PAGE_TEXT, "delta"]:
+        assert secret not in caplog.text, secret
+
+
+def test_ask_stream_client_going_away_stops_writing(
+    stream_client: TestClient, stream_pipeline: StreamFakePipeline
+) -> None:
+    stream_pipeline.release = threading.Event()
+    with stream_client.stream("POST", "/ask/stream", json={"question": "Pack size?"}) as response:
+        first = next(response.iter_lines())
+        assert json.loads(first) == {"event": "stage", "stage": "search"}
+    # The client has gone; the worker finishes its question on its own, without an error.
+    stream_pipeline.release.set()
+    assert stream_pipeline.finished.wait(5)
+    # The server still answers.
+    assert stream_client.post("/ask", json={"question": "Pack size?"}).status_code == 200
 
 
 # --------------------------------------------------------------------------- /page-image

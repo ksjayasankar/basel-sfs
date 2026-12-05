@@ -426,6 +426,8 @@ class ServeSettings(_Strict):
     ui_dir: Path = Path("src/ui-react/dist")
     # Append "[1] [2] ..." for all sources to the top-level answer of an `answer` reply (see settings.yaml).
     append_source_marks: bool = True
+    # Offer POST /ask/stream, the answer streamed as it is written (see settings.yaml).
+    stream_answers: bool = True
 
     @field_validator("cors_origin_regex")
     @classmethod

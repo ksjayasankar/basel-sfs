@@ -354,6 +354,209 @@ def test_chat_json_attempts_include_transport_retries(settings: Settings) -> Non
     assert result.attempts == 2
 
 
+# --------------------------------------------------------------------------- streamed calls
+
+
+def chunks(text: str, *, size: int = 3, finish_reason: str = "stop", prompt_tokens: int = 10,
+           completion_tokens: int = 5, usage: bool = True) -> list[Any]:  # fmt: skip
+    """The chunks of a streamed reply as the gateway sends them: content pieces, the finish reason in
+    the last content chunk, then a usage chunk with no choices."""
+    pieces = [text[i : i + size] for i in range(0, len(text), size)] or [""]
+    items: list[Any] = []
+    for number, piece in enumerate(pieces):
+        last = number == len(pieces) - 1
+        choice = SimpleNamespace(delta=SimpleNamespace(content=piece, role=None), finish_reason=finish_reason if last else None)
+        items.append(SimpleNamespace(choices=[choice], usage=None, model="apertus-test"))
+    if usage:
+        items.append(SimpleNamespace(choices=[], model="apertus-test",
+                                     usage=SimpleNamespace(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens)))  # fmt: skip
+    return items
+
+
+class FakeStream:
+    """Mimics openai's `Stream`: iterates chunks; an exception among them is raised mid-stream."""
+
+    def __init__(self, items: list[Any]) -> None:
+        self.items = items
+        self.closed = False
+
+    def __iter__(self) -> Any:
+        for item in self.items:
+            if isinstance(item, Exception):
+                raise item
+            yield item
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeStreamSDK(FakeSDK):
+    """`with_raw_response.create(stream=True)` returns a raw response whose `parse()` is a FakeStream."""
+
+    def __init__(self, script: list[Any], headers: dict[str, str] | None = None) -> None:
+        super().__init__(script, headers)
+        self.streams: list[FakeStream] = []
+
+    def create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        if not kwargs.get("stream"):
+            return FakeRaw(item, self.headers)
+        stream = FakeStream(item)
+        self.streams.append(stream)
+        return SimpleNamespace(headers=self.headers, parse=lambda: stream)
+
+
+def stream_client(settings: Settings, script: list[Any], **kwargs: Any) -> tuple[ApertusClient, FakeStreamSDK, list[float]]:
+    sdk = FakeStreamSDK(script, **kwargs)
+    sleeps: list[float] = []
+    return ApertusClient(settings, sdk_client=sdk, sleep=sleeps.append), sdk, sleeps
+
+
+def connection_error() -> openai.APIConnectionError:
+    return openai.APIConnectionError(request=httpx2.Request("POST", "http://gateway.invalid/v1"))
+
+
+FACTS_JSON = '{"status": "answer", "pages": [2, 3]}'
+
+
+def test_chat_json_streams_pieces_and_reads_usage_from_the_last_chunk(settings: Settings) -> None:
+    headers = {"X-RateLimit-Remaining-Requests": "7"}
+    client, sdk, _ = stream_client(settings, [chunks(FACTS_JSON, prompt_tokens=40, completion_tokens=12)], headers=headers)
+    seen: list[str | None] = []
+    parsed, result = client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100,
+                                      json_mode="json_schema", on_text=seen.append)  # fmt: skip
+    assert parsed == Facts(status="answer", pages=[2, 3])
+    assert seen == [FACTS_JSON[i : i + 3] for i in range(0, len(FACTS_JSON), 3)]
+    assert (result.text, result.prompt_tokens, result.completion_tokens) == (FACTS_JSON, 40, 12)
+    assert (result.finish_reason, result.attempts, result.model) == ("stop", 1, "apertus-test")
+    assert result.rate_limit_headers == {"x-ratelimit-remaining-requests": "7"}
+    call = sdk.calls[0]
+    assert call["stream"] is True and call["stream_options"] == {"include_usage": True}
+    assert call["response_format"]["type"] == "json_schema" and call["max_tokens"] == 100
+    assert sdk.streams[0].closed
+
+
+def test_stream_without_usage_chunk_has_no_token_counts(settings: Settings) -> None:
+    client, _, _ = stream_client(settings, [chunks(FACTS_JSON, usage=False)])
+    _, result = client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, on_text=lambda _: None)
+    assert (result.prompt_tokens, result.completion_tokens) == (None, None)
+
+
+def test_stream_failure_before_any_text_is_retried_without_reset(settings: Settings) -> None:
+    client, sdk, sleeps = stream_client(settings, [status_error(503), [connection_error()], chunks(FACTS_JSON)])
+    seen: list[str | None] = []
+    parsed, result = client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, on_text=seen.append)
+    assert parsed.pages == [2, 3] and result.attempts == 3 and len(sleeps) == 2
+    assert None not in seen and "".join(seen) == FACTS_JSON  # type: ignore[arg-type]
+    assert sdk.streams[0].closed
+
+
+def test_stream_failure_after_text_resets_then_retries(settings: Settings) -> None:
+    broken = [*chunks('{"status": "ans', usage=False), connection_error()]
+    broken[-2].choices[0].finish_reason = None  # the stream breaks before it finishes
+    client, sdk, sleeps = stream_client(settings, [broken, chunks(FACTS_JSON)])
+    seen: list[str | None] = []
+    parsed, result = client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, on_text=seen.append)
+    assert parsed.pages == [2, 3] and result.attempts == 2 and len(sleeps) == 1
+    reset = seen.index(None)
+    assert "".join(seen[:reset]) == '{"status": "ans'  # type: ignore[arg-type]
+    assert "".join(seen[reset + 1 :]) == FACTS_JSON == result.text  # type: ignore[arg-type]
+    assert seen.count(None) == 1 and all(stream.closed for stream in sdk.streams)
+
+
+def test_stream_refused_mid_stream_is_a_gateway_error_without_the_key(settings: Settings) -> None:
+    error = openai.APIError(f"stream broke {FAKE_KEY}", request=httpx2.Request("POST", "http://gateway.invalid/v1"), body=None)
+    client, sdk, sleeps = stream_client(settings, [[*chunks('{"st', usage=False), error]])
+    with pytest.raises(GatewayError) as info:
+        client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, on_text=lambda _: None)
+    assert FAKE_KEY not in str(info.value) and info.value.attempts == 1 and sleeps == []
+    assert sdk.streams[0].closed
+
+
+def test_stream_persistent_failure_raises_after_all_attempts(settings: Settings) -> None:
+    attempts = settings.llm.retry_attempts + 1
+    client, sdk, _ = stream_client(settings, [[*chunks('{"', usage=False), connection_error()]] * attempts)
+    seen: list[str | None] = []
+    with pytest.raises(GatewayError, match=f"after {attempts} attempts"):
+        client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, on_text=seen.append)
+    assert seen.count(None) == attempts - 1 and len(sdk.calls) == attempts
+
+
+def test_stream_cut_off_resets_and_retries_with_the_larger_limit(settings: Settings) -> None:
+    cut = '{"status": "answer", "pages": [1, 2'
+    client, sdk, _ = stream_client(settings, [chunks(cut, finish_reason="length", completion_tokens=100),
+                                              chunks('{"status": "answer", "pages": [1]}', completion_tokens=20)])  # fmt: skip
+    seen: list[str | None] = []
+    parsed, result = client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100,
+                                      retry_max_tokens=300, json_mode="json_schema", on_text=seen.append)  # fmt: skip
+    assert parsed.pages == [1] and result.attempts == 2 and result.completion_tokens == 120
+    assert sdk.calls[0]["max_tokens"] == 100 and sdk.calls[1]["max_tokens"] == 300
+    assert "cut off at the length limit" in sdk.calls[1]["messages"][-1]["content"]
+    reset = seen.index(None)
+    assert "".join(seen[:reset]) == cut and seen.count(None) == 1  # type: ignore[arg-type]
+
+
+def test_stream_invalid_json_resets_and_retries_with_the_correction(settings: Settings) -> None:
+    bad = '{"status": "maybe", "pages": [2]}'
+    client, sdk, _ = stream_client(settings, [chunks(bad), chunks(FACTS_JSON)])
+    seen: list[str | None] = []
+    parsed, _ = client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, on_text=seen.append)
+    assert parsed.pages == [2, 3]
+    assert sdk.calls[1]["messages"][-2] == {"role": "assistant", "content": bad}
+    assert "not valid" in sdk.calls[1]["messages"][-1]["content"]
+    assert seen.count(None) == 1 and "".join(seen[seen.index(None) + 1 :]) == FACTS_JSON  # type: ignore[arg-type]
+
+
+def test_stream_second_failure_raises_typed_error(settings: Settings) -> None:
+    client, _, _ = stream_client(settings, [chunks("no json"), chunks('{"status": 5}')])
+    with pytest.raises(InvalidJSONError) as info:
+        client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100, on_text=lambda _: None)
+    assert info.value.raw_text == '{"status": 5}' and info.value.result.attempts == 2
+
+
+def test_without_callback_the_call_is_not_streamed(settings: Settings) -> None:
+    client, sdk, _ = stream_client(settings, [completion(FACTS_JSON)])
+    parsed, result = client.chat_json([{"role": "user", "content": "q"}], schema=Facts, max_tokens=100)
+    assert parsed.pages == [2, 3] and result.prompt_tokens == 10
+    assert "stream" not in sdk.calls[0] and "stream_options" not in sdk.calls[0] and sdk.streams == []
+
+
+def test_stream_holds_the_parallel_limit_for_the_whole_stream(fake_env: None) -> None:
+    settings = load_settings(load_env_file=False).with_overrides("llm.max_parallel_calls=1")
+    lock = threading.Lock()
+    state = {"active": 0, "peak": 0}
+
+    class SlowStream(FakeStream):
+        def __iter__(self) -> Any:
+            with lock:
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
+            for item in chunks(FACTS_JSON):
+                time.sleep(0.005)
+                yield item
+            with lock:
+                state["active"] -= 1
+
+    class SlowSDK(FakeStreamSDK):
+        def create(self, **kwargs: Any) -> Any:
+            return SimpleNamespace(headers={}, parse=lambda: SlowStream([]))
+
+    clients = [ApertusClient(settings, sdk_client=SlowSDK([])) for _ in range(2)]
+    threads = [
+        threading.Thread(target=client.chat_json, args=([{"role": "user", "content": "q"}],),
+                         kwargs={"schema": Facts, "max_tokens": 5, "on_text": lambda _: None})  # fmt: skip
+        for client in clients * 2
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert state["peak"] == 1
+
+
 # --------------------------------------------------------------------------- message parts
 
 

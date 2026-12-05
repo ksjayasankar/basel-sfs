@@ -4,7 +4,9 @@ Entry points:
 
 - `Pipeline(settings)`: builds its parts lazily and once (index, model server client, Apertus
   client, glossary, handoffs, domain notes). One instance is safe to share between threads.
-- `Pipeline.answer(question) -> AnswerResult` and `Pipeline.answer_with_trace(question)`.
+- `Pipeline.answer(question) -> AnswerResult` and `Pipeline.answer_with_trace(question)`. With
+  `on_event`, both report the stages (`search`, `rank`, `write`, then `check` from the answering
+  step) and the draft answer text as it is written (`answer/stream.py`); the result is the same.
 - module-level `answer(question)`: the PRD 9 entry point, on one lazily built default pipeline.
 
 Timings, in seconds, under stable names: `read_question`, `translate_query` (only when on),
@@ -26,6 +28,7 @@ from typing import Any
 
 from sfs_assistant.answer.generate import answer_question
 from sfs_assistant.answer.schema import AnswerResult
+from sfs_assistant.answer.stream import EventCallback, stage
 from sfs_assistant.config import (
     Handoff,
     Settings,
@@ -163,22 +166,32 @@ class Pipeline:
                 ),
             )
 
-    def answer(self, question: str, *, language_hint: str | None = None) -> AnswerResult:
+    def answer(
+        self, question: str, *, language_hint: str | None = None, on_event: EventCallback | None = None
+    ) -> AnswerResult:
         """PRD 9.1 to 9.5 for one question.
 
         `language_hint` (the UI's language) is the answer language only when the question's own
-        language cannot be detected; see `read_question`.
+        language cannot be detected; see `read_question`. `on_event` receives the stages and the
+        draft answer text (see `answer_with_trace`).
         """
-        return self.answer_with_trace(question, language_hint=language_hint)[0]
+        return self.answer_with_trace(question, language_hint=language_hint, on_event=on_event)[0]
 
     def answer_with_trace(
-        self, question: str, *, language_hint: str | None = None
+        self, question: str, *, language_hint: str | None = None, on_event: EventCallback | None = None
     ) -> tuple[AnswerResult, RetrievalTrace]:
-        """The answer and a trace of the retrieval (pools, guarantees, small document pages, dropped pages)."""
+        """The answer and a trace of the retrieval (pools, guarantees, small document pages, dropped pages).
+
+        With `on_event`: stage `search` before the question is read, `rank` before the re-rank,
+        `write` before the answering step, which then streams the model call (draft `delta` and
+        `reset` events, then stage `check`). Everything before the returned result is a draft.
+        """
         started = time.perf_counter()
         if not isinstance(question, str) or not question.strip():
             raise EmptyQuestionError("The question is empty.")
         question = question.strip()
+        if on_event is not None:
+            on_event(stage("search"))
         self._build()
         index, settings = self._index, self.settings
         model_client, llm_client = self._model_client, self._llm_client
@@ -201,6 +214,8 @@ class Pipeline:
             info = timed("translate_query", lambda: translate_for_search(info, llm_client, settings))
         query_vec = timed("embed_query", lambda: model_client.embed_texts([info.search_text], "query")[0])
         pools = timed("search", lambda: search_pools(info, query_vec, index, settings))
+        if on_event is not None:
+            on_event(stage("rank"))
         timed("rerank", lambda: rerank_pools(pools, question, index, model_client, settings, self._bonus))
         selection = timed("context", lambda: select_pages(pools, index, settings))
         begin = time.perf_counter()
@@ -208,6 +223,8 @@ class Pipeline:
         retrieved = retrieved_pages(selection, index)
         timings["context"] += time.perf_counter() - begin
 
+        if on_event is not None:
+            on_event(stage("write"))
         result = _stage(
             "generate",
             lambda: answer_question(
@@ -221,6 +238,7 @@ class Pipeline:
                 numbers=info.numbers,
                 products=[(product.key, product.variant, product.surface) for product in info.products],
                 index=index,
+                on_event=on_event,
             ),
         )
         trace = build_trace(info, pools, selection, index, timings)

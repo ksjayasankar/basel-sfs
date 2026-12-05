@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
+# Receives the reply text of a streamed call piece by piece; `None` means the text so far is void,
+# because the call is made again (a transient failure, or a retry of `chat_json`).
+StreamCallback = Callable[[str | None], None]
+
 # Response headers worth recording: they tell us how close we are to the gateway's limits.
 _RATE_LIMIT_HEADER_MARKERS = ("ratelimit", "rate-limit", "retry-after")
 
@@ -375,6 +379,119 @@ class ApertusClient:
             )
             return result
 
+    def _complete_stream(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        max_tokens: int,
+        temperature: float | None,
+        model: str | None,
+        timeout_s: float | None,
+        on_text: StreamCallback,
+        response_format: dict[str, Any] | None = None,
+    ) -> LLMResult:
+        """`_complete`, streamed: each piece of the reply text goes to `on_text` as it arrives.
+
+        The same retries, parallel limit (held for the whole stream), errors and scrubbing as
+        `_complete`, and the same `LLMResult`; token counts come from the usage chunk at the end
+        (`stream_options.include_usage`). When a failure comes after text was handed out and the
+        call is retried, `on_text(None)` says first that the text so far is void.
+        """
+        llm = self.settings.llm
+        model_id = model or self._default_model
+        request: dict[str, Any] = {
+            "model": model_id,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": llm.temperature if temperature is None else temperature,
+            "timeout": llm.timeout_s if timeout_s is None else timeout_s,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if response_format is not None:
+            request["response_format"] = response_format
+
+        started = time.perf_counter()
+        max_attempts = llm.retry_attempts + 1
+        attempt = 0
+        while True:
+            attempt += 1
+            pieces: list[str] = []
+            try:
+                with _GATE:
+                    raw = self._sdk.chat.completions.with_raw_response.create(**request)
+                    stream = raw.parse()
+                    try:
+                        reply_model, usage, finish_reason = self._read_stream(stream, pieces, on_text)
+                    finally:
+                        stream.close()
+            except openai.OpenAIError as error:
+                status = getattr(error, "status_code", None)
+                if not _is_retryable(error):
+                    raise GatewayError(
+                        f"Gateway refused the call (HTTP {status}): {self._scrub(str(error))}",
+                        status_code=status,
+                        attempts=attempt,
+                    ) from None
+                if attempt == max_attempts:
+                    raise GatewayError(
+                        f"Gateway call failed after {attempt} attempts: {type(error).__name__} (HTTP {status})",
+                        status_code=status,
+                        attempts=attempt,
+                    ) from None
+                if pieces:
+                    on_text(None)  # the text handed out so far belongs to the failed attempt
+                delay = min(llm.retry_max_delay_s, llm.retry_base_delay_s * 2 ** (attempt - 1))
+                delay *= random.uniform(0.5, 1.0)
+                retry_after = _retry_after_s(error)
+                if retry_after is not None:
+                    delay = min(llm.retry_max_delay_s, max(delay, retry_after))
+                logger.debug("gateway %s on attempt %d, retrying in %.1fs", status or type(error).__name__, attempt, delay)
+                self._sleep(delay)
+                continue
+
+            result = LLMResult(
+                text="".join(pieces),
+                latency_s=time.perf_counter() - started,
+                prompt_tokens=getattr(usage, "prompt_tokens", None),
+                completion_tokens=getattr(usage, "completion_tokens", None),
+                model=reply_model or model_id,
+                attempts=attempt,
+                finish_reason=finish_reason,
+                rate_limit_headers=_rate_limit_headers(getattr(raw, "headers", None)),
+            )
+            logger.debug(
+                "llm stream model=%s prompt_tokens=%s completion_tokens=%s latency=%.2fs attempts=%d",
+                result.model,
+                result.prompt_tokens,
+                result.completion_tokens,
+                result.latency_s,
+                result.attempts,
+            )
+            return result
+
+    @staticmethod
+    def _read_stream(stream: Any, pieces: list[str], on_text: StreamCallback) -> tuple[str | None, Any, str | None]:
+        """Read every chunk: collect and hand out the content; return the model, usage and finish reason."""
+        reply_model: str | None = None
+        usage: Any = None
+        finish_reason: str | None = None
+        for chunk in stream:
+            reply_model = getattr(chunk, "model", None) or reply_model
+            usage = getattr(chunk, "usage", None) or usage
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue  # the usage chunk at the end has no choices
+            choice = choices[0]
+            delta = getattr(choice, "delta", None)
+            content = getattr(delta, "content", None) if delta is not None else None
+            if content:
+                pieces.append(content)
+                on_text(content)
+            if getattr(choice, "finish_reason", None):
+                finish_reason = choice.finish_reason
+        return reply_model, usage, finish_reason
+
     def _scrub(self, message: str) -> str:
         """Remove the API key from a gateway error message, in case the gateway echoes it."""
         key = self.settings.env.llm_api_key
@@ -394,6 +511,7 @@ class ApertusClient:
         timeout_s: float | None = None,
         json_mode: JsonMode | None = None,
         retry_max_tokens: int | None = None,
+        on_text: StreamCallback | None = None,
     ) -> tuple[SchemaT, LLMResult]:
         """Chat call whose reply is validated against `schema` (PRD 9.4).
 
@@ -406,19 +524,36 @@ class ApertusClient:
         off again. So when the first reply stopped at the limit (`finish_reason` "length"), the retry
         uses `retry_max_tokens` (when given and larger) and asks for a briefer reply, and a second
         failure names the truncation.
+
+        With `on_text`, each call is streamed (`_complete_stream`) and the reply text goes to
+        `on_text` piece by piece; before the retry call, `on_text(None)` says the text so far is
+        void. Without it, the calls are plain completions.
         """
         mode: JsonMode = json_mode or self.settings.llm.json_mode
         response_format = _response_format(mode, schema)
         conversation = messages if mode == "json_schema" else _with_instruction(messages, _schema_instruction(schema))
 
-        first = self._complete(
-            conversation,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            model=model,
-            timeout_s=timeout_s,
-            response_format=response_format,
-        )
+        def complete(call_messages: list[dict[str, Any]], call_max_tokens: int) -> LLMResult:
+            if on_text is None:
+                return self._complete(
+                    call_messages,
+                    max_tokens=call_max_tokens,
+                    temperature=temperature,
+                    model=model,
+                    timeout_s=timeout_s,
+                    response_format=response_format,
+                )
+            return self._complete_stream(
+                call_messages,
+                max_tokens=call_max_tokens,
+                temperature=temperature,
+                model=model,
+                timeout_s=timeout_s,
+                on_text=on_text,
+                response_format=response_format,
+            )
+
+        first = complete(conversation, max_tokens)
         try:
             return _parse_into(schema, first.text), first
         except ValueError as error:
@@ -446,14 +581,9 @@ class ApertusClient:
                 },
             ]
             retry_tokens = max_tokens
-        second = self._complete(
-            correction,
-            max_tokens=retry_tokens,
-            temperature=temperature,
-            model=model,
-            timeout_s=timeout_s,
-            response_format=response_format,
-        )
+        if on_text is not None:
+            on_text(None)  # the first reply is void; the retry's text follows
+        second = complete(correction, retry_tokens)
         combined = _combine(first, second)
         try:
             return _parse_into(schema, second.text), combined
@@ -493,6 +623,7 @@ __all__ = [
     "InvalidJSONError",
     "LLMError",
     "LLMResult",
+    "StreamCallback",
     "extract_json",
     "image_part",
     "text_part",

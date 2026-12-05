@@ -300,3 +300,8 @@ serve:
   # to the wrong sentence), nor when the text already has a `[n]` whose n is a source id.
   # `result.answer` is always the pipeline's text, unchanged.
   append_source_marks: true
+  # POST /ask/stream: the same answer as /ask, streamed as NDJSON lines while it is made (stages,
+  # the draft answer text as the model writes it, then the /ask reply as the last line). The model
+  # call is then a streamed call; the prompt, the checks and the final reply are the same. When
+  # false, the route does not exist (404) and a client falls back to /ask.
+  stream_answers: true

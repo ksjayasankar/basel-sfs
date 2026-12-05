@@ -109,6 +109,46 @@ def test_answer_runs_every_stage_and_records_timings(synthetic: SyntheticIndex) 
     assert '<document id="D1" title="Product Sheet AB-6,1"' in user
 
 
+class StreamingFakeApertus(FakeApertus):
+    """FakeApertus that hands out its reply's JSON piece by piece when given `on_text`."""
+
+    def chat_json(self, messages: list[dict[str, Any]], **kwargs: Any) -> tuple[ModelAnswer, LLMResult]:
+        reply, result = super().chat_json(messages, **kwargs)
+        on_text = kwargs.get("on_text")
+        if on_text is not None:
+            text = reply.model_dump_json(by_alias=True)
+            for start in range(0, len(text), 5):
+                on_text(text[start : start + 5])
+        return reply, result
+
+
+def test_answer_reports_stages_and_draft_in_order(synthetic: SyntheticIndex) -> None:
+    model = FakeModelClient(synthetic.index, {synthetic.row("sheet_ab", 2): 0.9})
+    llm = StreamingFakeApertus()
+    events: list[Any] = []
+    pipeline = make_pipeline(synthetic, model=model, llm=llm)
+    result = pipeline.answer("Bis zu welcher Länge gibt es die AB-6,1?", on_event=events.append)
+    stages = [event.stage for event in events if event.kind == "stage"]
+    assert stages == ["search", "rank", "write", "check"]
+    kinds = [event.kind for event in events]
+    first_delta = kinds.index("delta")
+    assert kinds[:first_delta] == ["stage"] * 3 and kinds[-1] == "stage"
+    assert set(kinds[first_delta:-1]) == {"delta"}
+    assert "".join(event.text for event in events if event.kind == "delta") == result.answer == "It is documented."
+    # The same result as without a callback, apart from the time measurements.
+    plain = make_pipeline(synthetic, model=FakeModelClient(synthetic.index, {synthetic.row("sheet_ab", 2): 0.9})).answer(
+        "Bis zu welcher Länge gibt es die AB-6,1?"
+    )
+    assert result.model_dump(exclude={"timings", "response_time_s"}) == plain.model_dump(exclude={"timings", "response_time_s"})
+
+
+def test_empty_question_fails_before_any_event(synthetic: SyntheticIndex) -> None:
+    events: list[Any] = []
+    with pytest.raises(EmptyQuestionError):
+        make_pipeline(synthetic).answer("   ", on_event=events.append)
+    assert events == []
+
+
 def test_answer_with_trace(synthetic: SyntheticIndex) -> None:
     result, trace = make_pipeline(synthetic).answer_with_trace("What is article 2156413?")
     assert isinstance(trace, RetrievalTrace)

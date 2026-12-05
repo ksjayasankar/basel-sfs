@@ -247,6 +247,26 @@ The top level of the reply is what the browser UI reads; the full detail is unde
 
 Errors come as `{"detail": "..."}`: 422 for an empty question, 503 when the model server or the Apertus gateway fails, 500 for anything else.
 
+**Streaming: `POST /ask/stream`.** The same request body as `/ask`; the same answer, sent while it is made, so a UI can show progress and the answer text as the model writes it. An empty or missing question is a plain 422 `{"detail": ...}` before the stream starts. Otherwise the reply is HTTP 200, `Content-Type: application/x-ndjson; charset=utf-8` (with `Cache-Control: no-store` and `X-Accel-Buffering: no`): one JSON object per line, each sent as soon as it exists:
+
+```
+{"event":"stage","stage":"search"}     at once: the question is read and the documents searched
+{"event":"stage","stage":"rank"}       the found pages are re-ranked
+{"event":"stage","stage":"write"}      the call to Apertus starts
+{"event":"delta","text":"..."}         0 or more: the next piece of the draft answer text; append it
+{"event":"reset"}                      0 or more: the draft so far is void, another model call follows
+{"event":"stage","stage":"check"}      the model has finished; citations and numbers are checked
+{"event":"final","reply":{...}}        last line: exactly the body POST /ask returns for this question
+{"event":"error","status":503,"detail":"..."}   or instead: the error POST /ask would have returned (503, 500)
+```
+
+```bash
+curl -sN http://127.0.0.1:8000/ask/stream -H 'Content-Type: application/json' \
+  -d '{"question": "What is the pack size of BS-6,1×300?", "language": "en"}'
+```
+
+The text of the `delta` lines is a **draft**: only the answer field of the model's reply, decoded, without leading white space. The final reply is the truth and may differ from it: the code still checks the reply after the call. A reply that cites no valid page leads to a second call (a `reset`, then a new draft) and, failing that, to a fixed refusal sentence; a refusal gets a pointer sentence appended; the top-level `answer` gets the source marks. So a UI shows the draft while it arrives and replaces it with `reply.answer` from the `final` line. When the client goes away, the server stops writing and finishes the question on its own. `serve.stream_answers: false` in `config/settings.yaml` removes the route (404); a client then falls back to `/ask`.
+
 The server listens on 127.0.0.1 only, because the documents are confidential; `--host 0.0.0.0` opens it to the network on purpose. Browser pages on any port of `localhost` or `127.0.0.1` may call it (CORS); the allowed origins are `serve.cors_origin_regex` in `config/settings.yaml`. Questions and answers are never logged.
 
 #### Browser UI

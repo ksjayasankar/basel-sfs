@@ -12,6 +12,15 @@ Endpoints:
   marks `[1] [2] ...`; `result.answer` is the pipeline's text, unchanged.
   `language` is the UI's language; it is the answer language only when the question's own language
   cannot be detected.
+- `POST /ask/stream` with the same body: the same answer, streamed as NDJSON (one JSON object per
+  line) while it is made: `stage` lines (`search`, `rank`, `write`, `check`), `delta` lines with
+  the draft answer text as the model writes it, `reset` when the draft is void because another
+  model call follows, and one last line, `{"event": "final", "reply": <the /ask body>}` or
+  `{"event": "error", "status": ..., "detail": ...}` with what `/ask` would have returned. The
+  draft is not the answer: the final reply may differ (citation retry, refusal sentence, pointer,
+  source marks). An empty question is a plain 422 before the stream starts. The pipeline runs in a
+  worker thread; when the client goes away, nothing more is written and the worker finishes on its
+  own. `serve.stream_answers: false` removes the route (404), so a client falls back to `/ask`.
 - `GET /page-image/{doc_id}/{page}`: the JPEG image of one page. The file is looked up through the
   index by document id and page number; the caller never names a file, and a stored path that
   points outside the work directory is refused.
@@ -36,20 +45,25 @@ uvicorn with its own access log off, because that log prints the full request li
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import re
+import threading
 import time
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from sfs_assistant.answer.cite import format_document
+from sfs_assistant.answer.stream import AnswerEvent
 from sfs_assistant.config import Settings
 from sfs_assistant.pipeline import EmptyQuestionError, PipelineError, ServiceError
 
@@ -60,6 +74,9 @@ IMAGE_MEDIA_TYPE = "image/jpeg"
 EMPTY_QUESTION_MESSAGE = 'The question is empty. Send JSON {"question": "..."} with a non-empty question.'
 _MARK = re.compile(r"\[(\d+)\]")
 UI_INDEX = "index.html"
+STREAM_ROUTE = "/ask/stream"
+STREAM_MEDIA_TYPE = "application/x-ndjson; charset=utf-8"
+STREAM_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 UI_API_PARAM = "api"
 # Pipeline status -> the status the browser UI knows. A status missing here is an error, never a default.
 UI_STATUS: dict[str, str] = {
@@ -186,6 +203,15 @@ def _error(status_code: int, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"detail": message})
 
 
+def _ndjson_line(data: dict[str, Any]) -> bytes:
+    """One line of the stream: compact JSON (UTF-8, as JSONResponse renders it) and a newline."""
+    try:
+        text = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return (text + "\n").encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate from a broken escape: keep the line valid JSON
+        return (json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
 def create_app(pipeline: Any, settings: Settings) -> FastAPI:
     """The API around one loaded pipeline (anything with `answer(question)` and `index`)."""
     app = FastAPI(title="Product documentation assistant API", docs_url=None, redoc_url=None, openapi_url=None)
@@ -212,7 +238,41 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
     def _invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
         # FastAPI's default reply echoes the request body; this one does not.
         logger.info("%s %s: 422 invalid request", request.method, request.url.path)
-        return _error(422, EMPTY_QUESTION_MESSAGE if request.url.path == "/ask" else "Invalid request.")
+        question_route = request.url.path in ("/ask", STREAM_ROUTE)
+        return _error(422, EMPTY_QUESTION_MESSAGE if question_route else "Invalid request.")
+
+    def answer_reply(name: str, produce: Callable[[], Any], base_url: str, started: float) -> tuple[int, dict[str, Any]]:
+        """`(200, the UI reply)` or `(error status, {"detail": ...})`, logged; shared by /ask and /ask/stream.
+
+        `produce` runs the pipeline and returns the result. `name` starts each log line.
+        """
+        try:
+            result = produce()
+            data = _with_image_urls(result, pipeline.index)
+        except EmptyQuestionError:
+            logger.info("%s: 422 empty question", name)
+            return 422, {"detail": EMPTY_QUESTION_MESSAGE}
+        except ServiceError as error:
+            logger.warning("%s: 503 service failed at stage %s after %.2f s",
+                           name, error.stage, time.perf_counter() - started)  # fmt: skip
+            return 503, {"detail": str(error)}
+        except PipelineError as error:
+            logger.error("%s: 500 %s after %.2f s", name, type(error).__name__, time.perf_counter() - started)
+            return 500, {"detail": f"The question could not be answered ({type(error).__name__})."}
+        except Exception as error:  # noqa: BLE001 - any failure is a short 500, never page text
+            logger.error("%s: 500 %s after %.2f s", name, type(error).__name__, time.perf_counter() - started)
+            return 500, {"detail": f"Internal error while answering ({type(error).__name__})."}
+        if result.status not in UI_STATUS:
+            logger.error("%s: 500 status %s has no UI status after %.2f s",
+                         name, result.status, time.perf_counter() - started)  # fmt: skip
+            return 500, {"detail": f"The answer status '{result.status}' has no UI status."}
+        timings = ", ".join(f"{stage} {seconds:.2f}" for stage, seconds in result.timings.items())
+        logger.info(
+            "%s: 200 status=%s confidence=%s sources=%d | %s | response %.2f s | request %.2f s",
+            name, result.status, result.confidence, len(result.sources), timings, result.response_time_s,
+            time.perf_counter() - started,
+        )  # fmt: skip
+        return 200, _ui_reply(data, base_url, source_marks=settings.serve.append_source_marks)
 
     @app.post("/ask")
     def ask(request: Request, body: AskRequest | None = None) -> Any:
@@ -222,32 +282,77 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
             logger.info("ask: 422 empty question")
             return _error(422, EMPTY_QUESTION_MESSAGE)
         hint = _language_hint(body.language if body is not None else None, settings)
-        try:
-            result = pipeline.answer(question, language_hint=hint)
-            data = _with_image_urls(result, pipeline.index)
-        except EmptyQuestionError:
-            logger.info("ask: 422 empty question")
-            return _error(422, EMPTY_QUESTION_MESSAGE)
-        except ServiceError as error:
-            logger.warning("ask: 503 service failed at stage %s after %.2f s", error.stage, time.perf_counter() - started)
-            return _error(503, str(error))
-        except PipelineError as error:
-            logger.error("ask: 500 %s after %.2f s", type(error).__name__, time.perf_counter() - started)
-            return _error(500, f"The question could not be answered ({type(error).__name__}).")
-        except Exception as error:  # noqa: BLE001 - any failure is a short 500, never page text
-            logger.error("ask: 500 %s after %.2f s", type(error).__name__, time.perf_counter() - started)
-            return _error(500, f"Internal error while answering ({type(error).__name__}).")
-        if result.status not in UI_STATUS:
-            logger.error("ask: 500 status %s has no UI status after %.2f s",
-                         result.status, time.perf_counter() - started)  # fmt: skip
-            return _error(500, f"The answer status '{result.status}' has no UI status.")
-        timings = ", ".join(f"{name} {seconds:.2f}" for name, seconds in result.timings.items())
-        logger.info(
-            "ask: 200 status=%s confidence=%s sources=%d | %s | response %.2f s | request %.2f s",
-            result.status, result.confidence, len(result.sources), timings, result.response_time_s,
-            time.perf_counter() - started,
-        )  # fmt: skip
-        return _ui_reply(data, _base_url(request), source_marks=settings.serve.append_source_marks)
+        status, reply = answer_reply(
+            "ask", lambda: pipeline.answer(question, language_hint=hint), _base_url(request), started
+        )
+        return reply if status == 200 else JSONResponse(status_code=status, content=reply)
+
+    if settings.serve.stream_answers:
+
+        @app.post(STREAM_ROUTE)
+        async def ask_stream(request: Request, body: AskRequest | None = None) -> Any:
+            started = time.perf_counter()
+            question = body.question if body is not None else None
+            if question is None or not question.strip():
+                logger.info("ask stream: 422 empty question")
+                return _error(422, EMPTY_QUESTION_MESSAGE)
+            hint = _language_hint(body.language if body is not None else None, settings)
+            base_url = _base_url(request)
+            loop = asyncio.get_running_loop()
+            lines: asyncio.Queue[bytes | None] = asyncio.Queue()  # None ends the stream
+            gone = threading.Event()  # the client went away: the worker stops writing
+
+            def put(line: bytes | None) -> None:
+                if gone.is_set():
+                    return
+                try:
+                    loop.call_soon_threadsafe(lines.put_nowait, line)
+                except RuntimeError:  # the event loop is closed (server shutting down)
+                    gone.set()
+
+            def on_event(event: AnswerEvent) -> None:
+                put(_ndjson_line(event.as_json()))
+
+            def work() -> None:
+                # The stream always ends with one last line, also when writing that line fails
+                # (a reply that cannot be written as JSON): a client must never wait for nothing.
+                try:
+                    status, reply = answer_reply(
+                        "ask stream",
+                        lambda: pipeline.answer(question, language_hint=hint, on_event=on_event),
+                        base_url,
+                        started,
+                    )
+                    if status == 200:
+                        last = _ndjson_line({"event": "final", "reply": reply})
+                    else:
+                        last = _ndjson_line({"event": "error", "status": status, "detail": reply["detail"]})
+                except Exception as error:  # noqa: BLE001
+                    logger.error("ask stream: 500 %s while writing the last line", type(error).__name__)
+                    detail = f"Internal error while answering ({type(error).__name__})."
+                    last = _ndjson_line({"event": "error", "status": 500, "detail": detail})
+                put(last)
+                put(None)
+
+            threading.Thread(target=work, name="ask-stream", daemon=True).start()
+
+            async def body_lines() -> AsyncIterator[bytes]:
+                # When the client goes away, Starlette cancels this generator; `finally` then stops
+                # the worker's writing, and the worker finishes its question on its own.
+                try:
+                    while (line := await lines.get()) is not None:
+                        yield line
+                finally:
+                    gone.set()
+
+            return StreamingResponse(body_lines(), media_type=STREAM_MEDIA_TYPE, headers=STREAM_HEADERS)
+
+    else:
+
+        @app.post(STREAM_ROUTE)
+        def ask_stream_off() -> Any:
+            # Without this, the UI's static files mounted at `/` would answer the POST with 405.
+            return _error(404, "Not Found")
 
     @app.get(IMAGE_ROUTE + "/{doc_id}/{page}")
     def page_image(doc_id: int, page: int) -> Any:
@@ -294,4 +399,4 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
     return app
 
 
-__all__ = ["UI_STATUS", "AskRequest", "create_app", "find_page_image", "image_url", "ui_index", "with_source_marks"]
+__all__ = ["STREAM_ROUTE", "UI_STATUS", "AskRequest", "create_app", "find_page_image", "image_url", "ui_index", "with_source_marks"]
