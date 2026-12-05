@@ -139,6 +139,19 @@ set -a; source .env; set +a
 uv run python src/model_server/check_server.py --url "$MODEL_SERVER_URL"
 ```
 
+**Without the GPU (fallback, tried on 5 December 2026 on an Apple M2 Pro with 16 GB).** The same server runs on a laptop with the small re-ranker; the 4B re-ranker needs the GPU. In an environment that has `torch`, `sentence-transformers`, `transformers`, `fastapi` and `uvicorn` (the `server` extra of this project):
+
+```bash
+export MODEL_SERVER_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+RERANK_MODEL=Qwen/Qwen3-Reranker-0.6B PORT=8790 PYTHONPATH=src python -m model_server.app
+# in the shell that runs sfs: the same token, and the local address
+export MODEL_SERVER_URL=http://127.0.0.1:8790
+uv run sfs ask "..." --flags reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512
+uv run sfs serve --flags reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512   # the browser UI
+```
+
+Shell variables win over `.env`, so `.env` can stay as it is. The index built with the GPU server is used unchanged (same search model). Measured: the server is ready in 12 seconds once the two models are in the local Hugging Face cache (about 2.5 GB); one answer took 14.6 seconds, of which 9.5 seconds re-ranking 40 pages (on the A10G: 1.3 seconds).
+
 ### 3. Build the index
 
 Put the SFS documents in `data/raw/`, with the folders as delivered. Then:
