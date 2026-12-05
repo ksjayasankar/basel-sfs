@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import json
+import logging
 import re
 import threading
 from pathlib import Path
@@ -712,3 +714,104 @@ def test_serve_says_when_no_ui_folder_is_found(
     outcome = CliRunner().invoke(cli.app, ["serve", "--flags", f"serve.ui_dir={tmp_path / 'no_ui'}"])
     assert outcome.exit_code == 0, outcome.output
     assert "No UI folder found" in outcome.output and "Browser UI" not in outcome.output
+
+
+# --------------------------------------------------------------------------- access gate (hosted demo)
+
+GATE_PASSWORD = "correct horse battery staple"
+
+
+def _basic(user: str, password: str) -> dict[str, str]:
+    token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
+    return {"Authorization": f"Basic {token}"}
+
+
+@pytest.fixture
+def gated(stream_pipeline: StreamFakePipeline, ui_dir: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """The app with the access gate on (password set, user left at its default)."""
+    monkeypatch.setenv("SFS_ACCESS_PASSWORD", GATE_PASSWORD)
+    monkeypatch.delenv("SFS_ACCESS_USER", raising=False)
+    return TestClient(create_app(stream_pipeline, ui_settings(ui_dir)))
+
+
+def _gated_requests(synthetic: SyntheticIndex) -> list[tuple[str, str, dict[str, Any] | None]]:
+    image = f"/page-image/{synthetic.doc('sheet_ab')}/2"
+    body = {"question": "Pack size?"}
+    return [("GET", "/", None), ("GET", "/?api=x", None), ("GET", "/app.js", None), ("POST", "/ask", body),
+            ("POST", "/ask/stream", body), ("GET", image, None)]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, _basic("sfs", "wrong"), _basic("other", GATE_PASSWORD), {"Authorization": "Bearer " + GATE_PASSWORD},
+     {"Authorization": "Basic !!!not-base64"}, {"Authorization": "Basic " + base64.b64encode(b"nocolon").decode()}],
+    ids=["none", "wrong-password", "wrong-user", "bearer", "bad-base64", "no-colon"],
+)  # fmt: skip
+def test_gate_refuses_without_the_right_credentials(
+    gated: TestClient, synthetic: SyntheticIndex, stream_pipeline: StreamFakePipeline, headers: dict[str, str]
+) -> None:
+    for method, path, body in _gated_requests(synthetic):
+        response = gated.request(method, path, json=body, headers=headers, follow_redirects=False)
+        assert response.status_code == 401, (method, path)
+        assert response.headers["www-authenticate"].startswith("Basic realm=")
+        assert GATE_PASSWORD not in response.text
+    assert stream_pipeline.questions == []  # nothing reached the pipeline
+
+
+def test_gate_lets_the_right_credentials_through(gated: TestClient, synthetic: SyntheticIndex) -> None:
+    auth = _basic("sfs", GATE_PASSWORD)
+    redirect = gated.get("/", headers=auth, follow_redirects=False)
+    assert redirect.status_code == 307
+    page = gated.get("/?api=x", headers=auth)
+    assert page.status_code == 200 and page.text == UI_PAGE
+    assert gated.get("/app.js", headers=auth).text == UI_SCRIPT
+    ask = gated.post("/ask", json={"question": "Pack size?"}, headers=auth)
+    assert ask.status_code == 200 and ask.json()["status"] == "answer"
+    stream = gated.post("/ask/stream", json={"question": "Pack size?"}, headers=auth)
+    assert stream.status_code == 200
+    assert json.loads(stream.text.strip().splitlines()[-1])["event"] == "final"
+    image = gated.get(f"/page-image/{synthetic.doc('sheet_ab')}/2", headers=auth)
+    assert image.status_code == 200 and image.headers["content-type"] == "image/jpeg"
+
+
+def test_gate_leaves_health_open(gated: TestClient) -> None:
+    response = gated.get("/health")
+    assert response.status_code == 200 and response.json()["status"] == "ok"
+
+
+def test_gate_user_comes_from_the_environment(
+    pipeline: FakePipeline, ui_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SFS_ACCESS_PASSWORD", GATE_PASSWORD)
+    monkeypatch.setenv("SFS_ACCESS_USER", "jury")
+    client = TestClient(create_app(pipeline, ui_settings(ui_dir)))
+    assert client.get("/health").status_code == 200
+    assert client.post("/ask", json={"question": "Q?"}, headers=_basic("sfs", GATE_PASSWORD)).status_code == 401
+    assert client.post("/ask", json={"question": "Q?"}, headers=_basic("jury", GATE_PASSWORD)).status_code == 200
+
+
+@pytest.mark.parametrize("value", [None, ""], ids=["unset", "empty"])
+def test_gate_off_needs_no_credentials(
+    pipeline: FakePipeline, ui_dir: Path, synthetic: SyntheticIndex, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("SFS_ACCESS_PASSWORD", raising=False)
+    else:
+        monkeypatch.setenv("SFS_ACCESS_PASSWORD", value)
+    client = TestClient(create_app(pipeline, ui_settings(ui_dir)))
+    assert client.get("/?api=x").status_code == 200
+    assert client.post("/ask", json={"question": "Pack size?"}).status_code == 200
+    assert client.get(f"/page-image/{synthetic.doc('sheet_ab')}/2").status_code == 200
+    assert "www-authenticate" not in client.get("/health").headers
+
+
+def test_gate_does_not_log_the_password_or_the_header(
+    gated: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    gated.post("/ask", json={"question": "Q?"}, headers=_basic("sfs", "a-wrong-guess"))
+    gated.post("/ask", json={"question": "Q?"}, headers=_basic("sfs", GATE_PASSWORD))
+    token = _basic("sfs", GATE_PASSWORD)["Authorization"].split()[1]
+    for text in (GATE_PASSWORD, "a-wrong-guess", token):
+        assert text not in caplog.text
+    assert "POST /ask 401" in caplog.text

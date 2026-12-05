@@ -41,14 +41,25 @@ Only the status, the stage timings and the response time are. Query strings are 
 the UI's deep link `/?q=<question>` carries a question in it. One middleware writes the only access
 line per request (method, path without the query string, status code, duration); `sfs serve` runs
 uvicorn with its own access log off, because that log prints the full request line.
+
+Access gate (for a hosted demo; off by default): when the environment variable `SFS_ACCESS_PASSWORD`
+is set and not empty when the app is created, every route except `GET /health` needs HTTP Basic
+authentication with the user `SFS_ACCESS_USER` (default `sfs`) and that password; otherwise the
+reply is 401 with `WWW-Authenticate: Basic`, so the browser asks once and then sends the credentials
+with every request to the same address (the UI's own `fetch` calls included). The check compares in
+constant time and never logs the header or the password. Unset, the API behaves exactly as before.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import logging
+import os
 import re
+import secrets
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -58,7 +69,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -78,6 +89,11 @@ STREAM_ROUTE = "/ask/stream"
 STREAM_MEDIA_TYPE = "application/x-ndjson; charset=utf-8"
 STREAM_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 UI_API_PARAM = "api"
+ACCESS_PASSWORD_ENV = "SFS_ACCESS_PASSWORD"
+ACCESS_USER_ENV = "SFS_ACCESS_USER"
+DEFAULT_ACCESS_USER = "sfs"
+OPEN_PATHS = frozenset({"/health"})  # reachable without credentials when the gate is on
+ACCESS_REALM = "Product documentation assistant"
 # Pipeline status -> the status the browser UI knows. A status missing here is an error, never a default.
 UI_STATUS: dict[str, str] = {
     "answer": "answer",
@@ -212,6 +228,37 @@ def _ndjson_line(data: dict[str, Any]) -> bytes:
         return (json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
+def access_credentials() -> tuple[str, str] | None:
+    """`(user, password)` for the access gate from the environment, or None when the gate is off."""
+    password = os.environ.get(ACCESS_PASSWORD_ENV, "")
+    if not password:
+        return None
+    user = os.environ.get(ACCESS_USER_ENV, "") or DEFAULT_ACCESS_USER
+    return user, password
+
+
+def basic_auth_ok(header: str | None, user: str, password: str) -> bool:
+    """Whether an `Authorization` header carries Basic credentials equal to `user` and `password`.
+
+    Both parts are always compared, in constant time, so the reply time does not tell which was wrong.
+    """
+    if not header:
+        return False
+    scheme, _, encoded = header.partition(" ")
+    if scheme.lower() != "basic" or not encoded:
+        return False
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return False
+    given_user, colon, given_password = decoded.partition(":")
+    if not colon:
+        return False
+    user_ok = secrets.compare_digest(given_user.encode("utf-8"), user.encode("utf-8"))
+    password_ok = secrets.compare_digest(given_password.encode("utf-8"), password.encode("utf-8"))
+    return user_ok and password_ok
+
+
 def create_app(pipeline: Any, settings: Settings) -> FastAPI:
     """The API around one loaded pipeline (anything with `answer(question)` and `index`)."""
     app = FastAPI(title="Product documentation assistant API", docs_url=None, redoc_url=None, openapi_url=None)
@@ -221,6 +268,25 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
     )
+
+    credentials = access_credentials()
+    if credentials is not None:
+        gate_user, gate_password = credentials
+        logger.info("access gate on: HTTP Basic authentication on every route except %s", ", ".join(sorted(OPEN_PATHS)))
+
+        # Added before the access log, so it runs inside it: a refused request is logged too (status 401).
+        @app.middleware("http")
+        async def _access_gate(request: Request, call_next: Any) -> Any:
+            if request.url.path in OPEN_PATHS or basic_auth_ok(
+                request.headers.get("authorization"), gate_user, gate_password
+            ):
+                return await call_next(request)
+            return Response(
+                status_code=401,
+                content="Authentication required.",
+                media_type="text/plain",
+                headers={"WWW-Authenticate": f'Basic realm="{ACCESS_REALM}", charset="UTF-8"'},
+            )
 
     @app.middleware("http")
     async def _access_log(request: Request, call_next: Any) -> Any:
@@ -399,4 +465,4 @@ def create_app(pipeline: Any, settings: Settings) -> FastAPI:
     return app
 
 
-__all__ = ["STREAM_ROUTE", "UI_STATUS", "AskRequest", "create_app", "find_page_image", "image_url", "ui_index", "with_source_marks"]
+__all__ = ["ACCESS_PASSWORD_ENV", "ACCESS_USER_ENV", "STREAM_ROUTE", "access_credentials", "basic_auth_ok", "UI_STATUS", "AskRequest", "create_app", "find_page_image", "image_url", "ui_index", "with_source_marks"]
