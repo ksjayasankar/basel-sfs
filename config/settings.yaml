@@ -79,6 +79,9 @@ llm:
   retry_attempts: 3                 # extra attempts on 403, 429, 5xx, connection errors and timeouts
   retry_base_delay_s: 1.0           # first backoff delay; doubles per attempt, with jitter
   retry_max_delay_s: 20.0           # upper bound for one backoff delay
+  # Seconds an idle gateway connection stays open for the next call. 5.0 is the HTTP library's default;
+  # questions arrive more than 5 s apart, so with 5.0 every question opens a new connection.
+  keepalive_s: 5.0
 
 # Helper models served by src/model_server (PRD section 8).
 models:
@@ -312,6 +315,9 @@ model_server:
   retry_attempts: 8                 # extra attempts on connection errors, timeouts and 5xx
   retry_base_delay_s: 2.0           # first backoff delay; doubles per attempt
   retry_max_delay_s: 30.0           # upper bound for one backoff delay
+  # Seconds an idle connection stays open for the next request. 5.0 is the HTTP library's default;
+  # a new connection costs about 0.2 s per question (measured 5 December 2026).
+  keepalive_s: 5.0
 
 # HTTP API for the browser UI (PRD section 10, src/sfs_assistant/api.py; started with `sfs serve`).
 serve:

@@ -21,6 +21,7 @@ stage is skipped and no answer is invented.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -30,6 +31,7 @@ from sfs_assistant.answer.generate import answer_question
 from sfs_assistant.answer.schema import AnswerResult
 from sfs_assistant.answer.stream import EventCallback, stage
 from sfs_assistant.config import (
+    DEFAULT_KEEPALIVE_S,
     Handoff,
     Settings,
     load_domain_notes,
@@ -57,6 +59,8 @@ from sfs_assistant.retrieval.search import (
     translate_for_search,
 )
 from sfs_assistant.store import Index
+
+logger = logging.getLogger(__name__)
 
 WARM_UP_TEXT = "warm up"
 
@@ -165,6 +169,13 @@ class Pipeline:
                     max_doc_tokens=settings.retrieval.rerank_max_tokens,
                 ),
             )
+        # With the default idle time the connection would close before the first question anyway.
+        if settings.llm.keepalive_s > DEFAULT_KEEPALIVE_S:
+            assert self._llm_client is not None
+            try:
+                self._llm_client.open_connection()
+            except Exception as error:  # noqa: BLE001 - a warm-up nicety must never stop the pipeline
+                logger.warning("Warm-up could not open a gateway connection (%s); the first question opens it.", type(error).__name__)
 
     def answer(
         self, question: str, *, language_hint: str | None = None, on_event: EventCallback | None = None
