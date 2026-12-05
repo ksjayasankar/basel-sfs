@@ -87,7 +87,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 04:16 on 5 December. Running: stage B of the measuring round (background job of mine, one `sfs eval` at a time, started 04:15, script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB.sh`). The chain of seven runs ended at 04:14 with 0 error rows. No coder is running. No server of mine. On the last code commit (`a83ece6`) 1,254 tests pass.
+Checked at 04:16 on 5 December. Running: stage B of the measuring round (background job of mine, one `sfs eval` at a time, started 04:15, script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB.sh`). The chain of seven runs ended at 04:14 with 0 error rows. No coder is running. Since 04:19 an independent Opus reviewer (read-only, no model calls, deadline 04:55) reads the 14 failures of the default run on the development half and 20 of its passes against the page text, to say why questions fail and whether the pass rules measure the right thing; its report goes to `/private/tmp/claude-501/s/558536090568/scratchpad/analysis/report.md`. It may not open the held-out half or the test set. No server of mine. On the last code commit (`a83ece6`) 1,254 tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
