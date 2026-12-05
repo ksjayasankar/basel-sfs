@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the chain of seven probe runs is running since 02:41 (section "Measuring round"; progress in `/private/tmp/claude-501/s/558536090568/scratchpad/harness/chain.tsv`, about 95 minutes). While it runs, nothing under `src/` or `config/` is edited. When it ends: read each run against its rule with `/private/tmp/claude-501/s/558536090568/scratchpad/harness/judge.py`, build the candidate, run it on the held-out half, then the guards, then defaults and documents. Open with the owner: the re-ranker (options a, b, c in `docs/decisions.md`; new fact: the challenge scores the response time on the final question set, and those times come from the batch run); whether the teammates want the report draft in `docs/technical_report_draft.md`.
+**Next action:** stage B of the measuring round is running since 04:15 (section "Measuring round: development half read"; progress in `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB.tsv`, last line `done`, expected about 05:15). While it runs, nothing under `src/` or `config/` is edited. When it ends: read the guards with `/private/tmp/claude-501/s/558536090568/scratchpad/harness/guards.py`, the held-out half with `judge.py DEFAULT RUN candidate --target compare` (totals only), rule R with `repairs_offline.py 20261205-040108-probes-held --quiet`; then set the accepted defaults in `config/settings.yaml`, log every decision, redraw `flow.md`. Open with the owner: the re-ranker, (b) small one everywhere or (c) 4B everywhere (the challenge scores the response time on the final question set, and those times come from the batch run, so "small one only in the chat" no longer helps); whether the teammates want the report draft in `docs/technical_report_draft.md`.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -87,7 +87,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 02:42 on 5 December. Checked again at 02:49. Running: the measuring chain (background job of mine, one `sfs eval` at a time, started 02:41). The report writer has finished. No server of mine. On the last commit (`a83ece6`) 1,254 tests pass.
+Checked at 04:16 on 5 December. Running: stage B of the measuring round (background job of mine, one `sfs eval` at a time, started 04:15, script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB.sh`). The chain of seven runs ended at 04:14 with 0 error rows. No coder is running. No server of mine. On the last code commit (`a83ece6`) 1,254 tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -332,6 +332,40 @@ A change that fails rule D is rejected in that form. It is not run again.
 **Accepted changes become defaults** in `config/settings.yaml`, one line each, and the full run on the chosen defaults follows. That is covered by the owner's "make the harness better"; the re-ranker is not, and stays as it is until the owner says.
 
 **The third slice** promised at 01:49 (one final read on questions nobody looked at): the lookup check with seed 3 is kept unread for the final run. A third slice of probes would need a seed option on the command; open, and only worth building if the round accepts a prompt change.
+
+### Measuring round: development half read (04:14 to 04:16)
+
+The chain ended at 04:14: seven runs, 120 questions each, 0 error rows, no run repeated.
+
+| Run | Flags | Folder | Passed of 120 |
+|---|---|---|---|
+| 1 | none | `20261205-024118-probes` | 106 |
+| 2 | `answer.reasoning_style=parts` | `20261205-025436-probes` | 106 |
+| 3 | `answer.extras_wording=general` | `20261205-030753-probes` | 105 |
+| 4 | `answer.evidence_position=after_context` | `20261205-032105-probes` | 103 |
+| 5 | `answer.closing_reminder=true` | `20261205-033425-probes` | 103 |
+| 6 | `answer.synthesis_rule=true` | `20261205-034742-probes` | 109 |
+| 7 | none, held-out half | `20261205-040108-probes-held` | not read yet (it is read once, together with the candidate) |
+
+**Noise, measured again.** Run 1 against `20261205-020800-probes` on the frozen 100 questions: 2 gained, 2 lost, total 0; no family moved by more than 1. The comparison family against its own default run `20261205-022844-probes`: 13 of 20 twice, no question changed side. No limit is widened.
+
+**Rule D, net per family against run 1** (gained minus lost):
+
+| Change | refusal | unknown | vague | two facts | answerable | compare | total | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| `parts` | +1 | 0 | **-5** | +2 | 0 | +2 | 0 | **Fails** (vague: 17 to 12; it answers where it should ask back). Not run again |
+| `general` | 0 | 0 | 0 | +1 | -1 | -1 | -1 | Passes on "no harm". No gain; it is in because it replaces examples taken from training questions |
+| evidence after the context | -1 | 0 | 0 | **-2** | 0 | 0 | **-3** | **Fails** |
+| closing reminder | 0 | 0 | -1 | -1 | -1 | 0 | **-3** | **Fails**. Internal ids in 12 of 120 answers against 5 at the default |
+| `synthesis_rule` | +1 | 0 | -1 | 0 | 0 | **+3** | +3 | **Passes** (needs +2 in compare; 13 to 16, 3 gained, 0 lost) |
+
+**The nine code checks on these runs** (`python -m sfs_assistant.eval.invariants`): no answer without a cited page, no refusal without its pointer, no cited page outside the context, no empty answer and no wrong language in any run. Number on no cited page: 3, 2, 1, 2, 1, 3 answers (runs 1 to 6). One reply of run 6 (a refusal about a customer account) names a web address that is on a context page but not in `config/handoffs.yaml`; the default did not do that in three runs.
+
+**Candidate** (two prompt changes passed, so it is run once on the development half): `answer.extras_wording=general,answer.synthesis_rule=true,answer.repair_short_ids=true,answer.clarify_codes=strip`. If that run fails "no harm", the candidate shrinks to `synthesis_rule` plus the two repairs (the script decides this by the printed verdict of `judge.py`; file `stageB_pick.txt`).
+
+**Guard "no check worse than on the default": margin written at 04:16, before the first candidate run ended.** Three default runs on the same 100 questions gave 1, 1, 3 (check 2, internal id), 6, 9, 8 (check 3, ask-back names a code), 2, 3, 3 (check 4, number on no cited page) and 0 for every other check. A check counts as worse when the candidate lies above the default on the same questions by more than 2 (check 2), 3 (check 3), 1 (check 4), or at all (every other check). The margin comes from default runs only. Checks 2 and 3 are bound more tightly by rule R anyway.
+
+**Stage B** (started 04:15, one run at a time, a run with error rows is repeated once): candidate on `probes`; then with the final candidate `train`, `extra`, `lookup` with seed 2 (default, then candidate), `probes-held`; last the small re-ranker at 512 tokens on `probes`, a measurement for the owner's re-ranker decision and nothing else.
 
 ### Wave 2, as first planned at 01:49 (kept for the record)
 
