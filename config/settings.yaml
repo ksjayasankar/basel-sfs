@@ -124,7 +124,7 @@ retrieval:
   # re-ranker score among the guaranteed and fill pages. 0 = off. Between 0 and 1. Does nothing without
   # re-ranker scores (use_rerank=false); the trace says so and lists the pages it left out.
   fill_min_score_ratio: 0
-  rerank_max_tokens: 1024          # each page is truncated to this many tokens for re-ranking
+  rerank_max_tokens: 512           # each page is truncated to this many tokens for re-ranking (1024 until 5 Dec, with the 4B)
   # Small bonuses added to the re-ranker score (PRD 9.3). Initial values, tuned in M7.
   # bonus = doc_type_priority_weight * priority / (highest priority in the index)
   #       + newest_date_bonus if the document has the newest date among at least two dated documents of its
@@ -195,7 +195,9 @@ features:
   use_bm25: true
   use_image_vectors: false
   use_rerank: true
-  reranker: Qwen/Qwen3-Reranker-4B
+  # Owner's decision of 5 Dec: the small re-ranker everywhere (about 6 s per answer on the GPU instead of about 13).
+  # The 4B stays reachable: --flags reranker=Qwen/Qwen3-Reranker-4B,retrieval.rerank_max_tokens=1024
+  reranker: Qwen/Qwen3-Reranker-0.6B
   context_pages: 8
   translate_query: false
   vision_at_answer: false

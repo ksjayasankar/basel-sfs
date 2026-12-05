@@ -130,7 +130,7 @@ def test_shipped_settings_hold_prd_defaults(fake_env: None) -> None:
     r = settings.retrieval
     assert (r.product_pool_size, r.number_pool_size, r.broad_pool_size, r.rrf_k) == (15, 10, 30, 60)
     assert (r.product_guarantee, r.number_guarantee, r.max_products) == (3, 2, 4)
-    assert (r.context_max_tokens, r.small_document_pages, r.rerank_max_tokens) == (12000, 6, 1024)
+    assert (r.context_max_tokens, r.small_document_pages, r.rerank_max_tokens) == (12000, 6, 512)
     assert settings.features.context_pages == 8
     assert settings.models.embedding_dim == 768
     assert settings.label_model() == "apertus-test"
