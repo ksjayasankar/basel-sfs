@@ -1,9 +1,9 @@
-# Technical report — FixFinder (SFS Product Knowledge Assistant), `team name`
+# Technical report — FixFinder (SFS Product Knowledge Assistant), Saarlanders
 
 - **Challenge partner:** SFS
 - **Challenge:** SFS Product Knowledge Assistant - Trusted answers from technical product documentation
 - **Event:** On-site Basel
-- **Team:** `team name` — `member`, `member`, `member`
+- **Team:** Saarlanders — Jayasankar KS, Jesmilan Jesu, Jagalaxmy Moorthy, Srivarshini Rajendran
 - **Demo:** `link to video`
 
 ## 1. Summary
@@ -115,7 +115,7 @@ Results: on the 10 training questions of SFS the status is right for 9, with 23 
 
 - **What:** the SFS dataset of 819 files (PDF, Word, Excel, PowerPoint, video transcripts) from the event's download link; personal and commercial data were blacked out by SFS. 651 files were parsed, 167 skipped by folder rules, 1 was a duplicate. Plus the practice questions that came with the challenge.
 - **Conditions:** use for Hack Apertus only; no documents, extracted text or embeddings in the repository; all copies deleted after the event.
-- **How we keep to it:** git ignores the whole data folder (documents, text, page images, index, evaluation runs) and the file with the access keys. Page text leaves the laptop only to the Apertus endpoint and to our private model server. After the event the copies are deleted and the rented GPU is shut down.
+- **How we keep to it:** git ignores the whole data folder (documents, text, page images, index, evaluation runs) and the file with the access keys. Page text leaves the laptop only to the Apertus endpoint and to our private model server. For the hosted demo the index (page text and vectors, no page images) is stored in a private repository at Hugging Face. After the event all copies are deleted and the rented GPUs are shut down.
 - **Personal data, human subjects:** none.
 
 ## 6. Limitations
@@ -147,13 +147,15 @@ uv run sfs eval --set train                         # also: extra, lookup, probe
 uv run pytest -q                                    # unit tests, no services needed
 ```
 
-On that clone the model server was ready in 20 s and the first cited answer came in 14.4 s. With a GPU for the helper models an answer takes about 6 s. `README.md` has the details.
+On that clone the model server was ready in 20 s and the first cited answer came in 14.4 s. With a GPU for the helper models an answer takes about 6 s. `scripts/run_local.sh` runs these steps in one command, and `uv run sfs doctor` checks the setup and names what is missing. `README.md` has the details.
+
+**Hosted demo.** For the evaluation the same code runs behind a password on a rented GPU (one container with assistant, UI and helper models; `docs/hosting.md`). Address and password are part of the submission, not of the repository.
 
 **Build time.** Parsing the 819 files: 11 minutes on the laptop. Embedding all pages: about 4 minutes on the A10G.
 
 **Seeds and runs.** Lookup seeds 1 to 3; probe seed 20261205; temperature 0 for answers and judge. Every evaluation run is saved with its configuration.
 
-**Code.** Version 1 is the git tag `v1-frozen`; version 2 is the head of the repository. The setting `answer.evidence_conflict_rows: all` gives version 1's behaviour. 1,317 Python tests and 146 UI tests pass.
+**Code.** Version 1 is the git tag `v1-frozen`; version 2 is the head of the repository. The setting `answer.evidence_conflict_rows: all` gives version 1's behaviour. 1,355 Python tests and 146 UI tests pass.
 
 **Disclosure.** Code and documents were written with AI coding assistants (Claude Fable 5.2 as orchestrator, Claude Opus as coders, Claude Sonnet for installing tools). They are not part of the running system, which calls only the models named in section 3. An early version of the browser UI (`src/ui/`) held canned demo answers as a frontend aid; they were used for no demo and no score, and the shipped UI (`src/ui-react/`) has no mock mode.
 
