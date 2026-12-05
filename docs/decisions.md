@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** (12:12) the owner makes the repository public (the session was not allowed to), gives the video link for the report's Demo field and the deck's demo area, and exports the deck as PDF. Submit 14:20: repository address, `Saarlanders_Report.pdf`, video address, deck PDF, demo address with login. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
+**Next action:** (12:32) the owner: run the final question list of SFS through `uv run sfs batch FILE --out answers.xlsx` when the mentor hands it out and give the Excel file back; make the repository public; give the video link; export the deck; restart the app on the laptop so it runs version 2; rehearse with the run sheet. Submit 14:20, pitch from 15:00 (7 minutes plus 2 for questions). After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
 
 **State:** (12:12, 5 Dec) v2 is the submission. Pushed with full history to the team's repository on GitHub (created from the event's template; still private). The hosted demo runs and was checked from outside and in a browser. Report and deck carry the team's names. 1,355 Python tests pass.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Pitch preparation (5 Dec, 12:32)
+
+1. The owner asked for help with the pitch. Made: a run sheet as a private page in the owner's account (a 7-minute script cut to end at 6:40, a demo plan, answers to 14 likely questions, lines to avoid, a list of things to do before 15:00, a rehearsal timer). Its numbers are the report's. The deck was not changed.
+2. Demo plan: the app on the laptop (it shows the page picture), first answer asked before going on stage, two questions typed live, the video as fallback after 15 seconds without an answer. Reason: one live answer takes 6 to 10 seconds and the demo has 85.
+3. The four demo inputs were asked on the hosted version between 12:26 and 12:31: answer with the product sheet's page, "not documented" for a price, a question back for a vague question, and the answer after its follow-up. The follow-up to the sleeve question of slide 4 stays out of the demo: it fails in both versions (see the section on the follow-up scene).
+4. Found while reading the deck against the report, told to the owner, not changed by me: slides 5 and 6 name CSCS as the place of the Apertus endpoint, which the report says we did not verify; a speaker note on slide 4 says the app shows a "prototype, verify" line, which the app no longer has; a speaker note on slide 5 says only Apertus is called outside, while run-time calls go to two addresses.
+5. The batch command for the final question list of SFS was run on two own questions from the main folder: the Excel file holds answer, sources, status, confidence and response time; 6.1 and 5.7 seconds.
 
 ## Hosted demo checked from outside (5 Dec, 12:12)
 
