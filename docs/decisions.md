@@ -6,6 +6,12 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Held-out pair read once: the candidate passes rule H (5 Dec, 07:57)
+
+1. Rule H passes: default 104 of 120, candidate 107; comparisons 12 to 15 (gain 3, loss 0); the other five families unchanged; no error rows. Reason it counts: read once, totals only, both runs on the same (local) server.
+2. The candidate (synthesis rule plus the two repairs) is not a default yet. Reason: its guards are still running, and a candidate whose guards did not run is not made default.
+3. The held-out half is not read again for this candidate. Reason: a rule that was read is final.
+
 ## Architecture slide; GPU Space handed to a separate reviewer (5 Dec, 07:53)
 
 1. The deck gets an animated architecture slide as slide 6. Reason: the owner asked for it.
