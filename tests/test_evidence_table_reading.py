@@ -112,8 +112,12 @@ def test_strict_fill_flags_a_shifted_header_over_article_numbers() -> None:
     # No header cell names the number column, so only the strict reading treats it as a product table.
     assert find([doc(1, SHIFTED)], [("QS2.2", "70", "QS-2,2×70")], strict=False)[0].unfilled == ()
     rows = find([doc(1, SHIFTED)], [("QS2.2", "70", "QS-2,2×70")], strict=True)
-    assert rows[0].unfilled == (("PU no.", "numbers"),)
-    assert "parsed header is shifted" in render_evidence(rows, ["D1"])
+    assert rows[0].unfilled == (("Material", "slid"), ("PU no.", "numbers"))
+    assert rows[0].cells[2] == f"700 {FILLED_MARK}"
+    assert "| pack unit (parsed header: 'Material') |" in render_evidence(rows, ["D1"])
+    block = render_evidence(rows, ["D1"])
+    assert "parsed header is shifted" in block
+    assert "| article number (parsed header: 'PU no.') |" in block
 
 
 def test_strict_fill_columns_direct() -> None:
@@ -200,3 +204,10 @@ def test_settings_default_off_and_switchable_with_flags() -> None:
     assert on.answer.evidence_fill_strict is True
     assert on.answer.evidence_conflict_rows == "one_per_doc"
     assert on.answer.single_size_as_sized is True
+
+
+def test_slid_header_is_not_assumed_when_the_left_column_holds_two_values() -> None:
+    table = SHIFTED.replace("| 700 |", "| 700 9 |")
+    rows = find([doc(1, table)], [("QS2.2", "70", "QS-2,2×70")], strict=True)
+    assert rows[0].unfilled == (("PU no.", "numbers"),)
+    assert rows[0].cells[2] == ""

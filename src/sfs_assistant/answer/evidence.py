@@ -93,8 +93,8 @@ class EvidenceRow:
     page: int
     header: tuple[str, ...]
     cells: tuple[str, ...]  # with filled cells already marked
-    # Strict filling only: pack unit columns left unfilled because the parsed table merged or shifted
-    # them, as (header cell, reason) with reason "merged" or "numbers".
+    # Strict filling only: pack unit columns of a merged or shifted parsed table, as (header cell, reason):
+    # "merged" or "numbers" (left unfilled), "slid" (the pack unit column under a slid header, filled).
     unfilled: tuple[tuple[str, str], ...] = ()
 
 
@@ -280,7 +280,9 @@ def strict_fill_columns(
 
     A column is safe when its header cell is exactly a fill header, no body cell holds more than one
     value ("merged") and no body cell is an article number ("numbers"). A column whose header names a
-    fill header among other words fails as "merged" unless its cells are article numbers.
+    fill header among other words fails as "merged" unless its cells are article numbers. When a
+    "numbers" column's left neighbour holds plain small numbers only, the header slid one column: that
+    neighbour is the pack unit column, filled and reported as "slid".
     """
     wanted = {name.casefold() for name in fill_headers}
     safe: set[int] = set()
@@ -293,6 +295,17 @@ def strict_fill_columns(
             unsafe[column] = "merged"
         else:
             safe.add(column)
+    # Header slid one column: the pack unit word stands over the article numbers. Its left neighbour is
+    # read as the pack unit column ("slid") when that column is no fill column itself and every filled
+    # cell is one plain number that is not an article number.
+    for column in [c for c, reason in unsafe.items() if reason == "numbers"]:
+        left = column - 1
+        if left < 1 or left in unsafe or left in safe:
+            continue
+        cells = [_bare(row[left]) for row in body if left < len(row) and row[left].strip()]
+        if cells and all(cell.isdigit() and not _NUMBER_CELL.match(cell) for cell in cells):
+            unsafe[left] = "slid"
+            safe.add(left)
     return safe, unsafe
 
 
@@ -517,13 +530,36 @@ _UNFILLED_REASONS = {
 }
 
 
+def shown_header(row: EvidenceRow) -> tuple[str, ...]:
+    """The row's header; a pack unit header cell over article numbers is renamed to say what it holds."""
+    shifted = {name for name, reason in row.unfilled if reason == "numbers"}
+    slid = {name for name, reason in row.unfilled if reason == "slid"}
+    return tuple(
+        f"article number (parsed header: '{cell}')"
+        if cell in shifted
+        else f"pack unit (parsed header: '{cell}')"
+        if cell in slid
+        else cell
+        for cell in row.header
+    )
+
+
 def table_check_lines(row: EvidenceRow) -> list[str]:
     """One line per pack unit column of the row's table that strict filling left unfilled."""
-    return [
-        f"Table check: column '{name}': {_UNFILLED_REASONS[reason]}. Its empty cells are not filled here; "
-        "read this value from the page text with care."
-        for name, reason in row.unfilled
-    ]
+    lines = []
+    for name, reason in row.unfilled:
+        if reason == "slid":
+            lines.append(
+                f"Table check: column '{name}': the parsed header slid one column, so the pack unit label stands "
+                "over the article numbers to its right; this column's values are the pack unit, empty cells "
+                "filled from above."
+            )
+        else:
+            lines.append(
+                f"Table check: column '{name}': {_UNFILLED_REASONS[reason]}. Its empty cells are not filled "
+                "here; read this value from the page text with care."
+            )
+    return lines
 
 
 def render_evidence(
@@ -563,7 +599,7 @@ def render_evidence(
                 lines.append(f"Different article number for {entry.display} in other documents: {others}.")
     for row in rows:
         lines.append(f'<row doc="{short_ids[row.doc_index]}" page="{row.page}">')
-        lines.append(_row(row.header))
+        lines.append(_row(shown_header(row)))
         lines.append(_row(row.cells))
         lines.append("</row>")
         lines.extend(table_check_lines(row))
@@ -582,6 +618,7 @@ __all__ = [
     "unknown_code_lines",
     "strict_fill_columns",
     "table_check_lines",
+    "shown_header",
     "build_evidence",
     "registry_entries",
     "sizes_apart",
