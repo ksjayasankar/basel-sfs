@@ -1,10 +1,20 @@
 # Decisions
 
-**Next action:** nothing needed from you now. The confirming run missed the rule on one line, so the default stayed. A follow-up measurement runs (about 8 minutes); then I bring you one recommendation to say yes or no to.
+**Next action:** nothing needed from you now. When the follow-up measurement ends (about 5 minutes) I record it and start the harness round with different subagents.
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Harness engineering: how it will be run (5 Dec, 01:36)
+
+1. The round starts after the follow-up measurement. Reason: the owner's words: "After this ends, launch different subagents to make the harness better. lets do harness engineering."
+2. "Harness" is read as everything around the one model call (context, prompt, schema, checks, retries) plus the measuring side. Reason: that is where the system can still improve; the model and the documents are fixed. This reading is mine.
+3. The measuring base is widened first, with new rule-made questions split into a development half and a held-out half. Reason: the owner's words "shouldnt overfit on anything"; the 30 questions we have were looked at all day.
+4. Every change names a failure class, sits behind a setting, and is accepted only by a rule written before its run, on the held-out half. Reason: the same.
+5. The 5 test questions decide nothing and are opened by nobody. Reason: PRD hard rule.
+
+The full protocol (8 points) is in `state.md` under "Harness engineering".
 
 ## Confirming run: rule not met, default unchanged (5 Dec, 01:30)
 

@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the confirming run did not meet the rule (must-have facts 19 of 28, at least 22 needed), so no default was changed. A follow-up measurement is running (started 01:30, about 8 minutes; `/private/tmp/claude-501/s/558536090568/scratchpad/confirm/run_followup.sh`): the same candidate once more on the training set, and the speed part alone (small re-ranker at 512 tokens, no pinned page) on train, extra and lookup, read against the same seven thresholds. Whatever it shows, a change of default now needs the owner's word: their go-ahead covered the combination only.
+**Next action:** (1) read the follow-up measurement when it ends (started 01:30) and record it; no default changes without the owner's word. (2) Then start the harness engineering round the owner asked for at about 01:34 (section "Harness engineering" below): different Opus subagents, the protocol against overfitting fixed before any change, every decision logged in `docs/decisions.md`.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -84,6 +84,27 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 Checked at 01:30 on 5 December. One job runs: **the follow-up measurement** to the confirming run (eval runs, one at a time, in the background). No coder, no server of mine. 998 Python tests and 146 UI tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
+
+## Harness engineering (asked for by the owner, 5 December, about 01:34)
+
+The owner's words: "update state and decisions. After this ends, launch different subagents to make the harness better. lets do harness engineering. Again shouldnt overfit on anything and log all the decisions."
+
+"This" is the follow-up measurement to the confirming run. Status at 01:36: not started; it starts when that measurement has ended and is recorded.
+
+**My reading of "harness" (mine, not the owner's words):** everything around the one Apertus call. What goes in: which pages reach the context, their order and format, the prompt, the answer schema. What happens to what comes out: citation check, number check, retries, refusal and ask-back rules. And the measuring side that says whether a change helped: `sfs eval`, the sets, the judge. The model itself and the documents are not the harness.
+
+**Protocol against overfitting (mine, fixed at 01:36, before any harness change):**
+
+1. **A change names a failure class, not a question.** Every change states the general mechanism it fixes ("the answer leaves out conditions that stand next to the cited value") and why it should hold for questions nobody has seen. A change argued from one question's wording is not built.
+2. **Nothing from a practice set enters prompt, code or settings:** no question text, no expected answer, no product code, article number, page or file name. Examples inside a prompt are invented and generic.
+3. **The measuring base is widened before the harness is changed.** 10 training questions, 10 extra questions and 80 lookups have been looked at all day; a decision made on them is a decision made on noise and on memory. New check questions are made by rule from the index (not picked for known failures), with a fixed seed, and frozen before the first change.
+4. **Two halves.** A development half that coders may look at question by question, and a held-out half of which only totals are read, and only by me when accepting or rejecting. A change that helps the development half and not the held-out half is rejected.
+5. **The 5 test questions stay untouched** until the one final measurement for the submission. Nobody opens them; they decide nothing.
+6. **One change at a time, behind a setting, default off** until accepted. Compared with the current default measured in the same hour, at least two runs each, with the pass rule written down before the run.
+7. **A failed rule is final for that change in that form.** No retries until it passes.
+8. **Bounded:** every coder has a deadline and a fixed number of measurement rounds; one eval job at a time on the model server.
+
+Every decision of the round goes into `docs/decisions.md` with its reason, also the rejected ones.
 
 ## Confirming run: small re-ranker at 512 tokens plus pinned overview page (5 December, started 01:19)
 
@@ -536,4 +557,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** read the follow-up measurement when it ends, then bring the result and one recommendation to the owner. About 8 minutes.
+**Next:** read the follow-up measurement when it ends; then start the harness round. About 5 minutes until the measurement ends.
