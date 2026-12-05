@@ -172,6 +172,39 @@ def test_flag_overrides_coerce_types_and_leave_original_alone() -> None:
     assert settings.features.context_pages == 8
 
 
+def test_context_order_and_fill_floor_defaults_and_flags() -> None:
+    settings = load_settings(load_env_file=False)
+    # Shipped defaults are the behaviour from before the settings existed.
+    assert settings.retrieval.context_order == "best_first"
+    assert settings.retrieval.fill_min_score_ratio == 0
+    changed = settings.with_overrides("retrieval.context_order=best_last,retrieval.fill_min_score_ratio=0.25")
+    assert changed.retrieval.context_order == "best_last"
+    assert changed.retrieval.fill_min_score_ratio == 0.25
+    assert settings.with_overrides("retrieval.fill_min_score_ratio=1").retrieval.fill_min_score_ratio == 1
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        ("retrieval.context_order=best_middle", r"retrieval\.context_order"),
+        ("retrieval.fill_min_score_ratio=1.01", r"retrieval\.fill_min_score_ratio"),
+        ("retrieval.fill_min_score_ratio=-0.5", r"retrieval\.fill_min_score_ratio"),
+    ],
+)
+def test_bad_context_order_or_floor_is_rejected(spec: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_settings(load_env_file=False).with_overrides(spec)
+
+
+def test_context_order_and_fill_floor_are_required_in_settings_file(isolated_config: Path) -> None:
+    path = isolated_config / "settings.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    del data["retrieval"]["fill_min_score_ratio"]
+    _write_yaml(path, data)
+    with pytest.raises(ConfigError, match=r"retrieval\.fill_min_score_ratio"):
+        load_settings(load_env_file=False)
+
+
 def test_flag_override_null_clears_optional_value(isolated_config: Path) -> None:
     _edit_settings(isolated_config, "llm", "vision_model", "apertus-v1-5-8b")
     settings = load_settings(load_env_file=False)

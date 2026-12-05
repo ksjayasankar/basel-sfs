@@ -7,10 +7,16 @@ from collections.abc import Sequence
 
 import pytest
 
-from sfs_assistant.config import Settings
+from sfs_assistant.answer.generate import evidence_for
+from sfs_assistant.answer.prompt import build_messages
+from sfs_assistant.answer.schema import UsedPage
+from sfs_assistant.answer.verify import documents_by_short_id, resolve_used_pages
+from sfs_assistant.config import ConfigError, Settings
 from sfs_assistant.retrieval.context import (
+    Selection,
     build_documents,
     build_trace,
+    document_order,
     estimate_tokens,
     retrieved_pages,
     select_pages,
@@ -402,3 +408,334 @@ def test_an_own_page_does_not_take_the_place_of_a_fill(synthetic: SyntheticIndex
     settings = make_settings("context_pages=2,retrieval.small_document_pages=0")
     selection = select_pages(pools, s.index, settings)
     assert [(i.row, i.reason) for i in selection.pages] == [(own_page, "own"), (fills[0], "fill"), (fills[1], "fill")]
+
+
+# --------------------------------------------------------------------------- context order and fill floor
+#
+# The two settings `retrieval.context_order` and `retrieval.fill_min_score_ratio`. The default of both
+# must leave the context exactly as it was before they existed: the expected values of the first two
+# tests were produced by the code before the settings were added.
+
+def falling_scores(s: SyntheticIndex) -> dict[int, float]:
+    """Re-ranker scores that fall with the row number, so every page has its own score."""
+    return {page.row: 0.9 - 0.03 * page.row for page in s.index.pages}
+
+
+def run_context(s: SyntheticIndex, question: str, flags: str, scores: dict[int, float] | None):
+    """Search, re-rank (scripted), select and render, as the pipeline does; returns the pieces."""
+    settings = make_settings(flags)
+    info = info_for(question, s, settings)
+    pools = search_pools(info, QUERY, s.index, settings)
+    if scores is not None:
+        rerank_pools(pools, info.question, s.index, FakeModelClient(s.index, scores), settings, {})  # type: ignore[arg-type]
+    selection = select_pages(pools, s.index, settings)
+    documents = build_documents(selection, s.index)
+    products = [(p.key, p.variant, p.surface) for p in info.products]
+    evidence = evidence_for(question, documents, settings, numbers=info.numbers, products=products)
+    messages, id_map = build_messages(question, info.language, documents, handoffs=[], domain_notes="", evidence=evidence)
+    return selection, documents, messages[1]["content"], id_map, build_trace(info, pools, selection, s.index)
+
+
+GOLDEN_NUMBER_MESSAGE = (
+    '<evidence>\n<row doc="D1" page="2">\n| AB-6,1×35 | 35 | 2154925 |\n| AB-6,1×300 | 300 | 2156413 |\n</row>\n'
+    "</evidence>\n\n<context>\n"
+    '<document id="D1" title="Product Sheet AB-6,1" type="product_sheet" version="V3.01" date="2025-01-01" language="en">\n'
+    '  <page num="1">AB-6,1 fastener for steel decks. Overview.</page>\n'
+    '  <page num="2">Product range\n| AB-6,1×35 | 35 | 2154925 |\n| AB-6,1×300 | 300 | 2156413 |</page>\n'
+    '  <page num="3">Installation notes for the fastener.</page>\n</document>\n'
+    '<document id="D2" title="Katalog 2025" type="catalogue" date="2025" language="de">\n'
+    '  <page num="3">AB-6,1 Materialnummer 2156413 und 2156413 im Katalog</page>\n</document>\n'
+    '<document id="D3" title="Product Sheet CD-48" type="product_sheet" date="2024" language="en">\n'
+    '  <page num="1">CD-48 sleeve range overview.</page>\n  <page num="2">CD-48 approvals and tests.</page>\n'
+    "</document>\n</context>\n\nAnswer language: English (en)\n\nQuestion: Which product is 2156413?"
+)
+
+GOLDEN_PINNED_CONTEXT = (
+    "<context>\n"
+    '<document id="D1" title="FR Info 2019 AB-6,1" type="fr_info" date="2019-05-01" language="en">\n'
+    '  <page num="1">Old statement about AB-6,1 and article 2156413.</page>\n</document>\n'
+    '<document id="D2" title="FR Info 2023 AB-6,1" type="fr_info" date="2023-02-01" language="en">\n'
+    '  <page num="1">New statement about AB-6,1.</page>\n</document>\n'
+    '<document id="D3" title="Product Sheet AB-6,1" type="product_sheet" version="V3.01" date="2025-01-01" language="en">\n'
+    '  <page num="1">AB-6,1 fastener for steel decks. Overview.</page>\n</document>\n'
+    "</context>\n\nAnswer language: English (en)\n\nQuestion: How long is the AB-6,1?"
+)
+
+PINNED_CAP_FLAGS = "context_pages=5,retrieval.pinned_doc_types=fr_info,retrieval.context_max_tokens=60"
+
+
+def test_shipped_defaults_are_todays_behaviour() -> None:
+    r = make_settings().retrieval
+    assert (r.context_order, r.fill_min_score_ratio) == ("best_first", 0)
+
+
+@pytest.mark.parametrize("flags", ["", "retrieval.context_order=best_first,retrieval.fill_min_score_ratio=0"])
+def test_default_context_is_byte_for_byte_as_before(synthetic: SyntheticIndex, flags: str) -> None:
+    s = synthetic
+    selection, _, message, id_map, trace = run_context(
+        s, "Which product is 2156413?", ",".join(filter(None, ["context_pages=6", flags])), falling_scores(s)
+    )
+    assert [(i.row, i.reason, i.pool) for i in selection.pages] == [
+        (s.row("sheet_ab", 2), "registry", "number:2156413"),
+        (s.row("catalogue", 3), "guarantee", "number:2156413"),
+        (s.row("sheet_ab", 1), "fill", "broad"),
+        (s.row("sheet_ab", 3), "fill", "broad"),
+        (s.row("sheet_cd", 1), "fill", "broad"),
+        (s.row("sheet_cd", 2), "fill", "broad"),
+    ]
+    assert selection.dropped == [] and selection.estimated_tokens == 99
+    assert message == GOLDEN_NUMBER_MESSAGE
+    assert id_map == {"D1": s.doc("sheet_ab"), "D2": s.doc("catalogue"), "D3": s.doc("sheet_cd")}
+    assert trace.context_order == "best_first" and trace.document_order == list(id_map.values())
+    assert trace.fill_floor.status == "off" and trace.fill_floor.dropped == []
+
+    pinned, _, message, id_map, _ = run_context(
+        s, "How long is the AB-6,1?", ",".join(filter(None, [PINNED_CAP_FLAGS, flags])), falling_scores(s)
+    )
+    assert [(i.row, i.reason) for i in pinned.pages] == [
+        (s.row("fr_old", 1), "pinned"), (s.row("fr_new", 1), "pinned"), (s.row("sheet_ab", 1), "own")
+    ]  # fmt: skip
+    assert [(i.row, i.reason) for i in pinned.dropped] == [
+        (s.row("catalogue", 1), "fill"), (s.row("sheet_cd", 2), "fill"), (s.row("sheet_cd", 1), "fill"),
+        (s.row("sheet_ab", 3), "guarantee"), (s.row("sheet_ab", 2), "guarantee"),
+    ]  # fmt: skip
+    assert pinned.estimated_tokens == 44
+    assert message == GOLDEN_PINNED_CONTEXT
+    assert id_map == {"D1": s.doc("fr_old"), "D2": s.doc("fr_new"), "D3": s.doc("sheet_ab")}
+
+
+def test_best_last_reverses_the_documents_and_keeps_reading_order(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    first, docs_first, _, ids_first, _ = run_context(s, "Which product is 2156413?", "context_pages=6", falling_scores(s))
+    last, docs_last, message, ids_last, trace = run_context(
+        s, "Which product is 2156413?", "context_pages=6,retrieval.context_order=best_last", falling_scores(s)
+    )
+    # Which pages are selected, and their trace, does not depend on the order.
+    assert last.pages == first.pages and last.dropped == first.dropped
+    assert last.estimated_tokens == first.estimated_tokens
+    assert [d.doc_id for d in docs_last] == [d.doc_id for d in reversed(docs_first)]
+    assert [d.doc_id for d in docs_last] == [s.doc("sheet_cd"), s.doc("catalogue"), s.doc("sheet_ab")]
+    for document in docs_last:  # pages inside a document in reading order
+        assert [(p.page, p.part) for p in document.pages] == sorted((p.page, p.part) for p in document.pages)
+    assert [p.page for p in docs_last[-1].pages] == [1, 2, 3]
+    # The best ranked document is the last before the question.
+    assert message.index('title="Product Sheet AB-6,1"') > message.index('title="Katalog 2025"')
+    assert message.endswith("</document>\n</context>\n\nAnswer language: English (en)\n\nQuestion: Which product is 2156413?")
+    assert ids_last == {"D1": s.doc("sheet_cd"), "D2": s.doc("catalogue"), "D3": s.doc("sheet_ab")}
+    assert trace.context_order == "best_last" and trace.document_order == list(ids_last.values())
+    assert [c.row for c in trace.context] == [i.row for i in first.pages]  # the trace keeps selection order
+    assert ids_first != ids_last
+
+
+def test_best_last_keeps_pinned_documents_first(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    flags = f"context_pages=3,{NO_SMALL_DOCS},retrieval.pinned_doc_types=fr_info"
+    product = pool("product", "AB6.1", 1, [s.row("sheet_ab", 2)], scores=[0.9])
+    broad = pool("broad", None, 0, [s.row("catalogue", 1), s.row("manual", 1)], scores=[0.8, 0.7])
+    first = build_documents(select_pages([product, broad], s.index, make_settings(flags)), s.index)
+    selection = select_pages([product, broad], s.index, make_settings(f"{flags},retrieval.context_order=best_last"))
+    last = build_documents(selection, s.index)
+    names = {s.doc(n): n for n in ("fr_old", "fr_new", "sheet_ab", "catalogue", "manual")}
+    assert [names[d.doc_id] for d in first] == ["fr_old", "fr_new", "sheet_ab", "catalogue", "manual"]
+    assert [names[d.doc_id] for d in last] == ["fr_old", "fr_new", "manual", "catalogue", "sheet_ab"]
+    assert document_order(selection, s.index) == [d.doc_id for d in last]
+
+
+def test_ids_evidence_and_citation_check_agree_in_both_orders(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    for order in ("best_first", "best_last"):
+        _, documents, message, id_map, _ = run_context(
+            s, "Which product is 2156413?", f"context_pages=6,retrieval.context_order={order}", falling_scores(s)
+        )
+        by_id = documents_by_short_id(documents)
+        assert {sid: d.doc_id for sid, d in by_id.items()} == id_map
+        for sid, doc_id in id_map.items():  # the id in the context XML names the same document
+            assert f'<document id="{sid}" title="{s.index.docs[doc_id].title}"' in message
+        # The evidence row names the document that holds the row, by the same short id.
+        sheet = next(sid for sid, doc_id in id_map.items() if doc_id == s.doc("sheet_ab"))
+        assert f'<row doc="{sheet}" page="2">' in message
+        assert message.count("<row doc=") == 1
+        # A citation by that id resolves to that document; the same page under another id does not.
+        valid, removed = resolve_used_pages([UsedPage(doc=sheet, page=2)], documents)
+        assert [(d.doc_id, page) for d, page in valid] == [(s.doc("sheet_ab"), 2)] and removed == []
+        other = next(sid for sid in id_map if sid != sheet)
+        assert resolve_used_pages([UsedPage(doc=other, page=2)], documents)[0] in ([], [(by_id[other], 2)])
+
+
+def test_token_cap_drops_the_same_pages_in_both_orders(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    for flags in [PINNED_CAP_FLAGS, "context_pages=6,retrieval.context_max_tokens=50"]:
+        first, docs_first, _, _, _ = run_context(s, "How long is the AB-6,1?", flags, falling_scores(s))
+        last, docs_last, _, _, _ = run_context(
+            s, "How long is the AB-6,1?", f"{flags},retrieval.context_order=best_last", falling_scores(s)
+        )
+        assert first.dropped and [i.row for i in last.dropped] == [i.row for i in first.dropped]
+        assert last.pages == first.pages and last.estimated_tokens == first.estimated_tokens
+        pages = {(d.doc_id, p.row) for d in docs_first for p in d.pages}
+        assert pages == {(d.doc_id, p.row) for d in docs_last for p in d.pages}
+
+
+def test_unknown_context_order_is_rejected() -> None:
+    with pytest.raises(ConfigError, match=r"retrieval\.context_order"):
+        make_settings("retrieval.context_order=best_middle")
+
+
+# The fill floor. `pool(..., scores=...)` sets the re-ranker score; the bonus is 0 unless set.
+
+
+def floor_settings(ratio: float, extra: str = "") -> Settings:
+    return make_settings(",".join(filter(None, [f"retrieval.fill_min_score_ratio={ratio}", extra])))
+
+
+def test_floor_drops_fill_pages_far_below_the_best_score(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    g, f1, f2, f3 = s.row("sheet_ab", 2), s.row("manual", 1), s.row("manual", 2), s.row("manual", 3)
+    pools = [pool("product", "AB6.1", 1, [g], scores=[0.01]), pool("broad", None, 0, [f1, f2, f3], scores=[0.9, 0.5, 0.05])]
+    extra = f"context_pages=4,{NO_SMALL_DOCS}"
+    off = select_pages(pools, s.index, floor_settings(0, extra))
+    on = select_pages(pools, s.index, floor_settings(0.2, extra))
+    assert [i.row for i in off.pages] == [g, f1, f2, f3] and off.floor.status == "off"
+    # Threshold 0.2 * 0.9 = 0.18: the guaranteed page at 0.01 stays, the fill page at 0.05 goes.
+    assert [i.row for i in on.pages] == [g, f1, f2]
+    assert on.floor.status == "applied" and on.floor.best_score == pytest.approx(0.9)
+    assert on.floor.threshold == pytest.approx(0.18)
+    assert [i.row for i in on.floor.dropped] == [f3] and on.dropped == []
+    assert on.estimated_tokens == off.estimated_tokens - on.floor.dropped[0].tokens
+    # The trace lists what the floor left out, with the re-ranker score it was judged by.
+    trace = build_trace(info_for("AB-6,1?", s, floor_settings(0.2)), pools, on, s.index)
+    assert trace.fill_floor.status == "applied" and trace.fill_floor.ratio == pytest.approx(0.2)
+    assert [(p.row, p.reason, p.rerank_score) for p in trace.fill_floor.dropped] == [(f3, "fill", pytest.approx(0.05))]
+    assert f3 not in [p.row for p in trace.context]
+
+
+def test_floor_judges_the_reranker_score_without_the_bonus(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    f1, f2 = s.row("manual", 1), s.row("catalogue", 1)
+    broad = pool("broad", None, 0, [f1, f2], scores=[0.4, 0.02])
+    broad.candidates[1].bonus = 0.07  # final score 0.09 is above 0.2 * 0.4, the re-ranker's 0.02 is not
+    on = select_pages([broad], s.index, floor_settings(0.2, f"context_pages=2,{NO_SMALL_DOCS}"))
+    assert [i.row for i in on.pages] == [f1] and [i.row for i in on.floor.dropped] == [f2]
+    assert on.floor.dropped[0].score == pytest.approx(0.09) and on.floor.dropped[0].rerank_score == pytest.approx(0.02)
+
+
+def test_floor_never_drops_a_page_that_is_there_by_a_rule(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    own_page = s.row("sheet_ab", 2)
+    product = pool("product", "AB6.1", 2, [own_page, s.row("sheet_ab", 1), s.row("sheet_ab", 3)], scores=[0.01, 0.02, 0.03])
+    product.own_rows = [own_page]
+    number = pool("number", "2156413", 1, [s.row("catalogue", 3)], scores=[0.04])
+    number.registry_rows = [s.row("catalogue", 5)]
+    broad = pool("broad", None, 0, [s.row("manual", 1), s.row("sheet_cd", 1), s.row("manual", 2), s.row("catalogue", 1)],
+                 scores=[0.9, 0.05, 0.04, 0.03])  # fmt: skip
+    pools = [product, number, broad]
+    extra = "context_pages=7,retrieval.pinned_doc_types=fr_info,retrieval.small_document_top_pages=8"
+    off = select_pages(pools, s.index, floor_settings(0, extra))
+    on = select_pages(pools, s.index, floor_settings(1.0, extra))  # the strictest floor
+    assert {i.reason for i in off.pages} == {"pinned", "own", "registry", "guarantee", "fill", "small_document"}
+    ruled = [(i.row, i.reason) for i in off.pages if i.reason not in ("fill", "small_document")]
+    assert ruled == [(i.row, i.reason) for i in on.pages if i.reason not in ("fill", "small_document")]
+    # Only the best fill page passes a ratio of 1; the short document a dropped fill page would have
+    # brought (sheet_cd) does not come.
+    assert [i.row for i in on.pages if i.reason == "fill"] == [s.row("manual", 1)]
+    assert {i.row for i in on.floor.dropped} == {s.row("sheet_cd", 1), s.row("manual", 2), s.row("catalogue", 1)}
+    assert all(i.reason == "fill" for i in on.floor.dropped)
+    # Small document pages brought by a page that is there by a rule stay (the own page's sheet).
+    assert {s.row("sheet_ab", 1), s.row("sheet_ab", 3)} <= {i.row for i in on.pages}
+
+
+def test_floor_without_reranker_scores_does_nothing_and_says_so(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    off, _, message_off, _, _ = run_context(s, "Tool manual chapter?", "context_pages=4,use_rerank=false", None)
+    on, _, message_on, _, trace = run_context(
+        s, "Tool manual chapter?", "context_pages=4,use_rerank=false,retrieval.fill_min_score_ratio=0.9", None
+    )
+    assert on.pages == off.pages and message_on == message_off and len(on.pages) == 4
+    assert on.floor.status == "no_scores" and on.floor.dropped == [] and on.floor.threshold is None
+    assert trace.fill_floor.status == "no_scores" and trace.fill_floor.dropped == []
+
+
+def test_floor_never_empties_a_context(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    broad = pool("broad", None, 0, [s.row("manual", 1), s.row("manual", 2)], scores=[0.003, 0.001])
+    on = select_pages([broad], s.index, floor_settings(1.0, f"context_pages=2,{NO_SMALL_DOCS}"))
+    assert [i.row for i in on.pages] == [s.row("manual", 1)]
+    zero = pool("broad", None, 0, [s.row("manual", 1), s.row("manual", 2)], scores=[0.0, 0.0])
+    flat = select_pages([zero], s.index, floor_settings(0.5, f"context_pages=2,{NO_SMALL_DOCS}"))
+    assert len(flat.pages) == 2 and flat.floor.status == "no_positive_score"
+
+
+def test_a_floored_page_comes_back_with_its_short_document(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    top, low = s.row("sheet_cd", 1), s.row("sheet_cd", 2)
+    pools = [pool("product", "CD48", 1, [top], scores=[0.9]), pool("broad", None, 0, [low], scores=[0.01])]
+    on = select_pages(pools, s.index, floor_settings(0.5, "context_pages=2"))
+    # The rule that brings a short document whole wins over the floor; the page does not count as left out.
+    assert [(i.row, i.reason) for i in on.pages] == [(top, "guarantee"), (low, "small_document")]
+    assert on.floor.status == "applied" and on.floor.dropped == []
+
+
+def test_a_floored_page_keeps_its_place_among_the_top_pages(synthetic: SyntheticIndex) -> None:
+    s = synthetic
+    g, low, short = s.row("manual", 1), s.row("manual", 2), s.row("sheet_cd", 1)
+    pools = [pool("product", "AB6.1", 1, [g], scores=[0.9]), pool("broad", None, 0, [low, short], scores=[0.01, 0.6])]
+    extra = "context_pages=3,retrieval.small_document_top_pages=2"
+    off = select_pages(pools, s.index, floor_settings(0, extra))
+    on = select_pages(pools, s.index, floor_settings(0.5, extra))
+    assert [i.row for i in off.pages] == [g, low, short]  # sheet_cd stands third: not a top page
+    assert [i.row for i in on.pages] == [g, short]  # it does not become one because the floor left a page out
+    assert [i.row for i in on.floor.dropped] == [low]
+
+
+def test_floor_only_makes_the_context_smaller(synthetic: SyntheticIndex) -> None:
+    """Over many random rankings: the floor keeps every page that is there by a rule, leaves out only
+    fill pages below the threshold (and short documents only they would bring), never empties a
+    context, and changes nothing in the order setting's choice of pages."""
+    import random
+
+    s = synthetic
+    rng = random.Random(20261205)
+    rows = [page.row for page in s.index.pages]
+    trials_with_drops = 0
+    for _ in range(150):
+        ranked = rng.sample(rows, k=rng.randint(1, len(rows)))
+        scores = sorted((round(rng.random(), 3) for _ in ranked), reverse=True)  # pools come sorted by score
+        guarantee = rng.randint(0, 2)
+        cut = rng.randint(0, len(ranked))
+        pools = [
+            pool("product", "AB6.1", guarantee, ranked[:cut], scores=scores[:cut]),
+            pool("broad", None, 0, ranked[cut:], scores=scores[cut:]),
+        ]
+        ratio = rng.choice([0.1, 0.3, 0.5, 0.8, 1.0])
+        extra = f"context_pages={rng.randint(1, 8)},retrieval.small_document_top_pages={rng.randint(0, 3)}"
+        off = select_pages(pools, s.index, floor_settings(0, extra))
+        on = select_pages(pools, s.index, floor_settings(ratio, extra))
+        on_last = select_pages(pools, s.index, floor_settings(ratio, f"{extra},retrieval.context_order=best_last"))
+        assert on_last.pages == on.pages and on_last.floor == on.floor
+        on_rows, off_rows = {i.row for i in on.pages}, {i.row for i in off.pages}
+        assert on_rows <= off_rows
+        assert bool(on.pages) == bool(off.pages)
+        assert {i.row for i in off.pages if i.reason not in ("fill", "small_document")} <= on_rows
+        floored = {i.row for i in on.floor.dropped}
+        assert floored == off_rows - on_rows - {i.row for i in off.pages if i.reason == "small_document"}
+        if on.floor.status != "applied":
+            assert on.floor.dropped == [] and on_rows == off_rows
+            continue
+        assert on.floor.threshold is not None
+        trials_with_drops += bool(on.floor.dropped)
+        for item in on.floor.dropped:
+            assert item.reason == "fill" and item.rerank_score is not None and item.rerank_score < on.floor.threshold
+        for item in on.pages:
+            if item.reason == "fill":
+                assert item.rerank_score is not None and item.rerank_score >= on.floor.threshold
+    assert trials_with_drops >= 20  # the trials do exercise the floor
+
+
+@pytest.mark.parametrize("value", ["-0.1", "1.5", "much"])
+def test_bad_floor_ratio_is_rejected(value: str) -> None:
+    with pytest.raises(ConfigError, match=r"retrieval\.fill_min_score_ratio"):
+        make_settings(f"retrieval.fill_min_score_ratio={value}")
+
+
+def test_selection_defaults_describe_todays_behaviour() -> None:
+    selection = Selection(pages=[], dropped=[], estimated_tokens=0)
+    assert selection.context_order == "best_first" and selection.floor.status == "off"

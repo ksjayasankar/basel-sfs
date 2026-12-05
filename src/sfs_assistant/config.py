@@ -265,6 +265,13 @@ class RetrievalSettings(_Strict):
     pinned_max_pages: int = Field(ge=1)
     own_document_pages: int = Field(ge=0)
     own_pool_pages: int = Field(ge=1)
+    # Order of the context documents (retrieval/context.py): "best_first" puts the best ranked document
+    # first, "best_last" puts it last, next to the question. Pinned documents come first in both.
+    context_order: Literal["best_first", "best_last"]
+    # Relevance floor for fill pages (retrieval/context.py): a fill page whose re-ranker score is below
+    # this share of the best re-ranker score of the selection is left out. 0 = off; at most 1, so the
+    # best page always passes.
+    fill_min_score_ratio: float = Field(ge=0, le=1)
 
     @field_validator("pinned_doc_types", mode="before")
     @classmethod

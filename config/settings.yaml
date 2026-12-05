@@ -111,7 +111,17 @@ retrieval:
   # this many pages of those documents, by similarity, are added to the product pool to be re-ranked.
   own_document_pages: 1
   own_pool_pages: 10
-  rerank_max_tokens: 1024           # each page is truncated to this many tokens for re-ranking
+  # Order of the documents given to the model (retrieval/context.py). best_first: the best ranked
+  # document is D1, first in the context. best_last: the opposite rank order, so the best ranked document
+  # stands last, right before the question. Pinned documents come first in both orders; pages inside a
+  # document stay in reading order; which pages are kept does not depend on this setting.
+  context_order: best_first
+  # Relevance floor for fill pages (pages taken from the broad pool by rank only, not by a guarantee):
+  # a fill page is left out when its re-ranker score (without the bonus) is below this share of the best
+  # re-ranker score among the guaranteed and fill pages. 0 = off. Between 0 and 1. Does nothing without
+  # re-ranker scores (use_rerank=false); the trace says so and lists the pages it left out.
+  fill_min_score_ratio: 0
+  rerank_max_tokens: 1024          # each page is truncated to this many tokens for re-ranking
   # Small bonuses added to the re-ranker score (PRD 9.3). Initial values, tuned in M7.
   # bonus = doc_type_priority_weight * priority / (highest priority in the index)
   #       + newest_date_bonus if the document has the newest date among at least two dated documents of its
