@@ -6,6 +6,14 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Pitch deck: first pass in the owner's copy of the template (5 Dec, 07:29)
+
+1. I fill the pitch deck now. Reason: the owner asked for it while the runs go; before, it was the teammates' part.
+2. Only measured or sourced numbers are on the slides; the weak ones are in the speaker notes of the results slide. Reason: the owner's rule of no tricks; the slide is titled "Measured, not claimed".
+3. The "race" and "quiz" slides of the template are removed. Reason: one needs a manual search time nobody measured, the other a wrong answer of another chatbot that I would have to invent.
+4. A deployment slide is added. Reason: the owner said the jury's main point is how easily this moves to their own setup; since this morning there is a laptop run to show for it.
+5. The demo gets its own slide with an empty frame, second to last. Reason: the owner asked for space for a demo at the end; the closing slide stays up for questions.
+
 ## Space address unreachable; runs back on the laptop (5 Dec, 07:24)
 
 1. The remaining runs go to the local model server again. Reason: since 07:09:50 no call to any `*.hf.space` address gets an answer from this laptop (TLS completes, then nothing), although the Space ran and Hugging Face reports no incident; waiting costs more than the hour the local runs take.
