@@ -92,3 +92,25 @@ def test_forbidden_paths_are_refused(path: str) -> None:
     deploy = load_script()
     with pytest.raises(SystemExit):
         deploy.check_space_path(path)
+
+
+def test_open_access_replaces_the_password_by_the_switch(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    deploy = load_script()
+    assert "SFS_ACCESS_PASSWORD" in deploy.secret_names(False) and "SFS_OPEN_ACCESS" not in deploy.secret_names(False)
+    names = deploy.secret_names(True)
+    assert "SFS_OPEN_ACCESS" in names and "SFS_ACCESS_PASSWORD" not in names
+    assert set(names) - {"SFS_OPEN_ACCESS"} == set(deploy.SECRET_NAMES) - {"SFS_ACCESS_PASSWORD"}
+
+    monkeypatch.setattr(deploy, "space_uploads", lambda root, title: [])
+    api = RecordingApi()
+    assert deploy.main(["--repo-root", str(repo), "--public-space", "--open-access"], api=api) == 0
+    assert api.calls == []  # still a dry run
+    out = capsys.readouterr().out
+    assert "access: OPEN, no login" in out and "SFS_OPEN_ACCESS" in out and "SFS_ACCESS_PASSWORD" not in out
+
+
+def test_start_script_refuses_without_password_unless_the_switch_is_set() -> None:
+    script = (ROOT / "deploy" / "demo" / "start.sh").read_text(encoding="utf-8")
+    guard = script.split('if [ -z "${SFS_ACCESS_PASSWORD:-}" ]; then', 1)[1].split("for name in LLM_NAME", 1)[0]
+    assert '[ "${SFS_OPEN_ACCESS:-}" = "1" ]' in guard and "exit 2" in guard
+    assert guard.index("SFS_OPEN_ACCESS:-") < guard.index("exit 2")  # the refusal is the else branch

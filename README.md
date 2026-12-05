@@ -1,6 +1,8 @@
 # Hack Apertus Basel — Challenge Partner: SFS
 
-`team name`
+Saarlanders
+
+**FixFinder** is our submission. Hosted demo: <https://jesmilan-sfs-demo.hf.space>. Report: [Saarlanders_Report.pdf](Saarlanders_Report.pdf) (source: [technical_report.md](technical_report.md)). How to run it: "Getting started" below.
 
 Template repository for [Hack Apertus](https://hackapertus.ch/) submissions.
 Every project keeps the same layout, so organizers and judges find the same
@@ -35,7 +37,7 @@ Download: **https://we.tl/t-kNrVE1Boqb4Vxx0g** (zip, 1.05 GB, 819 files; link va
 
 ### Workshop slides
 
-`slides/SFS_Challenge_DeepDive_2026-12-04.pdf`: the SFS deep-dive deck from Friday (products, dataset walkthrough, gotchas, questions and judging).
+The SFS deep-dive deck from Friday (products, dataset walkthrough, gotchas, questions and judging) is `slides/SFS_Challenge_DeepDive_2026-12-04.pdf` in the event's template repository. It is not kept in this repository.
 
 ### Practice set: training and test questions with golden answers
 
@@ -44,6 +46,8 @@ Download: **https://we.tl/t-kNrVE1Boqb4Vxx0g** (zip, 1.05 GB, 819 files; link va
 - `practice_set/SFS_training_set_10.xlsx` (+ `.jsonl`): 10 questions to build and tune your assistant
 - `practice_set/SFS_test_set_5.xlsx` (+ `.jsonl`): 5 questions to test it; do not tune on them
 - `practice_set/SFS_extra_training_set_10.xlsx` (+ `.jsonl`): 10 more real questions with answers reviewed as correct by SFS experts (no must-have facts or page references)
+
+These files come with the event's template repository and are not kept in this repository. To run `sfs eval --set train` or `--set extra`, copy the template's `practice_set/` folder next to `src/`.
 
 ### Final assessment
 
@@ -251,7 +255,7 @@ This is the command for SFS's final question list: the output file holds, per qu
 ### 6. Measure
 
 ```bash
-uv run sfs eval --set train                  # 10 training questions, judged by Apertus
+uv run sfs eval --set train                  # 10 training questions, judged by Apertus (needs practice_set/, see above)
 uv run sfs eval --set extra                  # 10 more
 uv run sfs eval --set lookup                 # 80 table lookups made from the index, exact match, no judge
 uv run sfs eval --set train --flags reranker=Qwen/Qwen3-Reranker-4B,retrieval.rerank_max_tokens=1024   # the larger re-ranker (GPU)
@@ -389,7 +393,7 @@ There are two versions of the UI:
 
 The folder that is served is `serve.ui_dir` in `config/settings.yaml`; when it has no `index.html`, `sfs serve` says so and serves the API only.
 
-**Hosted demo (optional).** A password-protected demo can be put on a Hugging Face Space with one command; the index stays in a private store and is deleted after the event. See [docs/hosting.md](docs/hosting.md). Dry run: `.venv/bin/python deploy/demo/deploy_demo.py`; go live with `--yes-create`; remove with `--delete --yes-delete`.
+**Hosted demo.** The submitted version runs at <https://jesmilan-sfs-demo.hf.space> until the end of the event. Such a demo is put on a Hugging Face Space with one command, behind a password by default or without a login with `--open-access`; the index stays in a private store and is deleted after the event. See [docs/hosting.md](docs/hosting.md). Dry run: `.venv/bin/python deploy/demo/deploy_demo.py`; go live with `--yes-create`; remove with `--delete --yes-delete`.
 
 ## License
 

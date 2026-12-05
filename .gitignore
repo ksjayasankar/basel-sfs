@@ -55,4 +55,7 @@ src/ui-react/coverage/
 src/ui-react/.vite/
 
 # The team's own question file: used for one measurement, not published (owner's decision, 5 December)
-/practice_set/team_questions.*
+# Practice questions and workshop slides of the event: they come with the event's template
+# repository and are not kept here. Copy practice_set/ next to src/ to run `sfs eval`.
+/practice_set/
+/slides/

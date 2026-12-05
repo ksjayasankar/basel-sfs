@@ -5,6 +5,7 @@
 - **Event:** On-site Basel
 - **Team:** Saarlanders — Jayasankar KS, Jesmilan Jesu, Jagalaxmy Moorthy, Srivarshini Rajendran
 - **Demo:** `link to video`
+- **Hosted demo:** https://jesmilan-sfs-demo.hf.space
 
 ## 1. Summary
 
@@ -113,7 +114,7 @@ Results: on the 10 training questions of SFS the status is right for 9, with 23 
 
 ## 5. Data
 
-- **What:** the SFS dataset of 819 files (PDF, Word, Excel, PowerPoint, video transcripts) from the event's download link; personal and commercial data were blacked out by SFS. 651 files were parsed, 167 skipped by folder rules, 1 was a duplicate. Plus the practice questions that came with the challenge.
+- **What:** the SFS dataset of 819 files (PDF, Word, Excel, PowerPoint, video transcripts) from the event's download link; personal and commercial data were blacked out by SFS. 651 files were parsed, 167 skipped by folder rules, 1 was a duplicate. Plus the practice questions that came with the challenge; they are not kept in this repository (copy `practice_set/` from the event's template to run `sfs eval`).
 - **Conditions:** use for Hack Apertus only; no documents, extracted text or embeddings in the repository; all copies deleted after the event.
 - **How we keep to it:** git ignores the whole data folder (documents, text, page images, index, evaluation runs) and the file with the access keys. Page text leaves the laptop only to the Apertus endpoint and to our private model server. For the hosted demo the index (page text and vectors, no page images) is stored in a private repository at Hugging Face. After the event all copies are deleted and the rented GPUs are shut down.
 - **Personal data, human subjects:** none.
@@ -149,7 +150,7 @@ uv run pytest -q                                    # unit tests, no services ne
 
 On that clone the model server was ready in 20 s and the first cited answer came in 14.4 s. With a GPU for the helper models an answer takes about 6 s. `scripts/run_local.sh` runs these steps in one command, and `uv run sfs doctor` checks the setup and names what is missing. `README.md` has the details.
 
-**Hosted demo.** For the evaluation the same code runs behind a password on a rented GPU (one container with assistant, UI and helper models; `docs/hosting.md`). Address and password are part of the submission, not of the repository.
+**Hosted demo.** For the evaluation the same code runs on a rented GPU at https://jesmilan-sfs-demo.hf.space (one container with assistant, UI and helper models, without page images; `docs/hosting.md`). It is deleted after the event.
 
 **Build time.** Parsing the 819 files: 11 minutes on the laptop. Embedding all pages: about 4 minutes on the A10G.
 

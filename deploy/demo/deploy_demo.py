@@ -150,7 +150,8 @@ def create(api: Any, args: argparse.Namespace, env: dict[str, str], space: str, 
            index: list[Upload], code: list[Upload], namespace: str) -> None:  # fmt: skip
     from huggingface_hub import CommitOperationAdd
 
-    password = env.get("SFS_ACCESS_PASSWORD_SHELL") or secrets.token_urlsafe(12)
+    open_access = bool(getattr(args, "open_access", False))
+    password = None if open_access else (env.get("SFS_ACCESS_PASSWORD_SHELL") or secrets.token_urlsafe(12))
     index_token = env.get("HF_INDEX_TOKEN") or env["HF_TOKEN"]
 
     api.create_repo(dataset, repo_type="dataset", private=True, exist_ok=True)
@@ -164,16 +165,22 @@ def create(api: Any, args: argparse.Namespace, env: dict[str, str], space: str, 
     print(f"dataset uploaded (private): {dataset}")
 
     values = {
-        "SFS_ACCESS_PASSWORD": password, "LLM_NAME": env["LLM_NAME"], "LLM_BASE_URL": env["LLM_BASE_URL"],
-        "LLM_API_KEY": env["LLM_API_KEY"], "HF_TOKEN": index_token, "INDEX_REPO": dataset,
+        "SFS_ACCESS_PASSWORD": password, "SFS_OPEN_ACCESS": "1", "LLM_NAME": env["LLM_NAME"],
+        "LLM_BASE_URL": env["LLM_BASE_URL"], "LLM_API_KEY": env["LLM_API_KEY"], "HF_TOKEN": index_token,
+        "INDEX_REPO": dataset,
     }  # fmt: skip
-    secrets_list = [{"key": key, "value": values[key]} for key in SECRET_NAMES]
+    secrets_list = [{"key": key, "value": values[key]} for key in secret_names(open_access)]
     api.create_repo(
         space, repo_type="space", space_sdk="docker", private=not args.public_space, exist_ok=True,
         space_hardware=args.hardware, space_sleep_time=args.sleep_time, space_secrets=secrets_list,
     )  # fmt: skip
     for item in secrets_list:  # a Space that already existed keeps its old secrets otherwise
         api.add_space_secret(space, item["key"], item["value"])
+    if open_access:  # a Space that had the gate keeps its password secret otherwise, and the gate with it
+        try:
+            api.delete_space_secret(space, "SFS_ACCESS_PASSWORD")
+        except Exception as error:  # noqa: BLE001 - a Space that never had the secret answers with an error
+            print(f"no password secret removed ({type(error).__name__})")
     api.create_commit(
         repo_id=space, repo_type="space", commit_message="Deploy the hosted demo",
         operations=[
@@ -184,7 +191,19 @@ def create(api: Any, args: argparse.Namespace, env: dict[str, str], space: str, 
     runtime = api.request_space_hardware(space, args.hardware, sleep_time=args.sleep_time)
     print(f"space uploaded ({'public' if args.public_space else 'private'}): {space}; stage {runtime.stage}")
     print(f"address: {space_url(namespace, args.name)}  (the first build takes several minutes)")
-    print(f"user: sfs   password (shown once, not stored anywhere by this script): {password}")
+    if password is None:
+        print("access: OPEN, no login. Everyone who has the address can ask questions.")
+    elif env.get("SFS_ACCESS_PASSWORD_SHELL"):
+        print("user: sfs   password: the value of the shell variable SFS_ACCESS_PASSWORD (not printed)")
+    else:
+        print(f"user: sfs   password (shown once, not stored anywhere by this script): {password}")
+
+
+def secret_names(open_access: bool) -> list[str]:
+    """Names of the secrets the Space gets: the password, or the open-access switch in its place."""
+    if not open_access:
+        return list(SECRET_NAMES)
+    return ["SFS_OPEN_ACCESS"] + [name for name in SECRET_NAMES if name != "SFS_ACCESS_PASSWORD"]
 
 
 def delete(api: Any, space: str, dataset: str, really: bool) -> None:
@@ -209,6 +228,9 @@ def main(argv: list[str] | None = None, api: Any = None) -> int:
     visibility.add_argument("--private-space", dest="public_space", action="store_false", help="Private Space (default)")
     visibility.add_argument("--public-space", dest="public_space", action="store_true",
                             help="Public Space: anyone can open its page and read its code; the app still asks for the password")  # fmt: skip
+    parser.add_argument("--open-access", action="store_true",
+                        help="No login: everyone who has the address can ask questions (uses your Apertus key). "
+                             "Sets SFS_OPEN_ACCESS=1 and removes the password secret")  # fmt: skip
     parser.add_argument("--yes-create", action="store_true", help="Really create and upload (default: dry run)")
     parser.add_argument("--delete", action="store_true", help="Remove the Space and the dataset (dry run without --yes-delete)")
     parser.add_argument("--yes-delete", action="store_true", help="With --delete: really delete")
@@ -248,11 +270,14 @@ def main(argv: list[str] | None = None, api: Any = None) -> int:
     print(f"space repository:   {space}  ({'PUBLIC' if args.public_space else 'private'}, Docker SDK)")
     print(f"hardware: {args.hardware}; sleep after {args.sleep_time} s idle")
     print(f"address after the build: {space_url(namespace, args.name)}")
-    print(f"secrets set on the Space (names only): {', '.join(SECRET_NAMES)}")
+    print(f"secrets set on the Space (names only): {', '.join(secret_names(args.open_access))}")
     print("  HF_TOKEN in the Space: " + ("HF_INDEX_TOKEN from .env" if env.get("HF_INDEX_TOKEN")
           else "HF_TOKEN from .env (Write role; a read-only HF_INDEX_TOKEN in .env would be used instead)"))  # fmt: skip
-    print("  SFS_ACCESS_PASSWORD: " + ("from the shell variable" if env.get("SFS_ACCESS_PASSWORD_SHELL")
-          else "generated at the real run and printed once"))  # fmt: skip
+    if args.open_access:
+        print("  access: OPEN, no login (--open-access); a password secret already on the Space is removed")
+    else:
+        print("  SFS_ACCESS_PASSWORD: " + ("from the shell variable" if env.get("SFS_ACCESS_PASSWORD_SHELL")
+              else "generated at the real run and printed once"))  # fmt: skip
     print_files("dataset files (from data/index)", index)
     print_files("space files (code only)", code)
     if not args.yes_create:

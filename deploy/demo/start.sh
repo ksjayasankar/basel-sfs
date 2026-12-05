@@ -4,7 +4,10 @@
 # stops, so the platform restarts the container.
 #
 # Environment (secrets on the hosting platform; nothing is read from a file):
-#   SFS_ACCESS_PASSWORD   required; the password the browser asks for (user: SFS_ACCESS_USER, default sfs)
+#   SFS_ACCESS_PASSWORD   the password the browser asks for (user: SFS_ACCESS_USER, default sfs);
+#                         required unless SFS_OPEN_ACCESS=1
+#   SFS_OPEN_ACCESS       optional; 1 = start without a login when no password is set (a deliberate choice:
+#                         everyone who has the address can ask questions)
 #   LLM_NAME, LLM_BASE_URL, LLM_API_KEY   required; the Apertus endpoint
 #   INDEX_REPO            required unless data/index already holds the index: private dataset repository id
 #   HF_TOKEN              token that can read INDEX_REPO (only used for that download)
@@ -27,8 +30,13 @@ INDEX_DIR="$APP_DIR/data/index"
 say() { echo "[start] $*" >&2; }
 
 if [ -z "${SFS_ACCESS_PASSWORD:-}" ]; then
-  say "SFS_ACCESS_PASSWORD is empty: refusing to start a public API without the access gate."
-  exit 2
+  if [ "${SFS_OPEN_ACCESS:-}" = "1" ]; then
+    say "SFS_OPEN_ACCESS=1 and no password: API and UI are open to everyone who has the address."
+  else
+    say "SFS_ACCESS_PASSWORD is empty: refusing to start a public API without the access gate."
+    say "To run without a login on purpose, set SFS_OPEN_ACCESS=1."
+    exit 2
+  fi
 fi
 for name in LLM_NAME LLM_BASE_URL LLM_API_KEY; do
   if [ -z "${!name:-}" ]; then
@@ -112,7 +120,7 @@ do
 done
 say "model server ready after about $waited s"
 
-# 4. The assistant: API and browser UI on all interfaces, gate on (SFS_ACCESS_PASSWORD is set).
+# 4. The assistant: API and browser UI on all interfaces; the gate is on when SFS_ACCESS_PASSWORD is set.
 # FORWARDED_ALLOW_IPS: the platform's proxy ends HTTPS, so trust its X-Forwarded-Proto; otherwise
 # the UI would be sent an http:// API address from an https:// page.
 say "starting the assistant on 0.0.0.0:$PORT"
