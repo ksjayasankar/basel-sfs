@@ -123,6 +123,8 @@ Why these two context settings: tonight's runs showed that what stands first in 
 
 **My own short run at 01:39:** the 4B re-ranker with pages cut to 512 tokens, training set, to know its re-rank time. It is the middle option if the owner does not want the small re-ranker. Measurement only.
 
+Result (01:41 to 01:43, run folder `20261205-014145-train`, one run): re-rank 4.0 s instead of 6.7 s, median 10.4 s instead of 12.8 s; status 9 of 10, must-have facts 21 of 28 (the rule asks for 22), must-not 2, expected page in the context 5 of 6. So the middle option saves 2.4 seconds, not 6.5, and its one run is below the fact threshold. It is not a candidate. The choice is between the 4B as it is (about 13 s) and the small re-ranker at 512 tokens (about 6 s).
+
 ## Confirming run: small re-ranker at 512 tokens plus pinned overview page (5 December, started 01:19)
 
 The owner's words (5 December, about 01:17), to my question whether to run it: "update state and decisions. Then run it." What I had proposed: one confirming run of this configuration, then make it the default if it holds.

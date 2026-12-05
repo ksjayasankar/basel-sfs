@@ -6,6 +6,10 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## The middle option for speed is dropped (5 Dec, 01:44)
+
+1. The 4B re-ranker with pages cut to 512 tokens is not proposed. Reason: one run gave 2.4 seconds less (10.4 s against 12.8 s) and 21 of 28 facts, under the threshold of 22; the small re-ranker at 512 tokens gives 6.5 seconds less with 23 of 28.
+
 ## Harness wave 1 started (5 Dec, 01:39)
 
 1. Four subagents, each with its own files: probe questions, checks over saved runs, context composition settings, an independent audit. Reason: the owner asked for different subagents; these four do not depend on each other.
