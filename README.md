@@ -107,6 +107,26 @@ The assistant answers questions about the SFS documents with one Apertus v1.5 ca
 
 You need Python 3.11 or newer (uv installs 3.12 from `.python-version`), [uv](https://docs.astral.sh/uv/), access to the Apertus gateway and the SFS document set. The documents, the extracted text and the index stay in `data/`, which git ignores. Never commit them.
 
+### Quick start: everything on one machine
+
+Checked on 5 December 2026 on a fresh clone of this repository (Apple M2 Pro, 16 GB, no GPU): the commands below, in this order, gave a cited answer. The only call that leaves the machine is the one to Apertus. Steps 1 to 6 further down explain each command and the GPU variant.
+
+```bash
+uv sync --extra server       # the assistant, plus the libraries for the two helper models
+cp .env.example .env         # then fill in the three LLM_ values and MODEL_SERVER_TOKEN (any long random text)
+
+# terminal 1: the helper models (search model and re-ranker). First start downloads about 2.5 GB.
+uv run --env-file .env python -m model_server.app
+
+# terminal 2
+uv run sfs ingest            # once: reads the documents in data/raw/ and builds the index
+uv run sfs ask "Bis zu welcher Länge gibt es die BS-6,1 und welche Materialnummer hat die 300 mm?"
+uv run sfs serve             # the browser UI: http://127.0.0.1:8000
+uv run sfs batch questions.xlsx --out answers.xlsx    # a list of questions in, answers with sources and times out
+```
+
+What to expect, as measured: the helper models are ready about 20 seconds after the start; one answer takes about 15 seconds on this laptop (about 6 seconds when the helper models run on a GPU, step 2); `uv run pytest -q` passes without documents, gateway or model server. The index build is the long step (step 3). Who already has an index can copy `data/index/` into place and skip `sfs ingest`.
+
 ### 1. Install
 
 ```bash
@@ -114,7 +134,7 @@ uv sync
 cp .env.example .env
 ```
 
-Fill in `.env`: `LLM_NAME`, `LLM_BASE_URL`, `LLM_API_KEY` for Apertus, and `MODEL_SERVER_URL`, `MODEL_SERVER_TOKEN` for the helper model server of step 2.
+Fill in `.env`: `LLM_NAME`, `LLM_BASE_URL`, `LLM_API_KEY` for Apertus, and `MODEL_SERVER_URL`, `MODEL_SERVER_TOKEN` for the helper model server of step 2. `.env.example` already holds the address of a model server on the same machine. To run that server from this project, install its libraries too: `uv sync --extra server`.
 
 Check the gateway:
 
@@ -139,18 +159,16 @@ set -a; source .env; set +a
 uv run python src/model_server/check_server.py --url "$MODEL_SERVER_URL"
 ```
 
-**Without the GPU (tried on 5 December 2026 on an Apple M2 Pro with 16 GB).** The same server runs on a laptop with the small re-ranker, which is the default; the 4B re-ranker needs the GPU. In an environment that has `torch`, `sentence-transformers`, `transformers`, `fastapi` and `uvicorn` (the `server` extra of this project):
+**Without the GPU (tried on 5 December 2026 on an Apple M2 Pro with 16 GB).** The same server runs on a laptop with the small re-ranker, which is the default; the 4B re-ranker needs the GPU. With the three `MODEL_SERVER_` and `RERANK_MODEL` lines of `.env.example` in `.env`:
 
 ```bash
-export MODEL_SERVER_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
-RERANK_MODEL=Qwen/Qwen3-Reranker-0.6B PORT=8790 PYTHONPATH=src python -m model_server.app
-# in the shell that runs sfs: the same token, and the local address
-export MODEL_SERVER_URL=http://127.0.0.1:8790
-uv run sfs ask "..."
-uv run sfs serve          # the browser UI
+uv sync --extra server
+uv run --env-file .env python -m model_server.app       # listens on 127.0.0.1:7860
+set -a; source .env; set +a
+uv run python src/model_server/check_server.py --url "$MODEL_SERVER_URL" --expect-rerank-models Qwen/Qwen3-Reranker-0.6B
 ```
 
-Shell variables win over `.env`, so `.env` can stay as it is. The index built with the GPU server is used unchanged (same search model). Measured: the server is ready in 12 seconds once the two models are in the local Hugging Face cache (about 2.5 GB); one answer took 14.6 seconds, of which 9.5 seconds re-ranking 40 pages (on the A10G: 1.3 seconds).
+An index built with the GPU server is used unchanged (same search model). Measured: the server is ready in 12 to 20 seconds once the two models are in the local Hugging Face cache (about 2.5 GB; neither model needs a licence click); one answer took 14.4 seconds, of which 9.4 seconds re-ranking 40 pages (on the A10G: 1.3 seconds). A machine with neither a GPU nor Apple silicon was not tried.
 
 ### 3. Build the index
 
@@ -161,6 +179,8 @@ uv run sfs ingest
 ```
 
 This reads every page (Docling), lets Apertus transcribe pages that have no usable text layer, labels every document, builds the product and article number registry and writes the index to `data/index/`. Each step keeps its results in `data/work/`, so a second run only does what is missing. Measured on 4 December 2026: 649 documents, 5,780 pages, 463 products, 789 article numbers; embedding all pages takes about 4 minutes on the A10G.
+
+How long it takes: parsing the 819 delivered files took 11 minutes on the M2 Pro. After that, Apertus transcribes 648 pages that have no text layer and labels each document with one call (651 calls); these two steps depend on the gateway and were not timed in one piece. The build needs free disk space: when less than 1.5 GB is free, parsing stops taking new files, says so in the log (`stopped: only ... MB free on the work disk`) and still builds an index from what it has. Run `uv run sfs ingest` again to continue. `uv run sfs ingest --only "*Product Sheets/02 Fasteners/*"` builds a small index from one folder first (about one minute).
 
 To skip the build, copy `data/index/` (40 MB) and, for page previews, `data/work/page_images/` (885 MB) from a teammate over a private channel. They contain SFS content.
 
@@ -181,6 +201,8 @@ uv run sfs batch questions.xlsx --out answers.xlsx
 ```
 
 The input is XLSX, CSV or JSONL with a question column and an optional ID column. The output is written as XLSX and JSONL with `id`, `question`, `answer`, `sources`, `status`, `confidence` and `response_time_s`. Questions run one at a time, so the recorded times are honest. A failed question does not stop the run, and a second run continues where the first one stopped.
+
+This is the command for SFS's final question list: the output file holds, per question, the answer, its sources (document and page) and the response time.
 
 ### 6. Measure
 
@@ -206,8 +228,9 @@ Every run is saved under `data/eval/` with its settings. `--set test` is for the
 | Table lookups, 80 made from the index | 80 of 80, with the table's page cited |
 | Probe questions made by rule, 120 | 107 of 120 (refusals 40 of 40, comparisons 13 of 20, vague questions 15 of 20) |
 | Test set, 5 questions, measured once at the end | kind of reply right 5 of 5; must-have facts 10 of 15; expected source cited 0 of 3; median 6.0 s |
+| Team's own set, 30 questions, measured once at the end | kind of reply right 24 of 30; must-have facts 56 of 81; median 8.6 s |
 
-The goal of answers in under 5 seconds is not reached.
+The goal of answers in under 5 seconds is not reached. The time follows the load on the Apertus gateway: the same training set with the same code took 7.9 s half an hour after the closing run (the Apertus call 5.8 s where it had been 4.1 s).
 
 ### Use it from code (UI and API)
 
