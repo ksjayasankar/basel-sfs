@@ -431,9 +431,11 @@ def test_old_prompt_pinned_with_old_settings(fake_env: None) -> None:
     assert evidence_user(options) == PINNED_USER_EVIDENCE
 
 
-def test_settings_file_holds_the_old_values(fake_env: None) -> None:
+def test_settings_file_holds_the_old_values_except_the_synthesis_rule(fake_env: None) -> None:
+    # Since 5 December 2026 the synthesis rule is on in the settings file (it passed its rule on the
+    # held-out probes, docs/decisions.md). The other four prompt settings keep their old values.
     answer = load_settings(load_env_file=False).answer
-    assert {name: getattr(answer, name) for name in SETTING_NAMES} == OLD_VALUES
+    assert {name: getattr(answer, name) for name in SETTING_NAMES} == {**OLD_VALUES, "synthesis_rule": True}
 
 
 def test_build_messages_puts_rendered_evidence_where_build_user_message_does(

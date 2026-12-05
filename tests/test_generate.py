@@ -73,8 +73,10 @@ def documents() -> list[ContextDocument]:
 
 def run(client: FakeClient, settings: Settings, documents: list[ContextDocument], question: str = "How long?",
         language: str = "en") -> Any:
+    # The shipped defaults (since 5 December 2026) repair the reply with the registry's codes, so every
+    # call of the answer step gets them here too. CODES is defined with the repair tests further down.
     return answer_question(question, language, documents, client=client, settings=settings,  # type: ignore[arg-type]
-                           handoffs=HANDOFFS, domain_notes=NOTES)
+                           handoffs=HANDOFFS, domain_notes=NOTES, codes=CODES)
 
 
 def test_generate_call_parameters(settings: Settings, documents: list[ContextDocument]) -> None:
@@ -241,11 +243,11 @@ def test_pointer_translated_from_handoff_entry(settings: Settings, documents: li
     ]
     client = FakeClient([(reply("not_documented", "Kein Preis.", [], handoff="shop"), metrics())])
     result = answer_question("Preis?", "de", documents, client=client, settings=settings,  # type: ignore[arg-type]
-                             handoffs=handoffs, domain_notes=NOTES)
+                             handoffs=handoffs, domain_notes=NOTES, codes=CODES)
     assert result.answer == "Kein Preis.\n\nBitte den Shop nutzen."
     client = FakeClient([(reply("not_documented", "No price.", [], handoff="shop"), metrics())])
     result = answer_question("Prezzo?", "it", documents, client=client, settings=settings,  # type: ignore[arg-type]
-                             handoffs=handoffs, domain_notes=NOTES)
+                             handoffs=handoffs, domain_notes=NOTES, codes=CODES)
     assert result.answer == "No price.\n\nUse the shop."  # no Italian translation: English pointer
 
 
@@ -270,7 +272,7 @@ def test_evidence_rows_go_before_the_context_in_every_call(settings: Settings) -
     documents = [ContextDocument(doc_id=5, title="Sheet Q", doc_type="product_sheet", pages=[ContextPage(page=2, text=EVIDENCE_PAGE)])]
     client = FakeClient([(reply(used=[]), metrics()), (reply(used=[("D1", 2)]), metrics())])
     answer_question("QX-3×20?", "en", documents, client=client, settings=settings,  # type: ignore[arg-type]
-                    handoffs=HANDOFFS, domain_notes=NOTES, products=[("QX3", "20", "QX-3×20")])
+                    handoffs=HANDOFFS, domain_notes=NOTES, products=[("QX3", "20", "QX-3×20")], codes=CODES)
     # The citation retry sees the same evidence as the first call.
     for call in client.calls:
         user = call["messages"][1]["content"]
@@ -282,7 +284,7 @@ def test_no_evidence_block_without_a_match(settings: Settings) -> None:
     documents = [ContextDocument(doc_id=5, title="Sheet Q", doc_type="product_sheet", pages=[ContextPage(page=2, text=EVIDENCE_PAGE)])]
     client = FakeClient([(reply(used=[("D1", 2)]), metrics())])
     answer_question("2109999?", "en", documents, client=client, settings=settings,  # type: ignore[arg-type]
-                    handoffs=HANDOFFS, domain_notes=NOTES, numbers=["2109999"])
+                    handoffs=HANDOFFS, domain_notes=NOTES, numbers=["2109999"], codes=CODES)
     assert "<evidence>" not in client.calls[0]["messages"][1]["content"]
 
 
@@ -291,7 +293,7 @@ def test_evidence_can_be_switched_off(settings: Settings) -> None:
     client = FakeClient([(reply(used=[("D1", 2)]), metrics())])
     off = settings.with_overrides("answer.evidence_max_rows=0")
     answer_question("2100012?", "en", documents, client=client, settings=off,  # type: ignore[arg-type]
-                    handoffs=HANDOFFS, domain_notes=NOTES, numbers=["2100012"])
+                    handoffs=HANDOFFS, domain_notes=NOTES, numbers=["2100012"], codes=CODES)
     assert "<evidence>" not in client.calls[0]["messages"][1]["content"]
 
 
@@ -318,7 +320,7 @@ def test_index_supplies_registry_line(settings: Settings) -> None:
     documents = [ContextDocument(doc_id=5, title="Sheet Q", doc_type="product_sheet", pages=[ContextPage(page=2, text=EVIDENCE_PAGE)])]
     client = FakeClient([(reply(used=[("D1", 2)]), metrics())])
     answer_question("QX-3 20 mm?", "en", documents, client=client, settings=settings,  # type: ignore[arg-type]
-                    handoffs=HANDOFFS, domain_notes=NOTES, products=[("QX3", None, "QX-3")], index=Index())
+                    handoffs=HANDOFFS, domain_notes=NOTES, products=[("QX3", None, "QX-3")], index=Index(), codes=CODES)
     user = client.calls[0]["messages"][1]["content"]
     assert "Registry: QX-3×20 has the article number 2100012 (D1, page 2)." in user
     assert "| QX-3×20 | 50 (from the row above) | 2100012 |" in user
@@ -346,7 +348,7 @@ def run_streamed(script: list[Any], settings: Settings, documents: list[ContextD
     events: list[Any] = []
     client = StreamingFakeClient(script)
     result = answer_question("How long?", language, documents, client=client, settings=settings,  # type: ignore[arg-type]
-                             handoffs=HANDOFFS, domain_notes=NOTES, on_event=events.append)
+                             handoffs=HANDOFFS, domain_notes=NOTES, on_event=events.append, codes=CODES)
     return result, events, client
 
 
@@ -416,7 +418,7 @@ def test_streamed_through_the_real_client(fake_env: None, documents: list[Contex
     events: list[Any] = []
     client = ApertusClient(settings, sdk_client=FakeStreamSDK([chunks(text, size=2)]), sleep=lambda _: None)
     result = answer_question("Wie lang?", "de", documents, client=client, settings=settings,
-                             handoffs=HANDOFFS, domain_notes=NOTES, on_event=events.append)
+                             handoffs=HANDOFFS, domain_notes=NOTES, on_event=events.append, codes=CODES)
     assert drafts(events) == ["Bis 300 mm, Größe ×."] == [result.answer]
     assert events[-1].stage == "check" and result.prompt_tokens == 10
 
@@ -457,9 +459,11 @@ def last_user(client: FakeClient, call: int) -> str:
 def test_old_values_keep_calls_and_result_exactly(settings: Settings, documents: list[ContextDocument]) -> None:
     # Each case would make a repair act if a setting were on: an id, a code no page shows, an
     # ask-back with codes, an uncited answer. With the old values, nothing of it changes.
+    # The old values are named here: since 5 December 2026 the settings file turns two repairs on.
+    old = settings.with_overrides("answer.repair_short_ids=false,answer.clarify_codes=keep,answer.unsupported_codes=off")
     expected_messages = build_messages("How long?", "en", documents, handoffs=HANDOFFS, domain_notes=NOTES,
-                                       collection_description=settings.answer.collection_description,
-                                       options=settings.answer)[0]  # fmt: skip
+                                       collection_description=old.answer.collection_description,
+                                       options=old.answer)[0]  # fmt: skip
     cases = [
         ([(reply(answer="The QX-20 is up to 300 mm (D1)."), metrics())], "answer",
          "The QX-20 is up to 300 mm (D1).", "high"),
@@ -472,7 +476,7 @@ def test_old_values_keep_calls_and_result_exactly(settings: Settings, documents:
         for codes in (None, CODES):  # no registry is needed while the settings are at the old values
             client = FakeClient(list(script))
             result = answer_question("How long?", "en", documents, client=client,  # type: ignore[arg-type]
-                                     settings=settings, handoffs=HANDOFFS, domain_notes=NOTES, codes=codes)
+                                     settings=old, handoffs=HANDOFFS, domain_notes=NOTES, codes=codes)
             assert len(client.calls) == len(script)
             assert client.calls[0]["messages"] == expected_messages
             if len(script) == 2:
@@ -480,6 +484,24 @@ def test_old_values_keep_calls_and_result_exactly(settings: Settings, documents:
             assert (result.status, result.answer, result.confidence) == (status, answer, confidence)
             assert result.repairs is None and result.unsupported_codes == [] and result.error is None
             assert set(result.model_dump()) == OLD_FIELDS | {"unsupported_codes", "repairs"}
+
+
+def test_shipped_defaults_repair_with_the_registry(settings: Settings, documents: list[ContextDocument]) -> None:
+    # Defaults since 5 December 2026 (docs/decisions.md): the id repair and the strip of codes from a
+    # question back are on, the code check is off. So the answer step needs the registry, and both
+    # repairs act without a second call.
+    options = settings.answer
+    assert (options.repair_short_ids, options.clarify_codes, options.unsupported_codes) == (True, "strip", "off")
+    assert options.synthesis_rule is True
+    with pytest.raises(RepairSettingError, match="product registry"):
+        answer_question("How long?", "en", documents, client=FakeClient([]),  # type: ignore[arg-type]
+                        settings=settings, handoffs=HANDOFFS, domain_notes=NOTES)
+    client = FakeClient([(reply(answer="Up to 300 mm according to D1, p. 2."), metrics())])
+    result = run_codes(client, settings, documents)
+    assert len(client.calls) == 1 and result.answer == "Up to 300 mm according to Sheet A-1, p. 2."
+    client = FakeClient([(reply("clarify", "Which anchor do you mean (for example QX-12 or ZB-4)?", []), metrics())])
+    result = run_codes(client, settings, documents)
+    assert len(client.calls) == 1 and result.answer == "Which anchor do you mean?"
 
 
 def test_setting_without_registry_fails_clearly(settings: Settings, documents: list[ContextDocument]) -> None:
