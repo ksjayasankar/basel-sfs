@@ -201,6 +201,23 @@ The settings were added by me first (all at the old behaviour), so that no two c
 | Prompt coder | Five independent variants, each off: reasoning by parts; the answer field's extras without practice examples; evidence block after the context; a two-line reminder before the question; one rule for comparisons and "which product suits" questions. Wording written without opening the practice sets | `answer/prompt.py`, `tests/test_prompt.py` | 02:40 |
 | Unknown-code coder | A line in the evidence block when a product-code-shaped token of the question resolves to no product and stands on no page of the index | `answer/evidence.py`, a retrieval file, tests; one function of `generate.py` | 02:50 |
 
+### Wave 2 results so far (02:09); nothing of wave 2 is committed yet
+
+| Coder | Reported | What I checked myself | Open |
+|---|---|---|---|
+| Prompt coder | 02:03. Five variants in `answer/prompt.py`, 77 tests in its file | Built the prompt with the committed code and with the new code on the real configuration: system prompt identical (7,117 characters) with the settings at the old values; user message identical in all four cases (with and without evidence block and citation note). Read every new sentence: no product, number or practice content | Commit together with the settings |
+| Unknown-code coder | 02:07. Detection in `retrieval/entities.py`, lookup set in `retrieval/search.py` (33,645 code-shaped keys of the 5,780 pages, built once in 2.3 s, then under 1 ms per question), lines in `answer/evidence.py`; `evidence_for` in `generate.py` now gets the index. 47 tests | My own script on the real index (`/private/tmp/claude-501/s/558536090568/scratchpad/unknown_mine/check.py`): 40 real codes in four languages, 0 called unknown; 6 made-up codes, 4 caught (the two written with a space are missed); 18 everyday technical questions, **4 fire** (glued technical names that stand in no document, such as a fire class, a bit size, a calendar week, a pipe size) | The 4 of 18 is a risk the probe sets can not see: the note is true for those tokens, but the model may refuse a question it could answer. If the default already refuses made-up codes, the note is not needed. Also open: warm-up of the lookup set (first question pays 2.3 s) |
+| Check-and-repair coder | not yet (deadline 03:00) | | |
+
+The exact wordings the prompt coder delivered (to be measured, none is a default):
+- `reasoning_style=parts`: "at most 40 words. List what the question asks for, part by part (a value, a choice, a comparison, a yes or no, a list), and for each part the document id and page that answer it, or "no page". Name a missing product, substrate or thickness only if a part cannot be answered without it. Name pages; do not restate values and do not summarise the table."
+- `extras_wording=general`: "After the direct answer, add at most two short sentences with facts from the same table row or section that limit or qualify it, such as a condition under which it holds; never facts from another product's page."
+- `closing_reminder=true` (before the answer language and the question): "Use only the pages above. Answer each part of the question that they cover, cite each page you use in [the used-pages field], and name any part they do not cover. The rules for [the status field] still apply."
+- `synthesis_rule=true` (rule 9): "A question that compares items, or asks which product suits a use, is answered from what the pages state about each item, even if no page compares them directly; the product such a question asks for is not missing information under rule 4. If the pages cover some parts of such a question, set [status] to "answer" and name the parts they do not cover; use "not_documented" only when they cover none. Rule 3 still applies."
+- `evidence_position=after_context`: context, then evidence block, then (reminder), answer language, question.
+
+The prompt coder's own warnings: the reminder is the most likely to backfire (it stands nearest the question and applies to every question; a vague question may get answered with an assumed product, which looks like a gain on the answerable twins unless flips are read in both directions); `parts` no longer asks for the table row, so the lookup check must guard against neighbouring-row answers; `parts` alone may not stop false ask-backs because rule 4 still pulls that way.
+
 ### Wave 2, as first planned at 01:49 (kept for the record)
 
 | Coder | Change | Files |
