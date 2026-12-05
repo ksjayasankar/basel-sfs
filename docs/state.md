@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the rest of stage B is running on the local model server (`/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB5.sh` under `caffeinate -i`: held-out pair, candidate on training and extra, lookup pair; results in `stageB5.tsv`, last line `done`, about an hour). The candidate is `answer.synthesis_rule=true,answer.repair_short_ids=true,answer.clarify_codes=strip`. When it ends: (1) done at 07:57: the held-out half passes rule H (default 104 of 120, candidate 107, compare +3, no other family changed; section "Held-out pair read"); (2) guards: `guards.py <cand_train> <cand_extra> <lookup_default> <lookup_cand> 20261205-063727-probes=20261205-065330-probes <def_held>=<cand_held>` after `sfs eval --checks` on those four probe runs (note: the development candidate run still holds the rejected wording change, so its checks are an upper bound); rule R part 2: checks 2 and 3 at 1 or fewer in the candidate runs; (3) accepted settings into `config/settings.yaml`, tests read before the commit, decisions logged; (4) the final full run (`final.sh`; on the GPU only if the Space's address answers again, else local: change `final.sh` to export the local server variables first; a separate Opus reviewer is looking for the cause since 07:50, see "The Space's address does not answer") and the one test-set measurement by 11:30; no prompt change after 10:00; code freeze 12:00. The pitch deck in the owner's copy of the team's template has 10 slides with an animated architecture slide (section "Pitch deck"); its results slide is to be refreshed after the final run. The laptop must stay awake and on power.
+**Next action:** the closing run is going on the committed defaults (`/private/tmp/claude-501/s/558536090568/scratchpad/harness/final.sh gpu` under `caffeinate -i`, started about 08:29; results in `final.tsv`, last line `done`): tests, three example questions, training set, extra questions, lookup with seed 3, development probes, batch file of the training set. When it ends: (1) every run 0 error rows, else the whole closing run is repeated with `final.sh local` and only that one is read; (2) numbers into the report draft, the README, the results slide of the deck and this file; (3) the ONE test-set measurement, `uv run sfs eval --set test`, by 11:30, on the same server as the closing run; (4) no prompt change after 10:00; code freeze 12:00; submit 14:30. The defaults since 08:27 (commit `5459ee2`) include the synthesis rule and the two repairs. The GPU Space answers again since 08:02 (a probe logs it every 30 seconds in `probe_space.log`; stop it with `touch probe_space.stop` in that folder). The laptop must stay awake and on power.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -576,6 +576,33 @@ Read once, totals only, with `judge.py 20261205-072443-probes-held 20261205-0740
 - Rule H: no family below -1 (yes), total not below -1 (yes), compare +1 or more (yes, +3). **Passes.** A failed or passed rule is final; the held-out half is not read again for this candidate.
 - Not default yet: the guards are still running (candidate on the training set and the extra questions, the lookup pair), and rule R part 2 reads the code checks of the candidate runs. The offline code checks of the four probe runs were computed at 07:57 (`invariants.json` in each run folder); `guards.py` reads them when the chain ends.
 - What the held-out default shows, for the report's limitations: vague questions 12 of 20 and comparisons 12 of 20 on the default settings; the other four families 20 of 20.
+
+### Guards read (08:23): the candidate is the default (commit `5459ee2`, 08:27)
+
+All guard runs on the local model server, 0 error rows each; read with `guards.py` (output kept in `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB5_guards.txt`).
+
+| guard | candidate | threshold | default, for comparison |
+|---|---|---|---|
+| training set, status right (`20261205-075643-train`) | 9 of 10 | 8 or more | 9 of 10 |
+| training set, must-have facts | 22 of 28 | 22 or more | 23 of 28 |
+| training set, must-not violations | 1 | 2 or fewer | 2 |
+| extra questions, disagrees (`20261205-075957-extra`) | 2 of 10 | 2 or fewer | |
+| extra questions, agrees plus partly | 3 + 5 of 10 | 8 or more | |
+| lookup, seed 2 (`20261205-081328-lookup` against `20261205-080337-lookup`) | 80 of 80 | at most 1 below default | 79 of 80 |
+| code checks, development pair and held-out pair | none worse | margins as written | |
+
+- Code checks in detail: an ask-back that names a product code fell from 8 of 21 to 1 of 18 (development half) and from 5 of 13 to 0 of 12 (held-out half); an internal document id in the answer from 1 to 0 and 0 to 0; a number on no cited page 1 and 1, 0 and 0; all other checks 0 on both sides. Rule R part 2 (no error; checks 2 and 3 at 1 or fewer in the candidate runs): met.
+- **Honest reading:** two guards sit exactly on their threshold (must-have facts 22, one fewer than the default's 23; extra questions 2 disagrees and 8 agree or partly). They pass, and the rule was written before the runs, so the candidate is the default; the one fact fewer is named in the report's limitations.
+- **Now defaults** (`config/settings.yaml`): `answer.synthesis_rule: true`, `answer.repair_short_ids: true`, `answer.clarify_codes: strip`. Rejected for good in this round: `answer.extras_wording=general` (vague questions 2 fewer on the development half).
+- **Tests.** With the repairs on, the answer step needs the product registry, so 31 tests of the answer step failed until they passed the registry codes; one test pinned the old value of the synthesis rule. Fixed in the same commit: the answer-step tests pass the codes, the "old values" test names the old values itself, one new test pins the new defaults. 1,289 pass (read before the commit). The pipeline is the only caller of the answer step in the code and passes the index, so `sfs ask`, `sfs serve`, `sfs batch` and `sfs eval` all have the registry.
+- **Streaming checked on the running app (08:28).** My own test server on port 8011 (stopped again), GPU model server, three practice questions through `POST /ask/stream`: the vague question ends as an ask-back (the final text is shorter than the streamed draft, so the strip acted), the BS-6,1 question as an answer with page 2 as source, the price question as a refusal with its pointer; 4.8, 5.0 and 5.3 seconds.
+
+### Closing run: on the GPU, written before it started (08:29)
+
+- The Space has answered since 08:02: 44 of 45 probes at 30 second intervals, the one miss an instant connection error, not a hang; the full server check passed at 08:04.
+- So the closing run goes to the GPU (`final.sh gpu`), which gives response times on the final defaults. The pipeline's client retries a failed call to the model server up to 8 times.
+- **Rule, before the run:** if any run of the closing run has an error row, or the path closes, the whole closing run is repeated on the laptop (`final.sh local`) and only that one is read; runs from two servers are not mixed. Response times are then quoted from the last complete GPU run, labelled with its date and settings.
+- The test-set measurement follows on the same server as the closing run that is read.
 
 ### Submission: which server to show (the owner asked at about 06:40)
 
