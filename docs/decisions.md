@@ -6,6 +6,14 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Wave 3 reviewed and committed (5 Dec, 04:41)
+
+1. The letter fix reads the registry instead of dropping every letter after a space. Reason: the coder's own count showed that the plain rule would lose 18 registered sizes that are written with a space before their letter; now a letter stays only when that product has that size with that letter, and 0 are lost.
+2. Wave 3 went in as one commit with both settings at the old behaviour (`65ef2e7`). Reason: at the defaults the new conditions are short-circuited, so the code path is the old one; I read the diff and 1,288 tests pass. A default run on the training set is the first run when the GPU is back, to see it on the real pipeline.
+3. Only the two-facts family is run for wave 3, and the letter fix gets no measured gain. Reason: counted before any run, the sizes fix touches 13 questions of the two probe slices, the letter fix 2, and neither touches a lookup, training or extra question; rule W3 says a fix with fewer than 5 touched questions passes on the offline proof and the guards, and the report says so.
+4. The wave 3 runs are made now on the local model server with the small re-ranker on both sides; if the GPU is back before 10:00 they are repeated on the default configuration and those decide alone. Reason: written before either set of runs exists, so that the second set is not a second try.
+5. The five verdicts of the development half were read once more under a stricter pass rule, offline: all five stay. Reason: the reviewer found faults in the frozen rule, and a verdict that hangs on a fault would be worth nothing. The frozen rule still decides.
+
 ## Model server paused (5 Dec, 04:32)
 
 1. Stage B was stopped after 16 answers; nothing is read from it and it starts again from its first run. Reason: the GPU Space shows the stage "paused" since about 04:20, so every later question was an error row; a run with error rows is not a measurement.
