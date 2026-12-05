@@ -81,7 +81,8 @@ llm:
   retry_max_delay_s: 20.0           # upper bound for one backoff delay
   # Seconds an idle gateway connection stays open for the next call. 5.0 is the HTTP library's default;
   # questions arrive more than 5 s apart, so with 5.0 every question opens a new connection.
-  keepalive_s: 5.0
+  # The gateway closes idle connections somewhere between 30 and 75 s, so 25 stays below that.
+  keepalive_s: 25.0                 # 25.0 is the default since 5 December 2026; 5.0 gives the old behaviour
 
 # Helper models served by src/model_server (PRD section 8).
 models:
@@ -194,10 +195,12 @@ answer:
   synthesis_rule: true              # true (default since 5 Dec): one more rule, for comparisons and "which product suits this use" questions
   unknown_code_note: false          # true: the model is told when a product code of the question stands in no document
   sizes_apart_max: 3                # sizes given apart from a product name read as sized products, per product; more: none (1 = before 5 Dec)
-  # Table reading in the evidence block (answer/evidence.py docstring), all off by default. All three on:
-  #   --flags answer.evidence_fill_strict=true,answer.evidence_conflict_rows=one_per_doc,answer.single_size_as_sized=true
+  # Table reading in the evidence block (answer/evidence.py docstring). evidence_conflict_rows=one_per_doc is
+  # the default since 5 December 2026; the other two are off by default. All three on (one_per_doc is already on):
+  #   --flags answer.evidence_fill_strict=true,answer.single_size_as_sized=true
+  # The behaviour before 5 December: --flags answer.evidence_conflict_rows=all
   evidence_fill_strict: false       # true: fill a pack unit column only when its header is exactly a fill header and its cells hold one value and no article number; else a "Table check" line
-  evidence_conflict_rows: all       # all | one_per_doc: a document whose rows give another article number for a settled code shows one row, marked as another edition
+  evidence_conflict_rows: one_per_doc # all | one_per_doc: a document whose rows give another article number for a settled code shows one row, marked as another edition (one_per_doc is the default since 5 December 2026; all gives the old behaviour)
   single_size_as_sized: false       # true: a product named without a size whose registry knows exactly one size is read as that sized product
 
 # Feature flags (PRD section 11). Override per eval run: sfs eval --flags use_bm25=false,context_pages=6
@@ -317,7 +320,7 @@ model_server:
   retry_max_delay_s: 30.0           # upper bound for one backoff delay
   # Seconds an idle connection stays open for the next request. 5.0 is the HTTP library's default;
   # a new connection costs about 0.2 s per question (measured 5 December 2026).
-  keepalive_s: 5.0
+  keepalive_s: 300.0                # 300.0 is the default since 5 December 2026; 5.0 gives the old behaviour
 
 # HTTP API for the browser UI (PRD section 10, src/sfs_assistant/api.py; started with `sfs serve`).
 serve:

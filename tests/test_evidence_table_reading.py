@@ -15,7 +15,7 @@ from sfs_assistant.answer.evidence import (
     strict_fill_columns,
 )
 from sfs_assistant.answer.schema import ContextDocument, ContextPage
-from sfs_assistant.config import load_settings
+from sfs_assistant.config import AnswerSettings, load_settings
 
 CODE_HEADERS = ["product code", "codice prodotto"]
 NUMBER_HEADERS = ["material no", "mat. no"]
@@ -146,10 +146,11 @@ def build(documents, products, registry, **kwargs):
     )
 
 
-def test_conflict_rows_default_shows_every_row() -> None:
+def test_conflict_rows_all_shows_every_row() -> None:
+    # The behaviour before 5 December 2026 (answer.evidence_conflict_rows=all).
     registry = {("QX3.3", "60"): entry("QX3.3", "60", "8800012", "QX-3,3×60")}
     documents = [doc(2, CATALOGUE, page=9, doc_type="catalogue"), doc(1, CLEAN)]
-    evidence = build(documents, [("QX3.3", "60", "QX-3,3×60")], registry)
+    evidence = build(documents, [("QX3.3", "60", "QX-3,3×60")], registry, conflict_rows="all")
     assert sum(1 for row in evidence.rows if row.doc_index == 0) == 3
     assert "another edition" not in render_evidence(evidence.rows, ["D1", "D2"], evidence.notes)
 
@@ -193,11 +194,14 @@ def test_product_with_several_sizes_stays_unsized() -> None:
 # ---------------------------------------------------------------- settings
 
 
-def test_settings_default_off_and_switchable_with_flags() -> None:
+def test_settings_defaults_and_switchable_with_flags() -> None:
     settings = load_settings(load_env_file=False)
     assert settings.answer.evidence_fill_strict is False
-    assert settings.answer.evidence_conflict_rows == "all"
+    assert settings.answer.evidence_conflict_rows == "one_per_doc"  # the default since 5 December 2026
     assert settings.answer.single_size_as_sized is False
+    assert AnswerSettings.model_fields["evidence_conflict_rows"].default == "one_per_doc"  # Python agrees with YAML
+    old = settings.with_overrides("answer.evidence_conflict_rows=all")
+    assert old.answer.evidence_conflict_rows == "all"
     on = settings.with_overrides(
         "answer.evidence_fill_strict=true,answer.evidence_conflict_rows=one_per_doc,answer.single_size_as_sized=true"
     )
