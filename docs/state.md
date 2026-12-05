@@ -97,7 +97,7 @@ The owner has their own `uv run sfs serve` on port 8000. It must never be stoppe
 - **What I did.** Stopped stage B at 04:29 (it would have filled seven runs with error rows). Read nothing from the broken run. Asked Hugging Face to restart the Space: **refused by the permission layer of this session.** I do not try another way to restart it: starting a paid machine on the owner's account is the owner's call. Sent the owner a desktop notification at 04:31.
 - **Rule R, part 1, needs no server and is done:** the repairs applied offline to the saved answers of run 7 (held-out half, counts only): 13 ask-backs, 2 name a code the question did not, 0 after stripping (the rule allows 1); 1 reply with an internal id, replaced. Part 1 holds. Part 2 needs the live candidate runs.
 - **What goes on without the server:** wave 3 (coders work offline), my review of it, the script that counts the questions each fix touches, the documents.
-- **Local fallback (being tried):** this laptop holds EmbeddingGemma 2 and the small re-ranker (0.6B) in its model cache; the 4B is not there and would not fit in 16 GB. A local model server on a port of mine would keep the assistant usable for the demo if the Space stays down, and would let wave 3 be measured pair by pair. It can not stand in for stage B: rules D and H name runs 1 and 7, made with the 4B on the GPU, as the other side.
+- **Local fallback: works (04:34).** A model server of mine on this laptop (port 8790, own environment under `/private/tmp/claude-501/s/558536090568/scratchpad/msrv`, EmbeddingGemma 2 and the small re-ranker from the local model cache, no download, started in 11.6 s). The length question of PRD section 13 through `sfs ask` against it: right answer, right article number, right page; 14.6 s in all, of which re-ranking 9.5 s (40 pages on the laptop's graphics chip; on the GPU 1.3 s). So the assistant stays usable for a demo if the Space stays down: start the server as in `src/model_server/README.md` with `RERANK_MODEL=Qwen/Qwen3-Reranker-0.6B`, point `MODEL_SERVER_URL` at it, and run with `--flags reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512`. The 4B is not on this laptop and would not fit in 16 GB. The local server can not stand in for stage B: rules D and H name runs 1 and 7, made with the 4B on the GPU, as the other side.
 - **If the server is back late.** Needed after it answers: stage B about 60 minutes, wave 3 about 50, the final full run about 45, the test-set measurement about 5. Order if time is short: (1) the one test-set measurement on whatever the defaults are then, by 11:30; (2) stage B without its last run (the small re-ranker measurement); (3) wave 3; (4) the small re-ranker measurement. A change whose runs did not happen is not made a default.
 
 ## Report draft (5 December, 02:36 to 02:49): an offer, not the report
@@ -414,6 +414,28 @@ Two Opus coders work in a separate work tree (`/private/tmp/claude-501/s/5585360
 5. Guards as before: training thresholds (status 8 of 10, must-have 22 of 28, must-not at most 2), lookup with seed 2 at most 1 below the baseline, the code checks with the margins of 04:16.
 6. If a fix touches fewer than 5 questions on the two probe sets together, it has no measured gain: it then passes on the offline proof (the rows are there, the code is read right) plus the guards, and the report says that its gain is not measured.
 7. A fix that fails is not run again.
+
+### Wave 3: delivered, reviewed, committed as `65ef2e7` (04:36); every setting at the old behaviour
+
+| Coder | Reported | What I checked myself |
+|---|---|---|
+| Reading bugs | 04:31, and after my question 04:33. `answer.sizes_apart_max` (default 1) and `retrieval.size_letter_across_space` (default true). Its own count showed that a plain "never keep a letter after a space" would lose 18 registered sizes that are written with a space before their letter; I sent it back, and the rule now reads the registry: the letter stays only when that product has that size with that letter | Read the whole diff: at the defaults both code paths are the old ones (the new conditions are short-circuited). Tried the letter rule on the real index with eleven sentences in four languages: the one-letter words "e", "o", "a" and "u." after a sized code were read into the size before ("120E", "120A", "120O", "120U") and are not with the setting off; two-letter words were never affected. So the bug is not Italian only: "Is the …×120 a stainless screw?" was misread too. The coder's counts on the real index: 38 of 43 products with two sizes get two sized entries at a limit of 3 (0 at 1); letters wrongly kept after "e", "o", "a": 38 of 46 before, 1 after (a registered size, right); registered sizes lost: 0 |
+| Measuring | 04:36. `sfs eval --probe-seed N`; `sfs eval --checks RUN ...` | Read the diff. Default-seed questions are byte-identical to before (the coder compared by hash, and the development half against the 120 saved questions of run 1). Seed 3: 120 questions per half, 20 per family; its development half shares 13 question texts with the frozen development half and 11 with the frozen held-out half. A seed-3 run therefore holds 11 held-out questions: I read only counts of it |
+
+1,288 tests pass on the main checkout.
+
+**Rule W3, step 2: the touched questions, counted 04:36 before any run** (script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/touched.py`, no model call):
+
+| Set | Questions | Touched by the letter fix | Touched by the sizes fix |
+|---|---|---|---|
+| Development half (frozen seed) | 120 | 1 (two facts) | 5 (two facts) |
+| Development half, seed 3 | 120 | 1 (two facts) | 8 (two facts) |
+| Lookup, seed 2 and seed 3 | 80 each | 0 | 0 |
+| Training set, extra set | 10 each | 0 | 0 |
+
+What follows from the rule as written: (a) only the two-facts family is run, 20 questions per run; (b) the letter fix touches 2 questions, fewer than 5, so it has no measured gain and passes on the offline proof plus the guards, and the report says so; (c) the sizes fix is measured on 13 questions; (d) the lookup check and the training set are not touched by either fix, so their prompts are the same and those guards need no new run for wave 3.
+
+**Rule W3, point 8, added 04:36, before any wave 3 run, because the GPU Space is paused:** the four runs (two-facts family; baseline and both fixes; frozen seed and seed 3) are made now against the local model server, with the small re-ranker at 512 tokens on both sides (`reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512`). If the Space is back before 10:00, the same four runs are repeated on the default configuration and those decide alone; if not, the local runs decide. Written before either exists, so that a second set of runs is not a second try.
 
 ### Wave 2, as first planned at 01:49 (kept for the record)
 
