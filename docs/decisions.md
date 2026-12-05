@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** keep the laptop awake, lid open, on power: all runs go through a model server on this laptop until the GPU Space is back. When you have the coupon: restart the Space and tell me.
+**Next action:** keep the laptop awake, lid open, on power: all runs go through a model server on this laptop. In the pitch deck, fill in team name, member names, QR code and repository link (slides 1 and 10), and look at slide 6 in presenter mode: does the red dot travel and do the steps light up?
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time on the GPU 12.8 seconds with the 4B re-ranker, 6.3 with the small one (training set, 5 December 01:21 to 01:37). Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed. Harness round (5 Dec, from 01:34): checks over saved runs, rule-made probe questions (two halves) and nine answer settings are committed, every setting off; the default scores 106 of 120 on the development probes. Measuring round, development half: `synthesis_rule` and `extras_wording=general` pass, three other prompt changes are rejected. An independent review of the failures found two reading bugs; both are fixed behind settings (wave 3). Since about 04:17 the old GPU Space is paused (out of credits). The owner chose the small re-ranker everywhere at about 06:24; it is the default. Both reading fixes of wave 3 passed their rule and are defaults. All runs go through a model server on the laptop (same training-set scores as on the GPU, 15 seconds per answer); the candidate's runs on both halves and the guards are running. A new GPU Space under another account is building.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Architecture slide; GPU Space handed to a separate reviewer (5 Dec, 07:53)
+
+1. The deck gets an animated architecture slide as slide 6. Reason: the owner asked for it.
+2. The deployment slide is folded into that slide's click row, so the deck stays at 10. Reason: the event allows 10 slides at most (`README.md`); its three points are all in the row.
+3. The slide says "one Apertus call", not "one model call". Reason: search and re-ranking use models too.
+4. Why requests do not reach the restarted GPU Space is debugged by a separate Opus reviewer, read-only, until 08:15. Reason: the owner asked for it; my first diagnosis ("every hf.space address") was too broad.
+5. That reviewer may not get around a network control. Reason: if the Wi-Fi is the cause, changing network is the owner's decision.
 
 ## Pitch deck: first pass in the owner's copy of the template (5 Dec, 07:29)
 
