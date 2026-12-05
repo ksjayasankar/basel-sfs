@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** (10:44, branch `v2`) v2 has passed and is the orchestrator's pick for the submission. The owner says when the demo video is recorded; then the main folder is moved from `build` (v1) to `v2` by a fast-forward. After that only the submission points are left (state.md, section "Submission plan"): push target and history, deck placeholders and PDF, report cut to 6 pages, the team's question file. Code freeze 12:00.
+**Next action:** (11:14, branch `v2`) v2 is complete and holds the UI commit made on `build` after the tag (app renamed to FixFinder). The main folder is still on `build`: the owner's server runs from it and UI work goes on there. At the owner's word: `git merge --ff-only v2` in the main folder, then restart the server. After that only the submission points are left (state.md, section "Submission plan"). Code freeze 12:00.
 
 **State:** (10:44, 5 Dec) v1 is frozen as the tag `v1-frozen` (closing run and the one test-set measurement). v2 = v1 plus `answer.evidence_conflict_rows: one_per_doc` and kept-open connections, on by default in branch `v2` (commit `9174ee3`, 1,317 tests). v2 measured: conflict check 24 of 24 (v1: 10), held-out probes 107 of 120 (v1: 107), lookup 80 of 80, extra 3, 5, 2. The test set was not run on v2. The main folder is still v1 while the owner records the video.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Product page on request: asked, started, dropped (5 Dec, 11:14)
+
+1. The owner asked at about 11:05 whether the UI can show a picture of the product when the question asks for one. Found: the index stores an image of every page (5,644) and the server serves them, but no cut-out product pictures; asked to show a picture, the assistant answers "not documented" and cites nothing, because the model reads text only.
+2. Two coders were started in side folders to attach the product's data-sheet page to such answers (trigger words in the settings, the request to the model untouched) and to show it in the UI. Reason for starting before the owner's answer: 50 minutes to the freeze; nothing was to be merged without their word.
+3. The owner declined at about 11:11 ("nah lets not ship it then"). Both coders were stopped; their unfinished, untested work is kept as marked commits on the branches `v2-pic-be` and `v2-pic-ui`, not merged, and the work folders are removed. Reason for keeping: it costs nothing and is a start if the idea returns after the event.
+4. Not built either: showing the cited page as a picture in the source cards. Reason: it was not asked for, and the freeze is near.
+5. Seen while checking the main folder: `build` got one UI commit after the tag (`c88c80a`, app renamed to FixFinder, made by the owner in another session). It touches only `src/ui-react` and is merged into `v2` (`750b9da`, 1,317 Python tests pass, the UI files are the same as on `build`). The tag `v1-frozen` stays where it was.
 
 ## v2 adopted after the held-out read (5 Dec, 10:44)
 
