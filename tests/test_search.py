@@ -528,7 +528,7 @@ def test_unknown_product_codes_use_registry_and_pages() -> None:
 
 def test_size_letter_across_space_setting_reaches_the_question_reader(synthetic: SyntheticIndex, settings: Settings) -> None:
     question = "Lunghezza di AB-6,1×300 e AB-6,1×35?"
-    old = info_for(question, synthetic, settings)
+    old = info_for(question, synthetic, settings.with_overrides("retrieval.size_letter_across_space=true"))
     assert [(p.variant, p.surface) for p in old.products] == [("300E", "AB-6,1×300 e"), ("35", "AB-6,1×35")]
     off = info_for(question, synthetic, settings.with_overrides("retrieval.size_letter_across_space=false"))
     assert [(p.key, p.variant, p.surface) for p in off.products] == [("AB6.1", "300", "AB-6,1×300"), ("AB6.1", "35", "AB-6,1×35")]

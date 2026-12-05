@@ -325,7 +325,9 @@ ZQ = [("ZQ7.2", None, "ZQ-7,2")]
 
 def test_sizes_apart_default_is_one_size() -> None:
     settings = load_settings(load_env_file=False)
-    assert settings.answer.sizes_apart_max == 1
+    assert settings.answer.sizes_apart_max == 3  # the shipped default since 5 December 2026
+    assert settings.with_overrides("answer.sizes_apart_max=1").answer.sizes_apart_max == 1
+    # The function's own default stays one size: a caller that passes nothing gets the behaviour of before.
     assert sizes_apart("ZQ-7,2 in 80 or 100 mm?", ZQ, REGISTRY) == []
     assert sizes_apart("ZQ-7,2 in 80 or 100 mm?", ZQ, REGISTRY, max_sizes=1) == []
 
@@ -390,7 +392,8 @@ def test_sizes_apart_max_setting_reaches_the_evidence() -> None:
     documents = [doc(1, SHEET)]
     question = "ZQ-7,2 in 80 and 100 mm?"
     settings = load_settings(load_env_file=False)
-    assert evidence_for(question, documents, settings, products=ZQ, registry=REGISTRY).rows == []
+    one = settings.with_overrides("answer.sizes_apart_max=1")
+    assert evidence_for(question, documents, one, products=ZQ, registry=REGISTRY).rows == []
     on = settings.with_overrides("answer.sizes_apart_max=2")
     assert [row.cells[-1] for row in evidence_for(question, documents, on, products=ZQ, registry=REGISTRY).rows] == [
         "9900013",

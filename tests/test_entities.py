@@ -773,8 +773,9 @@ def test_letter_across_space_setting_default() -> None:
     from sfs_assistant.config import load_settings
 
     settings = load_settings(load_env_file=False)
-    assert settings.retrieval.size_letter_across_space is True
-    assert settings.with_overrides("retrieval.size_letter_across_space=false").retrieval.size_letter_across_space is False
+    # The shipped default since 5 December 2026: the registry decides about a letter written apart.
+    assert settings.retrieval.size_letter_across_space is False
+    assert settings.with_overrides("retrieval.size_letter_across_space=true").retrieval.size_letter_across_space is True
 
 
 # Registered sizes (key, size) as the index spells them; sizes with a letter are written '90B'.
