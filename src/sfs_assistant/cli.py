@@ -82,6 +82,26 @@ def ingest(
     typer.echo("")
     for line in report.summary_lines():
         typer.echo(line)
+    stopped = (report.step_details.get("parse") or {}).get("stopped_early")
+    if stopped:
+        typer.echo(
+            f"\nIngest INCOMPLETE: parsing {stopped}. The index above misses documents. "
+            "Free disk space, then run `uv run sfs ingest` again; it continues where it stopped.",
+            err=True,
+        )
+        raise typer.Exit(code=3)
+
+
+@app.command()
+def doctor(
+    offline: Annotated[bool, typer.Option("--offline", help="Skip the two network checks (Apertus, model server).")] = False,
+) -> None:
+    """Check that everything needed to answer a question is in place; one line per check."""
+    from sfs_assistant.doctor import doctor as run_doctor
+
+    code = run_doctor(offline, typer.echo)
+    if code:
+        raise typer.Exit(code=code)
 
 
 @app.command()
