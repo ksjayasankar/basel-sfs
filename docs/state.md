@@ -396,6 +396,21 @@ Report: `/private/tmp/claude-501/s/558536090568/scratchpad/analysis/report.md` (
 - **Faults of the measure** (kept as they are until the round ends, see decisions): the answerable rule ignores `exact`; two-facts ignores `exact_or_apart`; the compare rule checks neither content nor that both products are cited, and the generator pairs products without lengths for a length comparison; any ask-back passes a vague question, also one that holds an answer; the leak fields of unknown-product never fail a row; `unsupported_numbers` only looks at cited pages. One product size has two different article numbers in the documents (product sheet against three 2025 catalogues); the registry takes the product sheet.
 - **The reviewer's warning on noise:** the `synthesis_rule` run gained 3 comparisons and had 6 flips in other families; one run per setting can not tell 3 from chance. My answer: the default against itself had 0 flips in the comparison family and 4 in the others, and rule H asks for the gain again on the held-out half.
 
+### Do the five verdicts depend on the faults of the pass rule? No (04:39, offline, not a decision)
+
+The reviewer found three faults in the frozen pass rule. I read the six development runs a second time under a stricter rule that repairs them (script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/strict.py`): an answerable question passes only if the expected value is stated; a two-facts question passes if both expected values are stated, also when the size is written apart from the code; a comparison passes only if pages of both products are cited.
+
+| Run | Frozen rule: total net | Stricter rule: total net | Verdict under the stricter rule |
+|---|---|---|---|
+| Default (passes) | 106 of 120 | 103 of 120 (two facts 18, answerable 18, compare 11) | |
+| `parts` | 0, vague -5 | -2, vague -5 | fails, as before |
+| `general` | -1 | -1 | passes on "no harm", as before |
+| Evidence after the context | -3 | -4 | fails, as before |
+| Closing reminder | -3 | -1 | no harm, but no gain of +2: fails, as before |
+| `synthesis_rule` | +3, compare +3 | +3, compare +2 | passes, as before |
+
+The decisions of the round stay those made under the frozen rule; this table only shows that none of them hangs on the faults. The number to quote for the default on the development half is therefore "106 of 120 by the rule as frozen, 103 of 120 by the stricter reading".
+
 ### Wave 3: the two reading bugs (coders started 04:27; rule W3 written 04:29, before any run)
 
 Two Opus coders work in a separate work tree (`/private/tmp/claude-501/s/558536090568/scratchpad/wave3`, branch `wave3`, own environment), so stage B is not disturbed. Deadline 05:05. I review, apply the patch to `build` after stage B has ended, and commit.
