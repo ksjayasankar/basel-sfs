@@ -1,0 +1,12 @@
+# For a local build from the repository root (docker build -f deploy/demo/Dockerfile .): keep the
+# documents, the index, page images, secrets and the test set out of the build context.
+*
+!pyproject.toml
+!config/**
+!src/model_server/**
+!src/sfs_assistant/**
+!src/ui-react/dist/**
+!deploy/demo/requirements.txt
+!deploy/demo/start.sh
+**/__pycache__
+**/*.pyc
