@@ -1,10 +1,17 @@
 # Decisions
 
-**Next action:** (13:34) the owner: make the repository public; run the final question list of SFS through `uv run sfs batch FILE --out answers.xlsx`; fill the deck's demo area and export it; restart the app on the laptop. Submit 14:20, pitch from 15:00. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
+**Next action:** (14:30) submission is handed in by the owner (repository public, video link, ZIP with deck and report). Left: the final question list of SFS through `uv run sfs batch FILE --out answers.xlsx` (from the terminal, not the UI's batch view), and the pitch from 15:00 with pre-asked demo answers and the video as fallback. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
 
 **State:** (13:34, 5 Dec) v2 is the submission, pushed with full history (repository still private). The hosted demo runs without a login since 13:33 and was checked from outside. Report and README carry team, video link and demo address; practice set and slides are no longer tracked. 1,357 Python tests pass.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Submission pieces, and a slow endpoint at the deadline (5 Dec, 14:30)
+
+1. For the submission form: title and description written (problem in SFS's words, solution, how it works with "nothing mocked", four more weeks); the README names the template and the AI tools, as the form asks; the ZIP with deck PDF (10 pages, no placeholder) and report PDF lies in the git-ignored `data/submission/`. The owner made the repository public at about 13:40. The video opens without login and runs 117 s.
+2. Deck: slide 9 reads "Ready for the demo?" in place of the placeholder (the owner's wish); the owner removed the QR placeholder on slide 10 themselves.
+3. The owner reported a stuck timer in the UI (14:20). Not reproduced: the chat view's counter ticked every second for 60 s. Found instead: at 14:23 to 14:27 the Apertus call took 117.5 s (search, re-rank and checks together 0.9 s); at 14:28 it took 8.5 s and at 14:30 4.0 s. No code changed.
+4. Known and left as it is: the UI gives up after 60 s, in chat and batch view; the server waits 60 s per try with 3 more tries. For the final question list the terminal command is therefore the safer way, and the demo uses pre-asked answers.
 
 ## Demo open, video link in (5 Dec, 13:34)
 
