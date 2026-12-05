@@ -456,6 +456,26 @@ What follows from the rule as written: (a) only the two-facts family is run, 20 
 
 **Rule W3, point 8, added 04:36, before any wave 3 run, because the GPU Space is paused:** the four runs (two-facts family; baseline and both fixes; frozen seed and seed 3) are made now against the local model server, with the small re-ranker at 512 tokens on both sides (`reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512`). If the Space is back before 10:00, the same four runs are repeated on the default configuration and those decide alone; if not, the local runs decide. Written before either exists, so that a second set of runs is not a second try.
 
+### Owner's answers (06:2x) and the round re-based on them (rules written 06:26, before any of these runs)
+
+The owner's words: "1. im out of credits, i will restart once i get a new coupon from a teammate. 2. b)". So: the GPU Space stays paused until there is a coupon (cause: no credits), and the re-ranker is the small one everywhere.
+
+- **Default changed (commit `6f7e857`):** `features.reranker: Qwen/Qwen3-Reranker-0.6B`, `retrieval.rerank_max_tokens: 512`. The 4B stays reachable by flag. 1,288 tests pass.
+- **The laptop slept from about 04:43 to 06:19.** The first wave 3 run stood still for that time and ended with 4 error rows; the script repeated it (0 errors, 3 minutes). All later runs are started under `caffeinate -i`, which keeps the laptop from idle sleep while they run (a closed lid still sleeps).
+
+**The round, re-based.** Written before any of these runs.
+
+1. Every remaining run is made on the local model server (same two models as on the GPU; float32 on the laptop's graphics chip instead of bfloat16). Two runs that are compared are always made on the same server.
+2. What stands: the selection made on the development half with the 4B (rule D). `synthesis_rule` and `extras_wording=general` enter the candidate; three changes are rejected. It is not repeated with the small re-ranker: there is no time, and all five changes act after re-ranking.
+3. What changes: the other side of each remaining comparison is the new default on the local server. `def_dev` for the candidate's "no harm" run on the development half; `def_held` for rule H (instead of run 7, whose totals were never read and stay unread); the lookup check with seed 2 at the new default for the lookup guard.
+4. The noise margins stay those measured with the 4B. A second default run with the small re-ranker would cost 20 minutes and is not made; the report says so.
+5. Rule R, part 1, was read on the saved answers of run 7 and holds; part 2 is read on the live candidate runs, as written.
+6. Times of local runs are not response times (the laptop needs about 15 seconds per answer; the GPU with the small re-ranker 6.3 seconds, measured at 01:30).
+7. Order: the decision runs first (default and candidate on the development half, default and candidate on the held-out half), then the guards (training, extra, lookup). No prompt change after 10:00. A candidate whose guards did not run is not made the default.
+8. Rule W3, point 8, now reads: the local runs decide (they are the default configuration since `6f7e857`); a repeat on the GPU is no longer planned.
+
+Script: `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB3.sh` (results in `stageB3.tsv`, the pick in `stageB3_pick.txt`); it starts when the wave 3 runs end. About 20 minutes per run of 120 questions, about 110 minutes in all.
+
 ### Wave 2, as first planned at 01:49 (kept for the record)
 
 | Coder | Change | Files |

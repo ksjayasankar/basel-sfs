@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** restart the GPU Space on Hugging Face (it shows "paused" since about 04:20; Settings, Restart), or tell me to. Every run waits for it. Then say which re-ranker you want: (b) the small one everywhere, about 6 s, or (c) the 4B everywhere, about 13 s.
+**Next action:** keep the laptop awake, lid open, on power: all runs go through a model server on this laptop until the GPU Space is back. When you have the coupon: restart the Space and tell me.
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 12.8 seconds with the 4B re-ranker, 6.3 with the small one (training set, 5 December 01:21 to 01:37). Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed. Harness round (5 Dec, from 01:34): checks over saved runs, rule-made probe questions (two halves) and nine answer settings are committed, every setting off; the default scores 106 of 120 on the development probes. Measuring round, development half: `synthesis_rule` and `extras_wording=general` pass, three other prompt changes are rejected. An independent review of the failures found two reading bugs; both are fixed behind settings (wave 3). Since about 04:17 the GPU model server is paused on Hugging Face, so the held-out reading and the guards wait; a local model server with the small re-ranker works as a fallback.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Owner: small re-ranker everywhere; no GPU until a coupon (5 Dec, 06:26)
+
+1. The small re-ranker (0.6B, pages cut to 512 tokens) is the default (`6f7e857`). Reason: the owner chose (b); response time is scored on the final question set, and the small one answers in about 6 seconds on the GPU against about 13, with the same fact scores on the training set and 80 of 80 on the lookup check.
+2. All remaining runs are made on the local model server. Reason: the owner is out of Hugging Face credits and restarts the Space only when a teammate brings a coupon; the freeze at 12:00 does not wait.
+3. The selection made with the 4B on the development half stands; the other side of every remaining comparison is the new default on the local server, also on the held-out half. Reason: a candidate has to be compared with the default it would replace, on the same server; the old held-out default run was never read, so the held-out half is still read once.
+4. The noise margins are not measured again for the small re-ranker. Reason: 20 minutes per run on the laptop; said in the report.
+5. Runs are started under `caffeinate -i`. Reason: the laptop slept from about 04:43 to 06:19 and a run stood still and failed; this keeps it awake only while my runs go.
 
 ## Wave 3 reviewed and committed (5 Dec, 04:41)
 
@@ -373,4 +381,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** restart the GPU Space on Hugging Face (Settings, Restart), or tell me to. About 2 minutes. Then: re-ranker (b) or (c).
+**Next:** keep the laptop awake and on power; restart the Space when the coupon is there and tell me.
