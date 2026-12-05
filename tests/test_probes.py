@@ -44,6 +44,7 @@ from tests.test_search import make_settings
 class FakeDoc:
     doc_type: str
     title: str
+    products: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -58,13 +59,16 @@ class FakeIndex:
     """The parts of `store.Index` the probe check reads."""
 
     def __init__(self, products: dict[str, str], numbers: list[tuple[str, str, str | None, str, int]],
-                 page_texts: list[str], aliases: dict[str, str] | None = None) -> None:  # fmt: skip
+                 page_texts: list[str], aliases: dict[str, str] | None = None,
+                 doc_products: dict[int, tuple[str, ...]] | None = None,
+                 related: dict[str, tuple[str, ...]] | None = None) -> None:  # fmt: skip
         # numbers: (number, product key, size, display, page row); one document per page row.
-        self._products = {k: ProductRow(k, d, "product", "table", ()) for k, d in products.items()}
+        self._products = {k: ProductRow(k, d, "product", "table", (related or {}).get(k, ())) for k, d in products.items()}
         self._aliases = dict(aliases or {})
         self.product_keys = frozenset(self._products) | frozenset(self._aliases)
         self.pages = [FakePage(row, row, 1, text) for row, text in enumerate(page_texts)]
-        self.docs = {row: FakeDoc("product_sheet", f"Sheet {row}") for row in range(len(page_texts))}
+        labels = doc_products or {}
+        self.docs = {row: FakeDoc("product_sheet", f"Sheet {row}", labels.get(row, ())) for row in range(len(page_texts))}
         self._numbers: dict[str, list[ArticleNumber]] = {}
         self._rows: dict[str, list[int]] = {}
         for number, key, size, display, row in numbers:
@@ -108,7 +112,8 @@ def big_index(products: int = 80) -> FakeIndex:
             numbers.append((number, key, size, f"{display}×{size}", i))
             lines.append(f"{display}×{size} {number}")
         texts.append("\n".join(lines))
-    return FakeIndex(names, numbers, texts)
+    # Each product's page is its own product sheet.
+    return FakeIndex(names, numbers, texts, doc_products={i: (key,) for i, key in enumerate(names)})
 
 
 @pytest.fixture(scope="module")
@@ -366,6 +371,8 @@ def fake_answer(questions: list[ProbeQuestion]):  # type: ignore[no-untyped-def]
             return result("answer", f"{q.template} is steel.")  # the dangerous failure
         if q.family == "vague":
             return result("clarify", "Which product?")
+        if q.family == "compare":
+            return result("answer", " versus ".join(q.compare_codes), cited=True)
         return result("answer", " and ".join(q.expected), cited=True,
                       context=[(p["doc_id"], p["page"]) for p in q.pages])  # fmt: skip
 
@@ -381,7 +388,7 @@ def test_run_saves_and_lists(index: FakeIndex, tmp_path: Path, monkeypatch: pyte
     run = run_probes(half=half, index=index, answer_fn=fake_answer(questions), settings=settings(), flags=None,  # type: ignore[arg-type]
                      out_root=tmp_path, echo=lines.append)  # fmt: skip
     s = run.summary
-    assert s["set"] == probes.HALF_SETS[half] and s["questions"] == 40
+    assert s["set"] == probes.HALF_SETS[half] and s["questions"] == 48
     fam = s["families"]
     assert fam["refusal"]["passed"]["hit"] == 8  # on the list: status and pointer; off it: not `answer`
     assert fam["refusal"]["on_list"]["of"] + fam["refusal"]["off_list"]["of"] == 8
@@ -390,15 +397,103 @@ def test_run_saves_and_lists(index: FakeIndex, tmp_path: Path, monkeypatch: pyte
     assert fam["two_facts"]["both"] == 8 and fam["answerable"]["passed"]["hit"] == 8
     for name in ("config.json", "questions.jsonl", "answers.jsonl", "metrics.jsonl", "summary.json", "summary.md"):
         assert (run.run_dir / name).is_file()
-    assert len((run.run_dir / "metrics.jsonl").read_text().splitlines()) == 40
+    assert len((run.run_dir / "metrics.jsonl").read_text().splitlines()) == 48
     console = "\n".join(lines)
     ids_on_console = sum(1 for q in questions if q.id in console)
+    assert "Passed, all 6 families (compare included)" in console and "Passed, the five earlier families" in console
     if half == "held":
         assert ids_on_console == 0 and "not shown" in console
     else:
-        assert ids_on_console == 40
+        assert ids_on_console == 48
     assert json.loads((run.run_dir / "summary.json").read_text())["set_kind"] == probes.PROBES_SET
     # The generic run list and comparison read the new runs.
     runs = list_runs(tmp_path)
     assert format_run_list(runs).count(run.run_dir.name) == 1
     assert run.run_dir.name in compare_runs([r.path for r in runs])
+
+
+# --------------------------------------------------------------------------- compare, and the frozen five
+
+
+def five_family_fingerprint(questions: list[ProbeQuestion]) -> str:
+    import hashlib
+
+    rows = [[q.id, q.question] for q in questions if q.family in probes.EARLIER_FAMILIES]
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def test_the_five_earlier_families_are_frozen(index: FakeIndex) -> None:
+    # Fingerprints taken before the compare family was added: adding a family must not move a question.
+    dev, _ = make_questions(index, settings(), "dev", per_family=8)
+    held, _ = make_questions(index, settings(), "held", per_family=8)
+    assert five_family_fingerprint(dev) == "0d2c4a34c2160358"
+    assert five_family_fingerprint(held) == "55c658d0496f55d9"
+    assert probes.FAMILIES[: len(probes.EARLIER_FAMILIES)] == probes.EARLIER_FAMILIES
+
+
+def test_compare_questions(index: FakeIndex) -> None:
+    for half in ("dev", "held"):
+        questions, _ = make_questions(index, settings(), half, per_family=8)
+        compare = [q for q in questions if q.family == "compare"]
+        assert len(compare) == 8
+        uses: dict[str, int] = {}
+        for q in compare:
+            a, b = q.compare_keys
+            assert a != b and product_half(a) == half and product_half(b) == half
+            assert all(code in q.question for code in q.compare_codes)
+            assert all(q.compare_docs) and not set(q.compare_docs[0]) & set(q.compare_docs[1])
+            for key in q.compare_keys:
+                uses[key] = uses.get(key, 0) + 1
+        assert max(uses.values()) <= probes.MAX_PER_PRODUCT_COMPARE
+
+
+def test_pair_tiers_prefer_related_then_shared_letters() -> None:
+    names = {"AB12": "AB-12", "AB30": "AB-30", "CD7": "CD-7", "EF9": "EF-9"}
+    idx = FakeIndex(names, [], ["a", "b", "c", "d", "e"], doc_products={0: ("AB12",), 1: ("AB30",), 2: ("CD7",), 3: ("EF9",),
+                    4: ("AB12", "AB30")}, related={"CD7": ("EF9",), "EF9": ("CD7",)})  # fmt: skip
+    assert probes.pair_tier("CD7", "EF9", idx) == 0
+    assert probes.pair_tier("AB12", "AB30", idx) == 1
+    assert probes.pair_tier("AB12", "CD7", idx) == 2
+    for half in ("dev", "held"):
+        items = probes.compare_items(idx, settings(), half)
+        tiers = [item.extra["tier"] for item in items]
+        assert tiers == sorted(tiers)
+        for item in items:
+            assert all(product_half(k) == half for k in item.extra["product_keys"])
+
+
+def test_compare_scoring() -> None:
+    q = pq("compare", compare_codes=["QK-18", "QK-25"], compare_keys=["QK18", "QK25"], compare_docs=[[1], [2]],
+           compare_tier=1)  # fmt: skip
+    both = result("answer", "QK-18 is for steel, QK 25 for timber.", cited=True)
+    row = row_for(q, both)
+    assert row["passed"] and row["both_named"] and not row["cites_both_products"]
+    assert row["answer_chars"] == len("QK-18 is for steel, QK 25 for timber.")
+    one = row_for(q, result("answer", "QK-18 is for steel.", cited=True))
+    assert not one["passed"] and not one["both_named"]
+    uncited = row_for(q, result("answer", "QK-18 and QK-25 differ."))
+    assert not uncited["passed"]
+    rows = [row, one, row_for(q, result("clarify", "Which one?")), row_for(q, result("out_of_scope", "No."))]
+    s = summarize_probes(rows, percentile_q=95, workers=2)
+    fam = s["families"]["compare"]
+    assert fam["false_clarify"]["hit"] == 1 and fam["false_refusal"]["hit"] == 1 and fam["passed"]["hit"] == 1
+    assert fam["both_named"]["hit"] == 1 and fam["answer_chars_median"] is not None
+    lines = dict(probes.metric_lines(s))
+    assert "Passed, the five earlier families" in lines and "Passed, the families run (compare)" in lines
+
+
+def test_run_restricted_to_one_family(index: FakeIndex, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(probes, "make_questions", lambda i, s, h: make_questions(i, s, h, per_family=8))
+    questions, _ = make_questions(index, settings(), "dev", per_family=8)
+
+    def answer(text: str) -> AnswerResult:
+        q = next(q for q in questions if q.question == text)
+        return result("answer", " and ".join(q.compare_codes), cited=True)
+
+    run = run_probes(half="dev", index=index, answer_fn=answer, settings=settings(), flags=None,  # type: ignore[arg-type]
+                     out_root=tmp_path, echo=lambda _: None, families=["compare"])  # fmt: skip
+    assert run.summary["questions"] == 8 and set(run.summary["families"]) == {"compare"}
+    assert run.summary["families"]["compare"]["passed"]["hit"] == 8
+    with pytest.raises(ValueError, match="Unknown probe families"):
+        run_probes(half="dev", index=index, answer_fn=answer, settings=settings(), flags=None,  # type: ignore[arg-type]
+                   out_root=tmp_path, echo=lambda _: None, families=["nope"])  # fmt: skip

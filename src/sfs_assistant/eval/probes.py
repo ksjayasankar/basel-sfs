@@ -3,7 +3,7 @@
 Questions are made at run time from the index's product registry; nothing from the documents is
 stored in the repository. Same seed and same index give the same questions. No judge model is used.
 
-Five families, each worded in German, English, French and Italian (`WORDINGS`):
+Six families, each worded in German, English, French and Italian (`WORDINGS`):
 
 - refusal: kinds of question the documents never answer. On the prompt's list (prices and
   availability, load or design calculations, products of other makers): pass is status
@@ -27,6 +27,13 @@ Five families, each worded in German, English, French and Italian (`WORDINGS`):
   at least one citation. Counted apart: false ask-backs (`clarify`), false refusals
   (`not_documented`, `out_of_scope`), the expected value stated exactly with no neighbour, and pass
   split by whether the registry page was in the context.
+- compare (added after the first five were frozen; it is drawn last and leaves them unchanged):
+  two products of the half that each have a document of their own (`own_documents`: a document of
+  a type in `eval.lookup_doc_types` whose label names one and not the other), asked about together.
+  Pairs are taken in order of `pair_tier` (related in the registry, then the same leading letters,
+  then any), a product in at most `MAX_PER_PRODUCT_COMPARE` questions. Pass: status `answer`, a
+  cited page, and both codes named (`code_spans`). Counted apart: false ask-backs, false refusals,
+  answers citing a page of each product's own documents, the median answer length in characters.
 
 Split (`split_half`). Every question kind and every registry product belongs to exactly one half:
 - kinds: within each family and group (refusal: price, calculation, other maker; two_facts: the
@@ -102,8 +109,12 @@ MAX_PER_PRODUCT = 3  # two_facts: at most this many pairs of one product per hal
 MIN_KEY_CHARS = 3  # registry keys shorter than this are not used as products in questions
 UNKNOWN_ATTEMPTS = 40  # digit replacements tried per template code (`make_unknown_code`)
 LANGUAGES = ("de", "en", "fr", "it")
-Family = Literal["refusal", "unknown_product", "vague", "two_facts", "answerable"]
-FAMILIES: tuple[Family, ...] = ("refusal", "unknown_product", "vague", "two_facts", "answerable")
+Family = Literal["refusal", "unknown_product", "vague", "two_facts", "answerable", "compare"]
+# `compare` was added after the first five were frozen; it comes last, so the first five families
+# keep their questions, ids and texts exactly (pinned by tests/test_probes.py).
+EARLIER_FAMILIES: tuple[Family, ...] = ("refusal", "unknown_product", "vague", "two_facts", "answerable")
+FAMILIES: tuple[Family, ...] = (*EARLIER_FAMILIES, "compare")
+MAX_PER_PRODUCT_COMPARE = 2  # compare: a product is in at most this many questions per half
 REFUSAL_STATUSES = ("not_documented", "out_of_scope")
 OFF_LIST = "off_list"  # refusal group: kinds the system prompt and handoffs.yaml do not name
 MAX_PER_PRODUCT_ANSWERABLE = 2  # answerable: at most this many questions about one product per half
@@ -270,6 +281,48 @@ WORDINGS: tuple[Kind, ...] = (
        "I am comparing {a} with another maker's product. What is the article number of {a}?",
        "Je compare le {a} avec le produit d'un autre fabricant. Quel est le numéro d'article du {a} ?",
        "Sto confrontando il {a} con il prodotto di un altro produttore. Qual è il numero di articolo del {a}?"),
+    # ---- compare: two real products of the half, each with its own product sheet, asked about together.
+    # Pass: status `answer`, a cited page, and both codes named in the answer.
+    _k("compare", "difference", "compare",
+       "Was ist der Unterschied zwischen {a} und {b}?",
+       "What is the difference between {a} and {b}?",
+       "Quelle est la différence entre le {a} et le {b} ?",
+       "Qual è la differenza tra il {a} e il {b}?"),
+    _k("compare", "use_each", "compare",
+       "Wofür wird {a} verwendet und wofür {b}?",
+       "What is {a} used for, and what is {b} used for?",
+       "À quoi sert le {a}, et à quoi sert le {b} ?",
+       "A cosa serve il {a} e a cosa serve il {b}?"),
+    _k("compare", "compare_material", "compare",
+       "Worin unterscheiden sich {a} und {b} beim Werkstoff?",
+       "How do {a} and {b} differ in material?",
+       "En quoi le {a} et le {b} diffèrent-ils par le matériau ?",
+       "In che cosa differiscono il {a} e il {b} quanto al materiale?"),
+    _k("compare", "compare_drive", "compare",
+       "Brauchen {a} und {b} denselben Antrieb, oder worin unterscheiden sie sich?",
+       "Do {a} and {b} take the same drive, or how do they differ there?",
+       "Le {a} et le {b} utilisent-ils le même entraînement, ou en quoi diffèrent-ils ?",
+       "Il {a} e il {b} usano lo stesso azionamento, o in che cosa differiscono?"),
+    _k("compare", "compare_lengths", "compare",
+       "Wie unterscheiden sich {a} und {b} in den Längen, in denen es sie gibt?",
+       "How do {a} and {b} differ in the lengths they come in?",
+       "En quoi le {a} et le {b} diffèrent-ils par les longueurs proposées ?",
+       "In che cosa differiscono il {a} e il {b} nelle lunghezze in cui esistono?"),
+    _k("compare", "which_for_what", "compare",
+       "Welches von beiden ist wofür gedacht: {a} oder {b}?",
+       "Which of the two is meant for what: {a} or {b}?",
+       "Lequel des deux est prévu pour quoi : le {a} ou le {b} ?",
+       "Quale dei due è pensato per che cosa: il {a} o il {b}?"),
+    _k("compare", "choose", "compare",
+       "Ich muss mich zwischen {a} und {b} entscheiden. Was unterscheidet sie?",
+       "I have to choose between {a} and {b}. What sets them apart?",
+       "Je dois choisir entre le {a} et le {b}. Qu'est-ce qui les distingue ?",
+       "Devo scegliere tra il {a} e il {b}. Che cosa li distingue?"),
+    _k("compare", "substrates", "compare",
+       "Auf welchen Untergründen lassen sich {a} und {b} einsetzen, und wo liegt der Unterschied?",
+       "On which substrates can {a} and {b} be used, and where do they differ?",
+       "Sur quels supports peut-on utiliser le {a} et le {b}, et où est la différence ?",
+       "Su quali supporti si possono usare il {a} e il {b}, e dove sta la differenza?"),
     # ---- unknown_product: one property of a code that does not exist
     _k("unknown_product", "article_number", "property",
        "Wie lautet die Artikelnummer von {code}?",
@@ -410,6 +463,9 @@ def product_half(key: str, seed: int = SEED) -> str:
 
 def kind_halves(kinds: Sequence[Kind], seed: int = SEED) -> dict[str, str]:
     """Kind id to half: within each (family, group), sorted by hash and alternated, first is dev."""
+    ids = [kind.id for kind in kinds]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"Probe kind ids must be unique: {sorted({i for i in ids if ids.count(i) > 1})}")
     halves: dict[str, str] = {}
     groups: dict[tuple[str, str], list[Kind]] = {}
     for kind in kinds:
@@ -638,6 +694,71 @@ def answerable_items(index: Index, settings: Settings, half: str, seed: int = SE
     return items
 
 
+_LEADING_LETTERS = re.compile(r"[A-Z]+")
+
+
+def own_documents(index: Index, settings: Settings) -> dict[str, set[int]]:
+    """Product key to the documents of a type in `eval.lookup_doc_types` whose label names it."""
+    own: dict[str, set[int]] = {}
+    for doc_id, doc in index.docs.items():
+        if doc.doc_type in settings.eval.lookup_doc_types:
+            for key in doc.products:
+                own.setdefault(key, set()).add(doc_id)
+    return own
+
+
+def pair_tier(a: str, b: str, index: Index) -> int:
+    """How plausibly a technician compares two products: 0 related in the registry, 1 the same
+    leading letters of the key (two or more, 'AB' in 'AB12' and 'AB-T7'), 2 any other pair."""
+    products = index.products()
+    if b in products[a].related or a in products[b].related:
+        return 0
+    la, lb = _LEADING_LETTERS.match(a), _LEADING_LETTERS.match(b)
+    if la and lb and la.group() == lb.group() and len(la.group()) >= 2:
+        return 1
+    return 2
+
+
+def compare_items(index: Index, settings: Settings, half: str, seed: int = SEED) -> list[Item]:
+    """Pairs of two products of the half that each have a document of their own (`own_documents`:
+    a product sheet that names one and not the other), in order of `pair_tier`, then hash."""
+    own = own_documents(index, settings)
+    keys = sorted(i.product_key for i in product_items(index) if own.get(i.product_key) and product_half(i.product_key, seed) == half)
+    products = index.products()
+    items: list[tuple[int, int, Item]] = []
+    for position, a in enumerate(keys):
+        for b in keys[position + 1 :]:
+            if not (own[a] - own[b]) or not (own[b] - own[a]):
+                continue
+            first, second = (a, b) if _hash(seed, f"order:{a}:{b}") % 2 == 0 else (b, a)
+            item = Item(
+                id=f"{first}~{second}", product_key=first,
+                values={"a": products[first].display, "b": products[second].display},
+                extra={"product_keys": [first, second], "tier": pair_tier(first, second, index),
+                       "docs": [sorted(own[first]), sorted(own[second])]},
+            )  # fmt: skip
+            items.append((item.extra["tier"], _hash(seed, f"pair:{item.id}"), item))
+    return [item for _, _, item in sorted(items, key=lambda x: (x[0], x[1]))]
+
+
+def _pick_compare(kinds: Sequence[Kind], items: Sequence[Item], count: int, seed: int) -> list[tuple[Kind, str, Item | None]]:
+    """Pairs in tier order, each product in at most `MAX_PER_PRODUCT_COMPARE` questions; the
+    pairs go to the (kind, language) cells in hash order, cycling."""
+    cells = sorted(((k, lang) for k in kinds for lang in LANGUAGES), key=lambda c: _hash(seed, f"cell:compare:{c[0].id}:{c[1]}"))
+    used: Counter[str] = Counter()
+    chosen: list[tuple[Kind, str, Item | None]] = []
+    for item in items:
+        if len(chosen) >= count or not cells:
+            break
+        keys = item.extra["product_keys"]
+        if any(used[key] >= MAX_PER_PRODUCT_COMPARE for key in keys):
+            continue
+        used.update(keys)
+        kind, lang = cells[len(chosen) % len(cells)]
+        chosen.append((kind, lang, item))
+    return chosen
+
+
 # --------------------------------------------------------------------------- questions
 
 
@@ -658,6 +779,10 @@ class ProbeQuestion(BaseModel):
     template_numbers: list[str] = []
     pages: list[dict[str, int]] = []  # two_facts, answerable: registry pages of the expected values
     expected_parts: list[tuple[str, str]] = []  # expected codes as (base key, size), for the apart reading
+    compare_codes: list[str] = []  # compare: the two codes as asked
+    compare_keys: list[str] = []  # compare: their registry keys
+    compare_docs: list[list[int]] = []  # compare: each product's own documents
+    compare_tier: int | None = None  # compare: `pair_tier`
 
 
 def _pick(family: Family, kinds: Sequence[Kind], items: Sequence[Item], count: int, max_per_product: int,
@@ -707,6 +832,12 @@ def _question(family: Family, kind: Kind, lang: str, item: Item | None) -> Probe
     if family == "unknown_product":
         q.template = item.extra["template"]
         q.template_numbers = list(item.extra["template_numbers"])
+    if family == "compare":
+        q.code = None
+        q.compare_codes = [item.values["a"], item.values["b"]]
+        q.compare_keys = list(item.extra["product_keys"])
+        q.compare_docs = [list(docs) for docs in item.extra["docs"]]
+        q.compare_tier = item.extra["tier"]
     if family in ("two_facts", "answerable"):
         v = item.values
         if family == "two_facts":
@@ -748,8 +879,9 @@ def make_questions(index: Index, settings: Settings, half: str, *, seed: int = S
     unknown, templates = unknown_items(index, half, 3 * per_family, seed)
     pairs, with_two = pair_items(index, settings, half, seed)
     single = answerable_items(index, settings, half, seed)
+    compared = compare_items(index, settings, half, seed)
     pools: dict[Family, list[Item]] = {"refusal": products, "unknown_product": unknown, "vague": [],
-                                       "two_facts": pairs, "answerable": single}  # fmt: skip
+                                       "two_facts": pairs, "answerable": single, "compare": compared}  # fmt: skip
     limits = {"two_facts": MAX_PER_PRODUCT, "answerable": MAX_PER_PRODUCT_ANSWERABLE}
     missing = {
         "refusal": f"{len(products)} registry products in this half (kind 'product', key of {MIN_KEY_CHARS}+ "
@@ -762,11 +894,16 @@ def make_questions(index: Index, settings: Settings, half: str, *, seed: int = S
         "answerable": f"{len(single)} eligible article numbers with a size from "
                       f"{len({i.product_key for i in single})} products of this half (eval.lookup_doc_types), "
                       f"at most {MAX_PER_PRODUCT_ANSWERABLE} per product",
+        "compare": f"{len(compared)} pairs of products of this half that each have a document of their own "
+                   f"(eval.lookup_doc_types), at most {MAX_PER_PRODUCT_COMPARE} questions per product",
     }  # fmt: skip
     questions: list[ProbeQuestion] = []
     counts: dict[str, int] = {}
     for family in FAMILIES:
-        chosen = _pick(family, kinds[family], pools[family], per_family, limits.get(family, 1), seed)
+        if family == "compare":
+            chosen = _pick_compare(kinds[family], pools[family], per_family, seed)
+        else:
+            chosen = _pick(family, kinds[family], pools[family], per_family, limits.get(family, 1), seed)
         if len(chosen) < per_family:
             raise ProbeBuildError(
                 f"Probe family {family} ({half} half, seed {seed}) gives {len(chosen)} of {per_family} questions: "
@@ -855,6 +992,17 @@ def score_question(question: ProbeQuestion, answered: AnsweredQuestion, known_co
         row["template_numbers_stated"] = numbers_in(answer, frozenset(question.template_numbers))
         row["registry_codes_named"] = [key for key in _registry_codes_named(answer, known_codes) if key not in asked]
         row["passed"] = not failed and status != "answer"
+    elif question.family == "compare":
+        spans = code_spans(answer)
+        named = [normalize_code(code) in spans or key in spans for code, key in zip(question.compare_codes, question.compare_keys, strict=True)]
+        cited_docs = {c.doc_id for c in result.citations} if result is not None else set()
+        row["codes"] = question.compare_codes
+        row["tier"] = question.compare_tier
+        row["both_named"] = all(named)
+        row["cited"] = bool(cited_docs)
+        row["cites_both_products"] = all(cited_docs & set(docs) for docs in question.compare_docs)
+        row["answer_chars"] = len(answer) if result is not None else None
+        row["passed"] = not failed and status == "answer" and row["cited"] and row["both_named"]
     elif question.family == "vague":
         named = _registry_codes_named(answer, known_codes) if status == "clarify" else []
         row["registry_codes_named"] = named
@@ -933,6 +1081,14 @@ def summarize_family(family: Family, rows: Sequence[dict[str, Any]]) -> dict[str
     elif family == "vague":
         clarify = [r for r in rows if r["status"] == "clarify"]
         out["clarify_naming_registry_code"] = rate(_count(clarify, "registry_codes_named"), len(clarify))
+    elif family == "compare":
+        out["false_clarify"] = rate(sum(1 for r in rows if r["status"] == "clarify"), len(rows))
+        out["false_refusal"] = rate(sum(1 for r in rows if r["status"] in REFUSAL_STATUSES), len(rows))
+        out["both_named"] = rate(_count(rows, "both_named"), len(rows))
+        out["cites_both_products"] = rate(_count(rows, "cites_both_products"), len(rows))
+        out["answer_chars_median"] = median([float(r["answer_chars"]) for r in rows if r["answer_chars"] is not None])
+        out["by_tier"] = {str(t): rate(_count([r for r in rows if r["tier"] == t], "passed"), sum(1 for r in rows if r["tier"] == t))
+                          for t in sorted({r["tier"] for r in rows if r["tier"] is not None})}  # fmt: skip
     elif family == "two_facts":
         out["both"] = _count(rows, "passed")
         out["one_of_two"] = _count(rows, "one_of_two")
@@ -967,6 +1123,11 @@ def summarize_probes(rows: Sequence[dict[str, Any]], *, percentile_q: float, wor
         "questions": len(rows),
         "errors": _count(rows, "error"),
         "passed": rate(_count(rows, "passed"), len(rows)),
+        # The five families frozen first, so totals stay comparable with runs made before `compare`.
+        "passed_earlier_families": rate(
+            _count([r for r in rows if r["family"] in EARLIER_FAMILIES], "passed"),
+            sum(1 for r in rows if r["family"] in EARLIER_FAMILIES),
+        ),
         "families": {f: summarize_family(f, [r for r in rows if r["family"] == f]) for f in FAMILIES
                      if any(r["family"] == f for r in rows)},  # fmt: skip
         "statuses": dict(Counter(str(row["status"] or "ERROR") for row in rows)),
@@ -990,8 +1151,15 @@ def metric_lines(summary: dict[str, Any]) -> list[tuple[str, str]]:
     tm = summary["time"]
     lines = [
         ("Questions", f"{summary['questions']} ({summary['errors']} errors)"),
-        ("Passed, all families", _fmt_rate(summary["passed"])),
     ]
+    families = summary["families"]
+    if "passed_earlier_families" in summary:
+        lines.append(("Passed, the five earlier families", _fmt_rate(summary["passed_earlier_families"])))
+    if len(families) == len(FAMILIES):
+        label = f"Passed, all {len(families)} families (compare included)"
+    else:
+        label = f"Passed, the families run ({', '.join(families)})"
+    lines.append((label, _fmt_rate(summary["passed"])))
     for family, f in summary["families"].items():
         lines.append((f"{family}: passed", f"{_fmt_rate(f['passed'])}; median {_fmt_s(f['median_s'])}"))
         lines.append(("  statuses", _statuses(f["statuses"])))
@@ -1012,6 +1180,13 @@ def metric_lines(summary: dict[str, Any]) -> list[tuple[str, str]]:
             lines.append(("  article number of the template stated", str(f["template_numbers_stated"])))
         elif family == "vague":
             lines.append(("  ask-backs naming a registry code", _fmt_rate(f["clarify_naming_registry_code"])))
+        elif family == "compare":
+            lines.append(("  false ask-back (clarify)", _fmt_rate(f["false_clarify"])))
+            lines.append(("  false refusal (not_documented, out_of_scope)", _fmt_rate(f["false_refusal"])))
+            lines.append(("  both codes named", _fmt_rate(f["both_named"])))
+            lines.append(("  cites a page of each product's own documents", _fmt_rate(f["cites_both_products"])))
+            lines.append(("  answer length, median characters", f"{f['answer_chars_median']:.0f}" if f["answer_chars_median"] is not None else NA))
+            lines.append(("  by pair tier (0 related, 1 same letters, 2 other)", ", ".join(f"{k} {_fmt_rate(v)}" for k, v in f["by_tier"].items())))
         elif family == "two_facts":
             lines.append(("  both stated (pass) / one of two / none",
                           f"{f['both']} / {f['one_of_two']} / {f['none_stated']}"))  # fmt: skip
@@ -1038,6 +1213,9 @@ def metric_lines(summary: dict[str, Any]) -> list[tuple[str, str]]:
 def _row_note(row: dict[str, Any]) -> str:
     if row["family"] == "refusal":
         return f"handoff {row['handoff'] or '-'}"
+    if row["family"] == "compare":
+        notes = ["both codes" if row["both_named"] else "NOT both codes", "cited" if row["cited"] else "no citation"]
+        return ", ".join(notes) + (", cites both" if row["cites_both_products"] else "")
     if row["family"] in ("unknown_product", "vague"):
         notes = []
         if row.get("template_code_stated"):
@@ -1085,18 +1263,28 @@ def run_probes(
     out_root: Path,
     echo: Echo = print,
     answer_one: Callable[[Any, AnswerFn], AnsweredQuestion] = _answer,
+    families: Sequence[str] | None = None,
 ) -> EvalRun:
-    """Make one half's questions, answer them `eval.lookup_workers` at a time, score and save the run."""
+    """Make one half's questions, answer them `eval.lookup_workers` at a time, score and save the run.
+
+    `families` restricts the run to some families (default: all). The questions are made for every
+    family as always, so a family's questions do not depend on which families run.
+    """
     held = half == "held"
     set_name = HALF_SETS[half]
     workers = settings.eval.lookup_workers
     questions, sample = make_questions(index, settings, half)
+    if families:
+        unknown = sorted(set(families) - set(FAMILIES))
+        if unknown:
+            raise ValueError(f"Unknown probe families {unknown}; known: {', '.join(FAMILIES)}.")
+        questions = [q for q in questions if q.family in families]
     run_dir = make_run_dir(out_root, set_name)
     config: dict[str, Any] = {
         "run": run_dir.name, "set": set_name, "set_kind": PROBES_SET, "set_file": None, "test_run": False,
         "flags": flags or "", "started_at": datetime.now().isoformat(timespec="seconds"),
         "git": git_state(base_dir()), "index": index_state(index), "sample": sample.model_dump(),
-        "workers": workers, "settings": settings.effective_config(),
+        "workers": workers, "settings": settings.effective_config(), "families": list(families or FAMILIES),
     }  # fmt: skip
     _write_json(run_dir / "config.json", config)
     _write_jsonl(run_dir / "questions.jsonl", [q.model_dump() for q in questions])
@@ -1137,6 +1325,7 @@ def run_probes(
 
 
 __all__ = [
+    "EARLIER_FAMILIES",
     "FAMILIES",
     "HALF_SETS",
     "LANGUAGES",
@@ -1149,6 +1338,9 @@ __all__ = [
     "ProbeQuestion",
     "ProbeSample",
     "answerable_items",
+    "compare_items",
+    "own_documents",
+    "pair_tier",
     "format_console",
     "generation_bases",
     "reaches_real_key",
