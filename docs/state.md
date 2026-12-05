@@ -87,7 +87,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 04:16 on 5 December. Running: stage B of the measuring round (background job of mine, one `sfs eval` at a time, started 04:15, script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB.sh`). The chain of seven runs ended at 04:14 with 0 error rows. No coder is running. Since 04:19 an independent Opus reviewer (read-only, no model calls, deadline 04:55) reads the 14 failures of the default run on the development half and 20 of its passes against the page text, to say why questions fail and whether the pass rules measure the right thing; its report goes to `/private/tmp/claude-501/s/558536090568/scratchpad/analysis/report.md`. It may not open the held-out half or the test set. No server of mine. On the last code commit (`a83ece6`) 1,254 tests pass.
+Checked at 04:29 on 5 December. Running: (1) stage B of the measuring round (background job of mine, one `sfs eval` at a time, started 04:15, script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/stageB.sh`); (2) two Opus coders of wave 3 in the separate work tree `/private/tmp/claude-501/s/558536090568/scratchpad/wave3` (deadline 05:05; they call no model and no service). The reviewer has reported. No server of mine. On the last code commit (`a83ece6`) 1,254 tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -366,6 +366,45 @@ The chain ended at 04:14: seven runs, 120 questions each, 0 error rows, no run r
 **Guard "no check worse than on the default": margin written at 04:16, before the first candidate run ended.** Three default runs on the same 100 questions gave 1, 1, 3 (check 2, internal id), 6, 9, 8 (check 3, ask-back names a code), 2, 3, 3 (check 4, number on no cited page) and 0 for every other check. A check counts as worse when the candidate lies above the default on the same questions by more than 2 (check 2), 3 (check 3), 1 (check 4), or at all (every other check). The margin comes from default runs only. Checks 2 and 3 are bound more tightly by rule R anyway.
 
 **Stage B** (started 04:15, one run at a time, a run with error rows is repeated once): candidate on `probes`; then with the final candidate `train`, `extra`, `lookup` with seed 2 (default, then candidate), `probes-held`; last the small re-ranker at 512 tokens on `probes`, a measurement for the owner's re-ranker decision and nothing else.
+
+### Failure analysis (independent Opus reviewer, read-only, 04:19 to 04:25)
+
+Report: `/private/tmp/claude-501/s/558536090568/scratchpad/analysis/report.md` (saved by me from the hand-back). It read the default run `20261205-024118-probes` and the `synthesis_rule` run against the page text of the index. No model call, no held-out half, no test set.
+
+| Family | A page not in context | B page there, model refused or asked back | C answer wrong or incomplete | D pass rule too strict | E question flawed | Fails |
+|---|---|---|---|---|---|---|
+| refusal | 0 | 0 | 1 | 0 | 0 | 1 |
+| unknown product | 0 | 0 | 0 | 0 | 0 | 0 |
+| vague | 0 | 0 | 3 | 0 | 0 | 3 |
+| two facts | 0 | 1 | 1 | 1 | 0 | 3 |
+| answerable | 0 | 0 | 0 | 0 | 0 | 0 |
+| compare | 0 | 4 | 0 | 0 | 3 | 7 |
+| total | 0 | 5 | 5 | 1 | 3 | 14 |
+
+- **Search is not the weak part on these questions:** the page with the answer was in the context for all 14.
+- **Passes:** every fifth pass in file order, 20 in all, checked against the page: 20 true passes. A scan of all rows found one false pass (a product code given where the article number was asked; the answerable rule does not use its own `exact` field) and one lucky pass on a flawed question.
+- **Two code bugs, both repeated by me on the real index** with `/private/tmp/claude-501/s/558536090568/scratchpad/analysis/sizes.py`: (1) `evidence.sizes_apart` returns nothing when a question gives two sizes for one product, so such questions get no table rows; (2) `find_products` reads a one-letter word after a size into the code ("…×120 e …" gives variant `120E`), so that product gets no guaranteed page and no table row.
+- **Faults of the measure** (kept as they are until the round ends, see decisions): the answerable rule ignores `exact`; two-facts ignores `exact_or_apart`; the compare rule checks neither content nor that both products are cited, and the generator pairs products without lengths for a length comparison; any ask-back passes a vague question, also one that holds an answer; the leak fields of unknown-product never fail a row; `unsupported_numbers` only looks at cited pages. One product size has two different article numbers in the documents (product sheet against three 2025 catalogues); the registry takes the product sheet.
+- **The reviewer's warning on noise:** the `synthesis_rule` run gained 3 comparisons and had 6 flips in other families; one run per setting can not tell 3 from chance. My answer: the default against itself had 0 flips in the comparison family and 4 in the others, and rule H asks for the gain again on the held-out half.
+
+### Wave 3: the two reading bugs (coders started 04:27; rule W3 written 04:29, before any run)
+
+Two Opus coders work in a separate work tree (`/private/tmp/claude-501/s/558536090568/scratchpad/wave3`, branch `wave3`, own environment), so stage B is not disturbed. Deadline 05:05. I review, apply the patch to `build` after stage B has ended, and commit.
+
+| Coder | Change | Setting (default = old behaviour) | Files |
+|---|---|---|---|
+| Reading bugs | Several sizes given apart become table rows; a one-letter word after a size, separated by a space, is no longer kept in the code | `answer.sizes_apart_max: 1` (new value 3), `retrieval.size_letter_across_space: true` (new value false) | `answer/evidence.py`, `retrieval/entities.py`, `config.py`, `config/settings.yaml`, call sites, tests |
+| Measuring | `sfs eval --probe-seed N` (a third slice of probe questions); `sfs eval --checks RUN ...` (the nine code checks as part of the command) | none | `cli.py`, `eval/`, tests, README |
+
+**Rule W3 (how the two fixes are judged).** Both fixes act before the model call. So for every question the script can say whether its reading changes (the products found, or the sized entries that give table rows).
+
+1. Baseline: the defaults as they stand after the measuring round.
+2. Before any run, a script counts the touched questions, per fix, in: the development half, the slice made with `--probe-seed 3`, the lookup set with seed 2, the training and extra sets. Only counts of the seed-3 slice and the held-out half are read, never their texts.
+3. Runs: baseline and baseline plus both fixes on the development half and on the seed-3 slice (only the families that hold touched questions); the lookup check with seed 2 and the training set with the fixes.
+4. A fix passes if, on its own touched questions of the development half and the seed-3 slice together, it gains at least as many questions as it loses, and the seed-3 slice alone does not lose more than it gains. Untouched questions do not count; their flips are reported as noise. If an untouched question shows another prompt size or other context pages than in the baseline run, my script is wrong and nothing is read until that is explained.
+5. Guards as before: training thresholds (status 8 of 10, must-have 22 of 28, must-not at most 2), lookup with seed 2 at most 1 below the baseline, the code checks with the margins of 04:16.
+6. If a fix touches fewer than 5 questions on the two probe sets together, it has no measured gain: it then passes on the offline proof (the rows are there, the code is read right) plus the guards, and the report says that its gain is not measured.
+7. A fix that fails is not run again.
 
 ### Wave 2, as first planned at 01:49 (kept for the record)
 

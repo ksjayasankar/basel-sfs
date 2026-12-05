@@ -6,6 +6,14 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Failure analysis and wave 3 (5 Dec, 04:29)
+
+1. An independent reviewer read the 14 failures of the default run against the page text. Result: none is a search miss (the page was in the context every time); 5 times the model wrote the content but called it a refusal or an ask-back, 5 times the answer was wrong or incomplete, 1 pass rule was too strict, 3 comparison questions were flawed. Reason for the review: a pass count does not say why a question fails.
+2. Two code bugs it found are being fixed (wave 3), each behind a setting at the old behaviour: a question that gives two sizes apart from the product gets no table rows; a one-letter word after a size (Italian "e") is read into the product code. Reason: I repeated both on the real index; both are faults of a rule in code, not wording for one question.
+3. The pass rules and the question generator stay frozen until the round ends, although the reviewer found faults in them (among 120: one false pass, one lucky pass, one too-strict fail, three flawed questions). Reason: this round compares runs pair by pair under one rule, and the faults hit both sides alike; a rule changed in the middle would be a second measure. Wherever the number is quoted it is 106 of 120 with these faults named (104 to 110 depending on how they are counted).
+4. Not taken up: a second model call for refusals that carry content, and a check of every article number against the code it is named with. Reason: the first costs a call of about 6 seconds and can turn true refusals into answers; the second can not be measured before the freeze. Both go into the limitations.
+5. Wave 3 is judged only on the questions whose reading the fixes change, found by script before any run (rule W3 in `state.md`). Reason: the fixes act before the model call, so every other question gets the same prompt and its flips are chance.
+
 ## Measuring round: development half read (5 Dec, 04:16)
 
 1. No limit is widened. Reason: the default against itself on the frozen 100 questions moved no family by more than 1 and the total by 0; the comparison family gave 13 of 20 twice with no question changing side.
