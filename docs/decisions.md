@@ -6,6 +6,12 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Space address unreachable; runs back on the laptop (5 Dec, 07:24)
+
+1. The remaining runs go to the local model server again. Reason: since 07:09:50 no call to any `*.hf.space` address gets an answer from this laptop (TLS completes, then nothing), although the Space ran and Hugging Face reports no incident; waiting costs more than the hour the local runs take.
+2. Nothing in the judging changes, and no held-out question was answered before the switch. Reason: the GPU script never started a run.
+3. The final run uses the GPU only if the address answers again. Reason: response times count only from the GPU; if it stays unreachable, the times quoted are last night's from the A10G, with that label.
+
 ## Development pair read: the candidate shrinks (5 Dec, 07:09)
 
 1. `answer.extras_wording=general` is rejected. Reason: with it and the synthesis rule together the vague family lost 2 of 20 on the development half, below the "no harm" limit of -1; the total stayed at 106 of 120.
