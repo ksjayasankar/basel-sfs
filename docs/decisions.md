@@ -1,10 +1,28 @@
 # Decisions
 
-**Next action:** (11:24) the main folder is on v2 since 11:20 (`build` = `v2`); the owner restarts their server once to run it. Open for the owner: team name, members and video link for the report's header (then the PDF is made again), deck placeholders and PDF, push target and history. Code freeze 12:00, submit 14:30.
+**Next action:** (11:59) the owner decides about the hosted demo (SFS data in a private store at Hugging Face, public address behind a password, hardware and hours) and gives team name, members, video link and the push target. Then: `deploy/demo/deploy_demo.py --yes-create` if they agree, the report PDF again, the push. Submit 14:30.
 
-**State:** (11:24, 5 Dec) v2 is what gets submitted and is checked out in the main folder: v1 (tag `v1-frozen`) plus one setting for conflicting article numbers, kept-open connections and the owner's UI commit (FixFinder). 1,317 Python tests and 146 UI tests pass there. The report is `technical_report.md` in the root: 5 pages as PDF, limit 6. The test set was not run on v2.
+**State:** (11:59, 5 Dec) v2 is the submission, checked out in the main folder. Since 12:00 it also holds packaging: `sfs doctor`, `scripts/run_local.sh`, an access gate for a hosted demo (off by default) and `deploy/demo/`. 1,355 Python tests pass. The answer pipeline is unchanged since the v2 defaults. Nothing is hosted and nothing is pushed yet.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Follow-up scene of the video: not a v2 fault (5 Dec, 11:59)
+
+1. Reported by the owner: in the video's follow-up scene ("Passt die Tülle auf unsere Schraube?", then "Tülle RP48, Schraube BS-4,8") v1 had answered from Product Sheet BS-4,8 page 3; on v2 the reply was a question back or "not documented".
+2. Checked before touching anything: the UI code that joins the reply to the first question is unchanged since v1; the request to Apertus for this text is byte for byte the same under v1's and v2's settings; the frozen v1 code, asked at the same minute, fails the same way (v1: 0 of 9 answered, v2: 0 of 9, three wordings). So nothing is reverted.
+3. The cause is the model's reading: the right pages are in the context (the sleeve's own sheet lists the screw under "Products to combine with"), its reasoning even says so, and then it lets the catalogue, which lists another sleeve for that screw, decide for a refusal. The morning's answer was the endpoint's other reply to the same request.
+4. Not fixed. Reason: it would be a prompt change, the pipeline is frozen, and nothing could be measured before submission. It goes into the limitations as a wrong refusal seen in the demo.
+5. Kept-open connections were tested as a suspect and cleared: calls after 40, 100 and 200 idle seconds to the helper-model server took 0.3 to 1.0 s with no retry, the same as with v1's setting.
+6. For the video, a follow-up that worked 3 of 3 times on v2: "Welche Artikelnummer hat unsere Schraube?" (question back, 3 of 3), then "BS-6,1×300" (answer with the article number, Product Sheet BS-6,1 page 2 cited, 3 of 3). Given to the owner; the video is theirs.
+
+## Submission packaging: three agents (5 Dec, 11:59)
+
+1. Deck (the owner's Slides artifact): app name FixFinder on every slide, the results slide's time line now says "goal under 5 s, not met", the footer line carries the v2 result (24 of 24, v1: 10 of 24) in place of two older figures, speaker notes corrected (6.3 s was wrong). Still 10 slides. Placeholders left for the owner: team name and names (slides 1 and 10), demo area (9), QR and repository account (10).
+2. Local setup: `sfs doctor` (ten checks, one line each with the fix; exit code 0 only when a question can be answered), `scripts/run_local.sh` (one command from clone to UI; macOS and Linux), `sfs ingest` now ends with exit code 3 and a clear line when a guard stopped it early. Proven on a fresh clone: 20 files to a cited answer in about two minutes. Neither helper model is gated at Hugging Face.
+3. Found by that test and fixed in the script: without `RERANK_MODEL` in `.env` the model server loads the 4B re-ranker (about 8 GB, GPU only). The script now sets the 0.6B. Reason: a judge's laptop would hang on that download.
+4. Hosted demo, prepared only: an access gate in the API (HTTP Basic, on only when `SFS_ACCESS_PASSWORD` is set; `/health` stays open), one container with model server and assistant (no document parser inside; proven that answering does not import it), the index fetched at start from a private dataset repository, page images left out, a deploy script whose default is a dry run. Reason for stopping there: storing SFS-derived text at a third party and opening a public address are the owner's decisions.
+5. Not tested for the hosted demo: the image build (no Docker daemon on the laptop), the index download in the container, the browser's password prompt behind the Space's proxy.
+6. The freeze of 12:00 holds for the answer pipeline. These additions are packaging and went in between 11:43 and 11:59 at the owner's request.
 
 ## Main folder on v2, report cut to the page limit (5 Dec, 11:24)
 

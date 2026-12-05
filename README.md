@@ -389,6 +389,8 @@ There are two versions of the UI:
 
 The folder that is served is `serve.ui_dir` in `config/settings.yaml`; when it has no `index.html`, `sfs serve` says so and serves the API only.
 
+**Hosted demo (optional).** A password-protected demo can be put on a Hugging Face Space with one command; the index stays in a private store and is deleted after the event. See [docs/hosting.md](docs/hosting.md). Dry run: `.venv/bin/python deploy/demo/deploy_demo.py`; go live with `--yes-create`; remove with `--delete --yes-delete`.
+
 ## License
 
 All Hack Apertus projects are open-sourced. Please check our Terms & Conditions for specific licensing details (6. What you build is open source): https://hackapertus.ch/terms-and-conditions
