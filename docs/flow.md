@@ -65,7 +65,7 @@ The helper models:
 |---|---|---|---|
 | Apertus v1.5 70B | Reads image pages, labels each document | Writes the answer (one call); in `sfs eval` it also judges answers | CSCS / Keera gateway |
 | EmbeddingGemma 2 | Search vector of every page | Search vector of the question | Model server |
-| Qwen3-Reranker (4B by default, 0.6B by setting) | not used | Scores pages against the question | Model server |
+| Qwen3-Reranker (0.6B by default since 5 December, 4B by setting) | not used | Scores pages against the question | Model server |
 
 ## Redraw the picture
 

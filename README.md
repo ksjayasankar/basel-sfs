@@ -124,7 +124,7 @@ uv run sfs smoke
 
 ### 2. Start the helper model server
 
-The search model (`google/embeddinggemma-2`) and the re-ranker (`Qwen/Qwen3-Reranker-4B` and `-0.6B`) run on one small server in `src/model_server/`. Both are open-weight models. Apertus stays the only model that writes answers.
+The search model (`google/embeddinggemma-2`) and the re-ranker (`Qwen/Qwen3-Reranker-0.6B`, the default since 5 December; the 4B by flag) run on one small server in `src/model_server/`. Both are open-weight models. Apertus stays the only model that writes answers.
 
 On a GPU (private Hugging Face Space, A10G; needs `HF_TOKEN` with the Write role in `.env`):
 
@@ -139,15 +139,15 @@ set -a; source .env; set +a
 uv run python src/model_server/check_server.py --url "$MODEL_SERVER_URL"
 ```
 
-**Without the GPU (fallback, tried on 5 December 2026 on an Apple M2 Pro with 16 GB).** The same server runs on a laptop with the small re-ranker; the 4B re-ranker needs the GPU. In an environment that has `torch`, `sentence-transformers`, `transformers`, `fastapi` and `uvicorn` (the `server` extra of this project):
+**Without the GPU (tried on 5 December 2026 on an Apple M2 Pro with 16 GB).** The same server runs on a laptop with the small re-ranker, which is the default; the 4B re-ranker needs the GPU. In an environment that has `torch`, `sentence-transformers`, `transformers`, `fastapi` and `uvicorn` (the `server` extra of this project):
 
 ```bash
 export MODEL_SERVER_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
 RERANK_MODEL=Qwen/Qwen3-Reranker-0.6B PORT=8790 PYTHONPATH=src python -m model_server.app
 # in the shell that runs sfs: the same token, and the local address
 export MODEL_SERVER_URL=http://127.0.0.1:8790
-uv run sfs ask "..." --flags reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512
-uv run sfs serve --flags reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512   # the browser UI
+uv run sfs ask "..."
+uv run sfs serve          # the browser UI
 ```
 
 Shell variables win over `.env`, so `.env` can stay as it is. The index built with the GPU server is used unchanged (same search model). Measured: the server is ready in 12 seconds once the two models are in the local Hugging Face cache (about 2.5 GB); one answer took 14.6 seconds, of which 9.5 seconds re-ranking 40 pages (on the A10G: 1.3 seconds).
@@ -188,7 +188,7 @@ The input is XLSX, CSV or JSONL with a question column and an optional ID column
 uv run sfs eval --set train                  # 10 training questions, judged by Apertus
 uv run sfs eval --set extra                  # 10 more
 uv run sfs eval --set lookup                 # 80 table lookups made from the index, exact match, no judge
-uv run sfs eval --set train --flags reranker=Qwen/Qwen3-Reranker-0.6B,context_pages=6
+uv run sfs eval --set train --flags reranker=Qwen/Qwen3-Reranker-4B,retrieval.rerank_max_tokens=1024   # the larger re-ranker (GPU)
 uv run sfs eval --compare RUN_A RUN_B        # two saved runs side by side, question by question
 uv run sfs eval --set probes --probe-seed 3  # probe questions from another seed: a new slice, seed saved in the run
 uv run sfs eval --checks RUN_A RUN_B         # the nine code checks over saved runs, no model call
