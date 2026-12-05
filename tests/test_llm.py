@@ -186,6 +186,21 @@ def test_persistent_5xx_raises_gateway_error_after_all_attempts(settings: Settin
     assert len(sleeps) == attempts - 1
 
 
+def test_403_is_retried_because_the_gateway_refused_a_valid_key_for_a_while(settings: Settings) -> None:
+    client, sdk, sleeps = make_client(settings, [status_error(403, message="invalid API key"), completion("ok")])
+    result = client.chat([{"role": "user", "content": "x"}], max_tokens=5)
+    assert result.text == "ok" and result.attempts == 2
+    assert len(sdk.calls) == 2 and len(sleeps) == 1
+
+
+def test_persistent_403_raises_gateway_error_after_all_attempts(settings: Settings) -> None:
+    attempts = settings.llm.retry_attempts + 1
+    client, sdk, _ = make_client(settings, [status_error(403, message="invalid API key")] * attempts)
+    with pytest.raises(GatewayError, match="HTTP 403") as info:
+        client.chat([{"role": "user", "content": "x"}], max_tokens=5)
+    assert info.value.status_code == 403 and info.value.attempts == attempts and len(sdk.calls) == attempts
+
+
 def test_client_error_is_not_retried(settings: Settings) -> None:
     client, sdk, sleeps = make_client(settings, [status_error(400, message="response_format not supported")])
     with pytest.raises(GatewayError, match="HTTP 400") as info:

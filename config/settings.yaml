@@ -76,7 +76,7 @@ llm:
   json_mode: json_schema            # json_schema | json_object | prompt (PRD 9.4)
   label_model: null                 # null means LLM_NAME
   vision_model: null                # null means LLM_NAME
-  retry_attempts: 3                 # extra attempts on 429, 5xx, connection errors and timeouts
+  retry_attempts: 3                 # extra attempts on 403, 429, 5xx, connection errors and timeouts
   retry_base_delay_s: 1.0           # first backoff delay; doubles per attempt, with jitter
   retry_max_delay_s: 20.0           # upper bound for one backoff delay
 

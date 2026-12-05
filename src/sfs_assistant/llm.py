@@ -234,7 +234,10 @@ def _is_retryable(error: Exception) -> bool:
     if isinstance(error, openai.APIConnectionError):  # includes APITimeoutError
         return True
     if isinstance(error, openai.APIStatusError):
-        return error.status_code == 429 or error.status_code >= 500
+        # 403 is retried too: on 5 Dec 2026 the event's gateway answered "403 - invalid API key" for
+        # about two minutes with a key that worked before, during (other calls passed) and after.
+        # With a key that is really wrong this costs the backoff delays before the same error.
+        return error.status_code in (403, 429) or error.status_code >= 500
     return False
 
 
