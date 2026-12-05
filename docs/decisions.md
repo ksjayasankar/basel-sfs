@@ -2,9 +2,33 @@
 
 **Next action:** say which re-ranker you want: (a) small one for the chat and the 4B for batch and eval, both stated in the report (my pick), (b) small one everywhere, (c) leave the 4B everywhere.
 
-**State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
+**State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed. Harness round (5 Dec, from 01:34): checks over saved runs, rule-made probe questions (two halves) and nine answer settings are committed, every setting off; the default scores 91 and 93 of 100 on the development probes; the pass rules are written and the measuring runs start next.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Measuring round: rules fixed before the runs (5 Dec, 02:31)
+
+1. Five prompt changes get one run each on the development probes; the candidate that comes out is decided on the held-out half, read once. Reason: a decision on questions that were looked at is a decision on memory.
+2. A replacement of a fitted sentence only has to do no harm; an addition has to show a gain of 2 questions where it claims one. Reason: the default moves by 1 per family and 2 in total by itself (two default runs, 97 questions compared), and an addition makes the prompt longer for every question.
+3. The note for unknown codes is rejected without a run. Reason: the default refuses 20 of 20 unknown codes twice, so there is nothing to gain; the note fires on 4 of 18 everyday technical questions, a harm no probe family can see.
+4. The check for unsupported product codes stays off, and the second call for ask-backs is not measured. Reason: 0 of 132 answers on four default runs carry a code that is on no cited page; stripping leaves a code in 2 of 56 ask-backs, so a second call buys nothing.
+5. Accepted harness changes become defaults without asking again; the re-ranker does not. Reason: the owner asked for a better harness with every decision logged; the re-ranker was a different question and is still open.
+
+## Wave 2 reviewed and committed (5 Dec, 02:26)
+
+1. All of wave 2 went in as one commit, every setting at the old behaviour. Reason: the nine settings share two files, and a setting without its code would be a stub.
+2. Before the commit I replayed both repairs over all 1,549 saved answers and read every changed sentence. Reason: a repair that edits the answer text in code must never produce a broken sentence; the replay found doubled words ("Product Sheet Product Sheet"), fixed before the commit.
+3. A registry entry counts as a product code only if it holds a digit. Reason: 85 of 463 entries hold none (abbreviations, material names, two everyday nouns) and made the repair cut a list of materials out of an ask-back. One definition for the measure and the repair.
+4. The registry itself is not cleaned now. Reason: a rebuild changes search for every question and could not be measured before the freeze; the digit rule removes the harm where it showed.
+5. Wave 2 was committed only after a real run showed the defaults unchanged: same prompt size, pages, status and number of model calls for 10 of 10 training questions.
+
+## Probe sets frozen (5 Dec, 02:19)
+
+1. Two halves of 100 rule-made questions, five families of 20, four languages; the halves share no wording, product, code or value. Reason: the measuring base had to be wider than 20 practice questions, and one half must stay unread.
+2. An "answerable" family stands next to the refusal and vague families. Reason: without it every change that makes the model more cautious would look like a gain.
+3. A sixth family, comparisons, is added before any change is measured; the five families must stay question for question the same (fingerprints recorded). Reason: one planned change is a rule for comparisons, and no family could judge it.
+4. The warranty kind was left out by the coder, and I agree. Reason: the index holds warranty documents, so such a question can be answered truthfully and a pass would be unclear.
+5. The lookup-based families lean on about 15 products per half. Known limit, accepted: 20 questions per family mean one question moves a rate by 5 points, which is why the rules count questions, not rates.
 
 ## Wave 2 started; what wave 1 showed (5 Dec, 01:57)
 

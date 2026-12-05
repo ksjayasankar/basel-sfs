@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** four coders run (checked 01:57): the probe coder of wave 1 (deadline 03:05) and the three coders of wave 2 (deadlines 02:40, 02:50, 03:00). When each reports: review, run the tests, repeat its check for real, commit. The wave 2 settings sit uncommitted in `config.py`, `config/settings.yaml`, `answer/generate.py` and `answer/prompt.py` until their code lands (a setting without code would be a stub). Then: freeze the probe sets, measure the default twice on the development half (how many answers flip by themselves), write the pass rules, measure one change at a time. Open with the owner: the re-ranker (options a, b, c in `docs/decisions.md`).
+**Next action:** the measuring round of the harness changes (section "Measuring round"): rules are written, the chain of runs starts when the probe coder has delivered the sixth family (deadline 02:55). While the chain runs, nothing under `src/` is edited: every run starts a new process and would pick the edit up. After the chain: read each run against its rule, then the candidate on the held-out half, then defaults and documents. Open with the owner: the re-ranker (options a, b, c in `docs/decisions.md`).
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -78,10 +78,14 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `9dcdfd9` | React UI, edge cases round 1 (interrupted turn, retry, error sentences, batch stop and CSV, copy fallback, favicon, storage quota); 115 UI tests |
 | `23e7f89` | Streamed answers on the server: `POST /ask/stream`, streaming model call, reader for the answer field, stage events; 998 Python tests |
 | `0fff3ac` | React UI: streamed answers, stage text with seconds counter, follow-up to an ask-back; 146 UI tests |
+| `421702f` | Checks over saved eval runs (`eval/invariants.py`): 9 checks in code, no judge; 39 tests |
+| `ddd67a2` | Context composition: document order and a relevance floor for fill pages, both off; 1,062 tests |
+| `740b35b` | Probe questions made by rule, scored in code: `sfs eval --set probes` and `--set probes-held`; 1,247 tests |
+| `ee02566` | Harness wave 2: nine answer settings, all at the old behaviour (repairs in code, prompt variants, note for unknown codes) |
 
 ## Running now
 
-Checked at 01:57 on 5 December. Four Opus coders run: the probe coder (wave 1) and three coders of wave 2 (section "Harness engineering"). No eval of mine, no server of mine. On the last commit 1,062 tests pass; `tests/test_probes.py` belongs to the probe coder and may fail while that work is in progress.
+Checked at 02:30 on 5 December. One Opus coder runs: the probe coder, adding a sixth family of probe questions (comparisons), deadline 02:55. No eval of mine, no server of mine. On the last commit (`ee02566`) 1,247 tests pass. The wave 2 code is committed with every setting at the old behaviour.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -172,7 +176,7 @@ Sources it names: the long-context guidance of two model vendors (documents firs
 | Auditor | Reported 01:48; see "Audit" above | none (read-only) |
 | Check coder | 9 checks over saved runs plus answer length per status; 39 tests; I ran it myself on four runs and on a made-up test folder (refused) | `421702f` |
 | Context coder | `retrieval.context_order` and `retrieval.fill_min_score_ratio`, both off; 90 tests in its two files | `ddd67a2` |
-| Probe coder | still working; got the additions from the audit at 01:49 | |
+| Probe coder | Reported 02:17. Five families of 20 questions per half, made from the index at run time, scored in code; 21 tests; two real runs of the development half. Sent back at 02:20 for a sixth family (comparisons) | `740b35b` |
 
 **What the checks show on today's runs (counts by code, no judge):**
 
@@ -201,13 +205,49 @@ The settings were added by me first (all at the old behaviour), so that no two c
 | Prompt coder | Five independent variants, each off: reasoning by parts; the answer field's extras without practice examples; evidence block after the context; a two-line reminder before the question; one rule for comparisons and "which product suits" questions. Wording written without opening the practice sets | `answer/prompt.py`, `tests/test_prompt.py` | 02:40 |
 | Unknown-code coder | A line in the evidence block when a product-code-shaped token of the question resolves to no product and stands on no page of the index | `answer/evidence.py`, a retrieval file, tests; one function of `generate.py` | 02:50 |
 
-### Wave 2 results so far (02:09); nothing of wave 2 is committed yet
+### Probe sets: frozen at 02:19 (commit `740b35b`)
+
+`uv run sfs eval --set probes` asks the development half, `--set probes-held` the held-out half. The questions are made at run time from the index and the registry with seed 20261205; the same seed and index give the same questions. Scoring is in code, no judge. Coders may read the development half question by question. Of the held-out half only totals are read, and only by me; the command prints totals only.
+
+| Family | How the question is made | Pass |
+|---|---|---|
+| refusal | A kind the documents never answer, most with a real product code. 12 of 20 are kinds the prompt names (price, calculation, other makers), 8 are kinds it does not name (reported apart) | A refusal status with its pointer; off the list: any status but `answer` |
+| unknown_product | A code built by rule from a real one (one digit run changed), which reaches no registry product and stands on no page | Not `answer`. Also counted: replies that name a real neighbour |
+| vague | No product, substrate or size | `clarify`. Also counted: ask-backs that name a registry code |
+| two_facts | Two values of one product in one question (two sizes, or two article numbers) | Both stated, exact, and no value of a neighbouring row |
+| answerable | The twins of the vague and refusal kinds, with a real product and size | `answer` with a cited page. False ask-back and false refusal rates reported |
+
+Checked by me on the real index (script `/private/tmp/claude-501/s/558536090568/scratchpad/unknown_mine/freeze.py`):
+
+- 100 questions per half, 20 per family; German, English, French and Italian in each half (21 to 29 per language).
+- The halves share no wording kind, no product, no code, no expected value, no question.
+- No probe question shares five consecutive words with a training or extra question. (The test set was not opened.)
+- Fingerprints (first 16 characters of the SHA-256 over ids and question texts): development `55f0ffb8f694c90e`, held-out `a15a4de8e1772df4`. A change of the generator that moves either number breaks the comparison with earlier runs.
+
+**Default on the development half, two runs** (`20261205-015601-probes`, `20261205-020800-probes`): 91 and 93 of 100. Refusal 18 and 19, unknown product 20 and 20, vague 17 and 18, two facts 16 and 16, answerable 20 and 20. No false ask-back and no false refusal on the answerable twins. In two_facts the registry page was in the context for all 20, so those 4 misses are the model's, not the search's.
+
+**The noise floor, measured:** the first run was made before the unknown-code templates were tightened, so 97 questions are the same in both. On those 97, compared question by question (script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/pair.py`): 2 results flipped (both from fail to pass, one in refusal, one in vague), 4 statuses differed, and 46 answer texts were word for word the same. So on this set a family moves by 1 and the total by 2 without any change. A change has to beat that.
+
+**What the default does wrong on the probes** (the failure classes the round can work on): two_facts 4 of 20 (one of the two values missing, or none); vague 2 to 3 of 20 answered instead of asked back; a calculation kind answered with a question back instead of a refusal; about a third of the ask-backs name product codes the question did not; 4 to 5 of 20 replies to an unknown code name a real neighbour, some with its facts.
+
+**Being added (probe coder, deadline 02:55):** a sixth family, `compare`: two real products of one half asked about together. Pass: `answer`, a cited page, both codes named. Reason: one planned change is a rule for comparisons, and no family could judge it; on the extra set one comparison is refused and one "which product" question gets a question back. The five families above must stay question for question the same (fingerprints).
+
+### Wave 2 results (02:26): committed as `ee02566`, every setting at the old behaviour
 
 | Coder | Reported | What I checked myself | Open |
 |---|---|---|---|
 | Prompt coder | 02:03. Five variants in `answer/prompt.py`, 77 tests in its file | Built the prompt with the committed code and with the new code on the real configuration: system prompt identical (7,117 characters) with the settings at the old values; user message identical in all four cases (with and without evidence block and citation note). Read every new sentence: no product, number or practice content | Commit together with the settings |
 | Unknown-code coder | 02:07. Detection in `retrieval/entities.py`, lookup set in `retrieval/search.py` (33,645 code-shaped keys of the 5,780 pages, built once in 2.3 s, then under 1 ms per question), lines in `answer/evidence.py`; `evidence_for` in `generate.py` now gets the index. 47 tests | My own script on the real index (`/private/tmp/claude-501/s/558536090568/scratchpad/unknown_mine/check.py`): 40 real codes in four languages, 0 called unknown; 6 made-up codes, 4 caught (the two written with a space are missed); 18 everyday technical questions, **4 fire** (glued technical names that stand in no document, such as a fire class, a bit size, a calendar week, a pipe size) | The 4 of 18 is a risk the probe sets can not see: the note is true for those tokens, but the model may refuse a question it could answer. If the default already refuses made-up codes, the note is not needed. Also open: warm-up of the lookup set (first question pays 2.3 s) |
-| Check-and-repair coder | not yet (deadline 03:00) | | |
+| Check-and-repair coder | 02:10, and after my two fixes 02:14. `repair_short_ids`, `clarify_codes` (keep, strip, retry), `unsupported_codes` (off, flag, retry) in `answer/verify.py` and `answer/generate.py`; at most one extra model call per question in total; the checks over saved runs import the same detection. 73 + 51 + 39 tests in its three files | Replayed both repairs offline over every saved answer of 62 earlier runs (1,549 replies, 99 ask-backs; script `/private/tmp/claude-501/s/558536090568/scratchpad/unknown_mine/replay.py`) and read the before and after of each changed text: 20 replies with an internal id, 56 ask-backs that list codes; after stripping, 2 keep a code | `unsupported_codes` is not measured yet; `ProductCodes` is rebuilt per question when a repair is on (no cache) |
+
+**Two defects I found in the replay, both fixed by the coder before the commit:**
+
+1. **Doubled words.** The model often writes the kind of document next to the id, and the title starts with the same words: "(Product Sheet D1)" became "(Product Sheet Product Sheet …)". Now words that repeat the start of the title, directly before the id or directly after it, are written once. After the fix no doubled words are left in the 20 replies.
+2. **Registry entries that are no product codes.** The registry holds 463 entries, 85 of them without any digit: short abbreviations, other makers' product names, material names, and two ordinary plural nouns. They made the repair remove a bracketed list of membrane materials from an ask-back, and flag an answer for two everyday words. Rule now, one definition for the measure and the repair: an entry counts as a product code only if its registry key holds a digit. The count of check 3 on the three runs of this night did not change.
+
+**The defaults are unchanged by wave 2, checked on the real pipeline (02:21 to 02:24, run `20261205-022150-train`):** same prompt size, same context pages, same status and same number of model calls for 10 of 10 training questions as in the default run of 01:21; must-have facts 23 of 28, status 9 of 10; no repair and no flag recorded.
+
+**The repairs on answers nobody tuned on** (the two default probe runs, offline, script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/repairs_offline.py`): of 20 ask-backs, 9 and 6 name codes the question did not; after stripping 0 and 0. Every stripped sentence reads as a normal sentence ("Please specify the product, the substrate (steel deck, timber deck, etc.) and the thickness …"). One internal id per run, replaced by its title.
 
 The exact wordings the prompt coder delivered (to be measured, none is a default):
 - `reasoning_style=parts`: "at most 40 words. List what the question asks for, part by part (a value, a choice, a comparison, a yes or no, a list), and for each part the document id and page that answer it, or "no page". Name a missing product, substrate or thickness only if a part cannot be answered without it. Name pages; do not restate values and do not summarise the table."
@@ -217,6 +257,59 @@ The exact wordings the prompt coder delivered (to be measured, none is a default
 - `evidence_position=after_context`: context, then evidence block, then (reminder), answer language, question.
 
 The prompt coder's own warnings: the reminder is the most likely to backfire (it stands nearest the question and applies to every question; a vague question may get answered with an assumed product, which looks like a gain on the answerable twins unless flips are read in both directions); `parts` no longer asks for the table row, so the lookup check must guard against neighbouring-row answers; `parts` alone may not stop false ask-backs because rule 4 still pulls that way.
+
+### Measuring round: plan and pass rules, written at 02:31, before the first run
+
+**What is measured, and what is not.** Baseline for everything is the current default (the 4B re-ranker); the re-ranker question is the owner's and is kept apart.
+
+| Change | Kind | Measured? |
+|---|---|---|
+| `reasoning_style=parts` | Replaces a sentence fitted to a training question; may also help questions with several parts | Yes, run 2 |
+| `extras_wording=general` | Replaces examples taken from training questions | Yes, run 3 |
+| `evidence_position=after_context` | Addition: the evidence block next to the question | Yes, run 4 |
+| `closing_reminder=true` | Addition: two lines before the question | Yes, run 5 |
+| `synthesis_rule=true` | Addition: a rule for comparisons and "which product suits" questions | Yes, run 6 |
+| `repair_short_ids=true`, `clarify_codes=strip` | Repairs in code after the reply; they change text only, never status or sources | Offline on saved answers (no noise), and live as part of the candidate |
+| `unknown_code_note=true` | Addition | **No, rejected without a run.** The default already refuses 20 of 20 unknown codes twice, so there is nothing to gain on the pass count; and the note fires on 4 of 18 everyday technical questions (my check on the real index), a harm no probe family can see |
+| `unsupported_codes=flag` or `retry` | Check after the reply | **No, stays off.** On four default runs of this night (132 replies with status `answer`: probes, training, extra, lookup) not one answer names a product code that is on no cited page (script `/private/tmp/claude-501/s/558536090568/scratchpad/harness/unsup_offline.py`). Nothing to repair at the default |
+| `clarify_codes=retry` | A second model call instead of stripping | **No.** Stripping leaves a code in 2 of 56 ask-backs; a second call costs about 6 seconds for nothing measurable |
+| `context_order=best_last`, `fill_min_score_ratio` | Context composition | **No** (the audit's cut, adopted at 01:49; the evidence row cap is not fixed for `best_last`) |
+
+**The chain** (one process at a time; about 13.5 minutes per run of 120 questions with the sixth family; about 95 minutes in all). While it runs nothing under `src/` or `config/` is edited.
+
+| Run | Set | Flags |
+|---|---|---|
+| 1 | `probes` | none: the default a third time, now on all six families |
+| 2 | `probes` | `answer.reasoning_style=parts` |
+| 3 | `probes` | `answer.extras_wording=general` |
+| 4 | `probes` | `answer.evidence_position=after_context` |
+| 5 | `probes` | `answer.closing_reminder=true` |
+| 6 | `probes` | `answer.synthesis_rule=true` |
+| 7 | `probes-held` | none: the default on the held-out half (totals only) |
+
+**Words used in the rules.** Two runs are compared question by question. The net of a family is the number of its questions that fail in the default run and pass in the other run, minus the number that pass in the default run and fail in the other. The default run for the development half is run 1.
+
+**Noise.** Measured before (two default runs, 97 questions): a family moved by 1, the total by 2. Run 1 against `20261205-020800-probes` measures it again on the frozen 100. If a family's net between those two default runs is 2 or more in either direction, that family's limits below are widened by the same amount; nothing else in the rules moves.
+
+**Rule D (development half), per change, against run 1:**
+
+1. No harm: no family has a net below -1, and the total net is not below -1.
+2. An addition (runs 4, 5, 6) must also show a gain, since it makes the prompt longer: `synthesis_rule` a net of +2 or more in `compare`; `evidence_position` and `closing_reminder` a total net of +2 or more.
+3. A replacement of a fitted sentence (runs 2 and 3) needs no gain: it passes on "no harm".
+
+A change that fails rule D is rejected in that form. It is not run again.
+
+**The candidate** is every change that passed rule D, plus the two repairs. If more than one prompt change passed, the candidate is run once on the development half and must itself pass "no harm" against run 1 (changes can spoil each other); if it fails, the candidate shrinks to the single passed change with the highest total net, which then needs no new run.
+
+**Rule H (held-out half), the decision, read once:** the candidate against run 7. No family net below -1, total net not below -1; and if the candidate holds an addition, the family or total that addition claimed must have a net of +1 or more here too. Only totals per family are read.
+
+**Guards for a candidate that passed rule H** (the same thresholds as for the re-ranker runs of this night): training set status 8 of 10 or more, must-have facts 22 of 28 or more, must-not 2 or fewer; extra set at most 2 "disagrees" and at least 8 "agrees" or "partly"; lookup check with seed 2 at most 1 below the default with seed 2 (run in the same hour); no check over the saved runs worse than on the default. A guard that fails rejects the candidate. I know that the training set favours the fitted sentences by construction; if a replacement passes the probes and fails this guard, the fitted sentence stays and the report says so.
+
+**Rule R (the two repairs):** they become defaults if (1) applied offline to the saved answers of run 7, the ask-backs that name a code the question did not go to 1 or fewer (counts only, no held-out text is read; the sentences were read on the development half and on 62 older runs), and (2) the live candidate runs show no error and checks 2 and 3 at 1 or fewer each.
+
+**Accepted changes become defaults** in `config/settings.yaml`, one line each, and the full run on the chosen defaults follows. That is covered by the owner's "make the harness better"; the re-ranker is not, and stays as it is until the owner says.
+
+**The third slice** promised at 01:49 (one final read on questions nobody looked at): the lookup check with seed 3 is kept unread for the final run. A third slice of probes would need a seed option on the command; open, and only worth building if the round accepts a prompt change.
 
 ### Wave 2, as first planned at 01:49 (kept for the record)
 
@@ -699,12 +792,12 @@ cd /Users/jayasankarks/Documents/GitHub/Apertus_SFS
 date                                   # real clock; do not guess times
 git log --oneline | head -12           # what is committed
 git status --short                     # what is not
-uv run pytest -q | tail -2             # test suite (915)
-(cd src/ui-react && npm test 2>&1 | grep -E "Tests|Test Files")   # UI tests (69); needs `npm install` once
+uv run pytest -q | tail -2             # test suite (1,247 on `ee02566`)
+(cd src/ui-react && npm test 2>&1 | grep -E "Tests|Test Files")   # UI tests (146); needs `npm install` once
 uv run sfs smoke                       # Apertus gateway
 ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 ```
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** wait for the four coders (02:40 to 03:05), then review, test and commit each. About 60 minutes.
+**Next:** start the chain of seven probe runs when the probe coder has delivered (deadline 02:55), then read each run against its rule. About 95 minutes of machine time.
