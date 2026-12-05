@@ -365,4 +365,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** say which re-ranker you want: (a), (b) or (c). About 1 minute.
+**Next:** restart the GPU Space on Hugging Face (Settings, Restart), or tell me to. About 2 minutes. Then: re-ranker (b) or (c).
