@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** (1) read the follow-up measurement when it ends (started 01:30) and record it; no default changes without the owner's word. (2) Then start the harness engineering round the owner asked for at about 01:34 (section "Harness engineering" below): different Opus subagents, the protocol against overfitting fixed before any change, every decision logged in `docs/decisions.md`.
+**Next action:** harness round, wave 1, started 01:39: four Opus subagents (rule-made probe questions, checks over saved runs, context composition settings, an independent audit). When they report: review, run the tests, commit, freeze the probe sets, measure the default on them, then measure each change against a rule written before its run. Open with the owner: yes or no to the faster re-ranker as default (small re-ranker at 512 tokens, no pinned page; it met all seven thresholds on fresh runs). Until they say yes the default stays the 4B.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -81,7 +81,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 01:30 on 5 December. One job runs: **the follow-up measurement** to the confirming run (eval runs, one at a time, in the background). No coder, no server of mine. 998 Python tests and 146 UI tests pass.
+Checked at 01:39 on 5 December. The follow-up measurement has ended. Running: the four subagents of harness wave 1 (section "Harness engineering") and one short measuring run of mine (the 4B re-ranker at 512 tokens on the training set). 998 Python tests and 146 UI tests pass on the last commit.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -89,7 +89,7 @@ The owner has their own `uv run sfs serve` on port 8000. It must never be stoppe
 
 The owner's words: "update state and decisions. After this ends, launch different subagents to make the harness better. lets do harness engineering. Again shouldnt overfit on anything and log all the decisions."
 
-"This" is the follow-up measurement to the confirming run. Status at 01:36: not started; it starts when that measurement has ended and is recorded.
+"This" is the follow-up measurement to the confirming run. Status: wave 1 started at 01:39 (see "Wave 1" below).
 
 **My reading of "harness" (mine, not the owner's words):** everything around the one Apertus call. What goes in: which pages reach the context, their order and format, the prompt, the answer schema. What happens to what comes out: citation check, number check, retries, refusal and ask-back rules. And the measuring side that says whether a change helped: `sfs eval`, the sets, the judge. The model itself and the documents are not the harness.
 
@@ -105,6 +105,23 @@ The owner's words: "update state and decisions. After this ends, launch differen
 8. **Bounded:** every coder has a deadline and a fixed number of measurement rounds; one eval job at a time on the model server.
 
 Every decision of the round goes into `docs/decisions.md` with its reason, also the rejected ones.
+
+### Wave 1 (started 01:39; coders' deadline 02:45, the audit 02:25)
+
+Four Opus subagents, each with its own files. Coders do not use git and run no eval against the real pipeline except where stated.
+
+| Subagent | Job | Files |
+|---|---|---|
+| Probe coder | Rule-made check questions from the index and the registry, scored in code without a judge: refusal kinds (price, availability, calculation, other makers), product codes that do not exist, vague questions that need an ask-back, questions that ask for two facts at once. A development half and a held-out half by fixed seed. May make 2 short real runs to see that the questions work. | `src/sfs_assistant/eval/probes.py` (new), `src/sfs_assistant/cli.py` (eval wiring), `tests/test_probes.py` (new) |
+| Check coder | Checks over any saved run, in code: an internal document id in the answer text, product codes in an ask-back, numbers not on the cited pages, an answer without a source, a refusal without its pointer, an address the model wrote itself, answer language. | `src/sfs_assistant/eval/invariants.py` (new), `tests/test_invariants.py` (new) |
+| Context coder | Two settings, default as today: the order of the documents in the context (best first, or best last so the best page stands next to the question), and a relevance floor for fill pages. Unit tests only, no real runs. | `src/sfs_assistant/retrieval/context.py`, the retrieval part of `config.py` and `config/settings.yaml`, `tests/test_context.py`, `tests/test_config.py` |
+| Auditor | Read-only. (1) Where the harness is already fitted to practice questions (prompt rules, settings, code paths), with file and line. (2) At most 6 general changes, ranked, each with the failure class, the mechanism, the risk and how to measure it with rule-made questions; from published practice. (3) Holes in the protocol above. | none |
+
+Why these two context settings: tonight's runs showed that what stands first in the context changes how much the model writes; the order of the context is the cheapest general lever, and fill pages of low relevance are parked item 8. Neither is argued from a question's wording.
+
+**After wave 1, in this order:** review and tests; commit; make both halves of the probe sets and write their counts and seed here (frozen); measure the default on the development half, the held-out half and the lookup check with seed 2; then one change at a time, each with its pass rule written here before its run.
+
+**My own short run at 01:39:** the 4B re-ranker with pages cut to 512 tokens, training set, to know its re-rank time. It is the middle option if the owner does not want the small re-ranker. Measurement only.
 
 ## Confirming run: small re-ranker at 512 tokens plus pinned overview page (5 December, started 01:19)
 
@@ -154,6 +171,28 @@ In both, the answer was a third as long as in every other run (69 and 94 charact
 **The default is stable:** its second sample gave 23 of 28 again, the same per-question scores as the closing run.
 
 **Follow-up measurement (started 01:30, measurement only):** (1) the candidate once more on the training set, to see whether the short answers repeat; (2) the speed part alone, `reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512` without the pinned page, on train, extra and lookup, fresh runs, read against the same seven thresholds as above (fixed before these runs too). This can not make the first candidate pass: a second try that passes after a first that failed is not a pass. A change of default after this needs the owner's word.
+
+**Follow-up result (01:30 to 01:37).**
+
+*The first candidate again:* 19 of 28 must-have facts, the same two questions, the same short answers (86 and 94 characters). At temperature 0 the same context gives nearly the same answer, so this is not chance: **with the overview page pinned in first place, the model answers these two questions in one sentence.** What sits first in the context changes how much the model writes. The pinned page stays off.
+
+*The speed part alone* (small re-ranker, pages cut to 512 tokens for re-ranking, no pinned page), fresh runs against the same seven thresholds:
+
+| Measure | Holds if | Speed part alone | Default, 01:21 | Met |
+|---|---|---|---|---|
+| Training set, status right | at least 8 | 9 of 10 | 9 of 10 | yes |
+| Training set, must-have facts | at least 22 | 23 of 28 | 23 of 28 | yes |
+| Training set, must-not statements | at most 2 | 2 | 2 | yes |
+| Extra set, disagrees | at most 2 | 2 | not run today (closing run: 2) | yes |
+| Extra set, agrees plus partly | at least 8 | 8 (4 agree, 4 partly) | closing run: 8 | yes |
+| Lookup check | at least 77 | 80 of 80 | closing run: 78 | yes |
+| Median response time, training set | at least 3 s faster | 6.3 s (re-rank 1.3 s) | 12.8 s (re-rank 6.7 s) | yes, 6.5 s faster |
+
+All seven are met, and the per-question fact scores are the same as the default's on all 10 training questions. The run of 4 December with these flags gave the same picture (23 of 28; extra 3, 5, 2).
+
+**What it costs, seen in both runs of this configuration:** the expected page reached the context for 4 of 6 training questions (default 5 of 6) and was cited for 3 of 6 (default 4 of 6). One page fewer found; the fact scores did not show it.
+
+**Not changed.** The owner's go-ahead covered the combination that failed. My recommendation to the owner: make `reranker=Qwen/Qwen3-Reranker-0.6B` with `retrieval.rerank_max_tokens=512` the default (about 6 seconds per answer instead of about 13), keep the 4B reachable by flag. Run folders: `20261205-013002-train`, `20261205-013114-train` (candidate again), `20261205-013232-extra`, `20261205-013411-lookup`; list in `/private/tmp/claude-501/s/558536090568/scratchpad/confirm/runs_followup.tsv`.
 
 ## Streaming, seconds counter, ask-back follow-up (decided by the owner, 5 December, about 00:49): done 01:15
 
@@ -557,4 +596,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** read the follow-up measurement when it ends; then start the harness round. About 5 minutes until the measurement ends.
+**Next:** wait for the four subagents of wave 1 (deadline 02:45), then review, test and commit their work. About 60 minutes.

@@ -1,10 +1,25 @@
 # Decisions
 
-**Next action:** nothing needed from you now. When the follow-up measurement ends (about 5 minutes) I record it and start the harness round with different subagents.
+**Next action:** say yes or no to the faster re-ranker as default (small re-ranker at 512 tokens, no pinned page: about 6 seconds per answer instead of about 13; all seven thresholds met; one expected page fewer found on the training set).
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Harness wave 1 started (5 Dec, 01:39)
+
+1. Four subagents, each with its own files: probe questions, checks over saved runs, context composition settings, an independent audit. Reason: the owner asked for different subagents; these four do not depend on each other.
+2. The measuring side comes first (two of the four). Reason: without questions nobody has tuned on, no change can be judged.
+3. The first two harness changes are the order of the context and a relevance floor for fill pages, both default off. Reason: tonight's runs showed that what stands first in the context changes how much the model writes; neither change is argued from a question's wording.
+4. No prompt wording is changed in wave 1. Reason: prompt wording is where fitting to the 20 known questions happens most easily; it waits for the audit and the probe sets.
+5. The auditor also looks for fitting that is already in the harness. Reason: the owner's "again shouldnt overfit on anything" covers what was built yesterday too.
+
+## Follow-up to the confirming run (5 Dec, 01:39)
+
+1. The pinned overview page stays off. Reason: the second run of the same configuration lost the same four facts with the same one-sentence answers; it is an effect of the page in first place, not chance.
+2. The speed part alone (small re-ranker at 512 tokens) met all seven thresholds on fresh runs: 6.3 s median against 12.8 s, facts 23 of 28 like the default, lookup 80 of 80. Reason for measuring it: it is two of the three settings the owner had approved for a test.
+3. The default is still not changed. Reason: the owner's go-ahead covered the combination that failed; I said I would change nothing if it failed.
+4. My recommendation is to switch. Reason: 6.5 seconds less waiting per answer; the cost seen so far is one expected page fewer in the context on the training set (4 of 6 against 5 of 6), with no fact lost.
 
 ## Harness engineering: how it will be run (5 Dec, 01:36)
 
@@ -260,4 +275,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** nothing needed from you now; the follow-up measurement takes about 8 minutes.
+**Next:** yes or no to the faster re-ranker as default. About 1 minute.
