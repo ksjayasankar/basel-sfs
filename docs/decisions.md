@@ -6,7 +6,7 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
-## Report draft: my mistake, corrected (5 Dec, 02:50)
+## Report draft: my mistake, corrected (5 Dec, 02:49)
 
 1. I had the technical report written although the team gave the report, the deck and the video to the teammates on 4 December. Reason it happened: that decision was no longer in my working memory; I found it in this file's first group while updating the milestone table.
 2. The template file is restored and the draft moved to `docs/technical_report_draft.md`. Reason: the teammates' file must not be changed by this branch; the draft may still save them time.

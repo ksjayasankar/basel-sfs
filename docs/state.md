@@ -26,7 +26,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | M7 Flag comparisons | **Table exists** (23:10 to 23:53). Defaults not changed: that is fine-tuning with the owner | Section "Flag comparison runs" below: 15 runs, 6 configurations against the closing run |
 | M8 UI and API | **Done 23:59** (`3dc863c`, `7410d66`, `03a2a48`, `6863f2c`, log fix after it) | `uv run sfs serve`, then `http://127.0.0.1:8000/`. Seen by me in a real headless browser: the page shows "Live"; the length question of the PRD gives "Antwort gefunden" with 35 to 300 mm, article number 2156413, a clickable mark and the source card "Product Sheet BS-6,1 \| EN \| V3.01, S. 2" with a link to the page image; the price question gives the red "Nicht dokumentiert" with no source; a bare article number with the UI set to English is answered in English. Screenshots: `data/work/ui_check/` |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
-| M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates'; a full draft is offered in `docs/technical_report_draft.md` (`b96953a`) | Clean checkout tried by me on 5 December, 02:48: a fresh clone of `build` installs with `uv sync`, 1,253 tests pass (1 skipped), the six commands are listed, and `sfs ask` without an index says how to build one. Not tried on a clean checkout: `sfs ingest` and an answer (they need the documents, the key and the GPU server) |
+| M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates'; a full draft is offered in `docs/technical_report_draft.md` (`4832ee3`) | Clean checkout tried by me on 5 December, 02:48: a fresh clone of `build` installs with `uv sync`, 1,253 tests pass (1 skipped), the six commands are listed, and `sfs ask` without an index says how to build one. Not tried on a clean checkout: `sfs ingest` and an answer (they need the documents, the key and the GPU server) |
 
 ## Commits on branch `build`
 
@@ -87,13 +87,13 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 02:42 on 5 December. Checked again at 02:52. Running: the measuring chain (background job of mine, one `sfs eval` at a time, started 02:41). The report writer has finished. No server of mine. On the last commit (`a83ece6`) 1,254 tests pass.
+Checked at 02:42 on 5 December. Checked again at 02:49. Running: the measuring chain (background job of mine, one `sfs eval` at a time, started 02:41). The report writer has finished. No server of mine. On the last commit (`a83ece6`) 1,254 tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
-## Report draft (5 December, 02:36 to 02:50): an offer, not the report
+## Report draft (5 December, 02:36 to 02:49): an offer, not the report
 
-The teammates own the technical report, the pitch deck and the video (the team's choice of 4 December). I had lost that decision and had an Opus writer fill `technical_report.md` while the measuring chain ran (commit `d86d335`). At 02:50 I put the template file back and moved the text to `docs/technical_report_draft.md` (commit `b96953a`), with a note on top that says how to use it.
+The teammates own the technical report, the pitch deck and the video (the team's choice of 4 December). I had lost that decision and had an Opus writer fill `technical_report.md` while the measuring chain ran (commit `d86d335`). At 02:49 I put the template file back and moved the text to `docs/technical_report_draft.md` (commit `4832ee3`), with a note on top that says how to use it.
 
 - What the draft holds: the template's sections plus "Evaluation"; every number from this file or a saved run; the mandatory statement on the target architecture (on-premise and air-gapped: deployable in principle, not tried; Swiss cloud: not claimed); the disclosure of the AI coding assistants.
 - Checked by me: the licences of the four models on their model cards (all Apache-2.0, the Apertus weights gated); the page counts; the file names in the commands. Corrected by me: where Apertus ran (reached through the CSCS / Keera gateway; where the inference runs we did not verify), what the audit found, an "Interfaces" paragraph, the gateway fault.
