@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** nothing is running and the pipeline is frozen since 08:42 (closing run and the one test-set measurement on commit `d4ae53b`; sections "Closing run" and "Test set, measured once"). No prompt, setting or pipeline code changes any more: a change would make the test-set measurement stale. Done at 08:45: the final numbers are in `docs/technical_report_draft.md`, `README.md`, `docs/flow.md` and on the results slide of the pitch deck. What is left needs the owner: (1) team name, names, QR code and repository link in the deck (slides 1 and 10), and a look at slide 6 in presenter mode; (2) which model server the live demo uses (the venue's Wi-Fi reached the Space from 08:02 to 08:45 without a gap, but not from 07:10 to 08:02: local model server, about 15 s an answer, or a phone hotspot); (3) whether the teammates use the report draft (it has about 3,900 words; the event's limit is 6 pages, so it may need cutting); (4) code freeze 12:00, submit 14:30, pitch 15:00 to 17:00; (5) after the event: pause or delete the Spaces, delete the SFS documents. Still running of mine: only the local model server on port 8790 (stop it by its port; the owner's UI may be using it). The keep-awake probe of the GPU Space was stopped at 08:45, so the Space sleeps after 30 idle minutes and wakes on the next request.
+**Next action:** the pipeline stays frozen (since 08:42). Since then, measured once and changed nothing: the team's own 30 questions (section "Team set"), and the judges' path on a fresh clone (section "Submission plan"). What is left is submission, and each point needs the owner: (1) say where the repository is pushed and whether with its full history (section "Submission plan", point "Before the push"); (2) free disk space on the laptop: 3 GB of 460 GB are free, which endangers the demo and the video recording; (3) team name, names, QR code and repository link in the deck (slides 1 and 10), a look at slide 6 in presenter mode, export as PDF; (4) the report: `docs/technical_report_draft.md` has about 4,200 words and the limit is 6 pages, so it must be cut before it replaces `technical_report.md` and becomes `TeamName_Report.pdf`; the demo video's link goes into its Demo field; (5) SFS's final question list: `uv run sfs batch <their file> --out answers.xlsx`, with the GPU Space woken a few minutes before (it sleeps after 30 idle minutes); (6) whether `practice_set/team_questions.xlsx` is committed (it is untracked now); (7) code freeze 12:00, submit 14:30, pitch 15:00 to 17:00; (8) after the event: pause or delete the Spaces, delete the SFS documents. Still running of mine: only the local model server on port 8790 (fallback for the demo; lives in the session's scratch folder and is gone after a reboot: the README's quick start is the durable way).
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -91,9 +91,70 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 08:45 on 5 December. No evaluation, coder or reviewer is running. One background job of mine: the local model server on port 8790 (small re-ranker; stop it by its port only). The probe of the GPU Space was stopped at 08:45. 1,289 tests pass on commit `d4ae53b`; later commits change documents only.
+Checked at 09:12 on 5 December. No evaluation, coder or reviewer is running. One background job of mine: the local model server on port 8790 (small re-ranker; stop it by its port only). The probe of the GPU Space was stopped at 08:45. 1,289 tests pass.
 
-The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
+The owner stopped their own server ("stopped the one on 8080", about 08:55): nothing listens on port 8000 any more. Port 8080 on this laptop belongs to the system's Apache, not to this project.
+
+## Team set: the team's own 30 questions, measured once after the freeze (08:57 to 09:01)
+
+The owner put `practice_set/team_questions.xlsx` there at 08:51: "I have some additional questions ... you can use that train test if needed." 30 questions in English, same nine columns as the SFS practice sets (20 expect an answer, 5 no answer, 5 a question back). **Decision: measured once, not used for tuning, pipeline stays frozen** (reasons in decisions.md).
+
+How it was run: no code change. A scratch script (`harness/eval_team.py` in the session's scratch folder) writes the sheet as JSONL into `data/eval_sets/` (git-ignored) and calls the harness's own `run_eval` with the same pipeline, judge and scoring as `sfs eval --set train`. Run `data/eval/20261205-085704-team`, GPU model server, commit `28eb055`, 0 error rows.
+
+| Measure | Result |
+|---|---|
+| Kind of reply right | 24 of 30 |
+| Must-have facts | 56 of 81 (all facts of a question present: 11 of 30) |
+| Must-not statements | 3 (one of them, T-004, the judge's own reason contradicts) |
+| Language | 30 of 30 |
+| Expected document in context / cited | 19 of 20 / 14 of 20 |
+| Time | median 8.6 s, 95th percentile 12.0 s (Apertus call 6.9 s, re-rank 1.2 s) |
+
+By kind of question:
+
+| Kind | Questions | Kind of reply right | Facts | Fully right |
+|---|---|---|---|---|
+| Table cell left empty in the source (value of the row above applies) | 6 | 6 | 10 of 14 | 3 |
+| Single values and lookups | 9 | 8 | 18 of 24 | 3 |
+| Lists of fitting products | 5 | 5 | 15 of 24 | 0 |
+| No answer expected | 5 | 4 (one asked back) | 10 of 12 | 3 |
+| Question back expected | 5 | 1 (four answered) | 3 of 7 | 0 |
+
+What it shows, in plain words: the weak points are the ones the probes already showed (the ask-back comes too rarely), plus two that no earlier set measured: empty table cells (wrong pack size in 3 of 6) and incomplete lists (0 of 5 complete). Fixing them means changes in the index build or the prompt, which the freeze rules out; they are in the report draft's limitations.
+
+## Response time follows the gateway (09:03)
+
+Because the team set's Apertus call took 6.9 s (closing run: 4.1 s), the training set was run again at 09:03 with the same code and server: `data/eval/20261205-090337-train`, status 9 of 10, must-have 23 of 28, must-not 1 (the same totals as the closing run), but median 7.9 s, 95th percentile 9.4 s, Apertus call 5.8 s, re-rank 1.25 s. So the difference is the gateway's load at that hour, not the questions. For the final question list this means: the times handed in depend on when the list is run.
+
+## Submission plan (asked by the owner at 08:51: "how are we planning to submit so that they can run it all easily")
+
+**What the event asks for** (`README.md`, sections "Submission Requirements" and "Final assessment"): a public repository made from the template, with the layout kept, that runs end to end; `technical_report.md` filled in, and its PDF as `TeamName_Report.pdf` in the repository root (at most 6 pages without references; it must hold the run instructions and the link to the demo video); a demo video of at most 2 minutes; the pitch deck as PDF, at most 10 slides. SFS's final questions come without answers at the end: we run them and hand back answers, sources and response times.
+
+**How someone else runs it: everything on one machine, no rented GPU.** The GPU Space is private and on another account, so no judge can use it; and SFS's aim is their own setup. The README now starts its run part with a quick start of seven commands in two terminals.
+
+**Checked on a fresh clone (09:02 to 09:10, commit `28eb055`, clone in the scratch folder, deleted afterwards):**
+
+| Step | Result |
+|---|---|
+| `uv sync --extra server` | exit 0 (2 s here, because every package was in the local cache: not a first-install time) |
+| `uv run --env-file .env python -m model_server.app` | ready in 19.6 s, model files from the local cache; `check_server.py`: all checks passed |
+| `uv run sfs ingest --only "*Product Sheets/02 Fasteners/*"` | exit 0 in 72 s, index built (but see the disk finding below) |
+| `uv run sfs ask` (README's example, full index linked in) | right answer, source "Product Sheet BS-6,1, p. 2", 14.4 s (re-rank 9.4 s on the laptop) |
+| `uv run sfs serve`, then `POST /ask` | status `answer` with its source; `/health` 200 |
+| `uv run pytest -q` | 1,288 passed, 1 skipped (it needs the documents in `data/raw`) |
+
+Not checked: a first install with an empty package cache, the download of the two models (about 2.5 GB; no licence click needed), a machine without GPU and without Apple silicon, Windows, and a full index build from zero on the clone (the full build of 4 December: parsing 819 files took 11 minutes; the Apertus steps for 648 image pages and 651 labels were not timed in one piece).
+
+**No launcher script and no Docker file were added:** the documented commands worked as they are, and new code three hours before the freeze is a new place to fail. Changed: `README.md` (quick start, laptop paragraph, build time, disk note, the batch command for the final list) and `.env.example` (address of a model server on the same machine, the small re-ranker's name).
+
+**Finding: the laptop's disk is almost full.** 3.0 GB of 460 GB are free (1.8 GB while the clone existed). The small build on the clone stopped parsing after 2 of 21 files with "stopped: only 875 MB free on the work disk" and still wrote an index and ended with exit code 0: that is the guard `ingest.min_free_disk_mb` (1,500), now described in the README. Nothing of the owner's was deleted; only the clone was removed. With so little space the demo is at risk (swap, logs, the video recording).
+
+**Before the push (the owner decides; nothing was pushed, the repository has no remote):**
+
+- History check over all commits (137 at 09:12): no key or token, no file from `data/`, no document, index or page image; the only PDF is the workshop slide deck that came with the template. Commit addresses are GitHub's no-reply form.
+- `docs/state.md` held the laptop's user name in one path (now replaced by "the repository root"); older commits still hold it, and they hold paths of the session's scratch folder. To leave them out, the push would have to be one new commit without history.
+- `practice_set/team_questions.xlsx` is untracked. It holds article numbers and values from the SFS documents, like the practice sets that came with the template.
+- The technical report and the PDF are the teammates' part; the draft is too long for 6 pages as it stands.
 
 ## Model server paused (5 December, about 04:17; found 04:29)
 
@@ -1119,7 +1180,7 @@ Not to be worked on before steps 2 and 3 above are done.
 ## Pick up after a break
 
 ```bash
-cd /Users/jayasankarks/Documents/GitHub/Apertus_SFS
+cd <the repository root>
 date                                   # real clock; do not guess times
 git log --oneline | head -12           # what is committed
 git status --short                     # what is not
