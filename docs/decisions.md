@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** (10:30, branch `v2`) the owner decides about candidate C3 (one row per conflicting document, plus connection reuse): by the letter of the v2 rules it fails the training guard; the request check shows that the two questions behind the failure get the same request with and without it. If the owner adopts it: read the held-out probes run once (it is saved unread), merge branch `v2-on` (defaults on), then the owner chooses v1 or v2 for the submission. If not: v1 is submitted and v2 stays a branch.
+**Next action:** (10:44, branch `v2`) v2 has passed and is the orchestrator's pick for the submission. The owner says when the demo video is recorded; then the main folder is moved from `build` (v1) to `v2` by a fast-forward. After that only the submission points are left (state.md, section "Submission plan"): push target and history, deck placeholders and PDF, report cut to 6 pages, the team's question file. Code freeze 12:00.
 
-**State:** (09:13, 5 Dec) the pipeline is frozen since 08:42 with the small re-ranker, nine prompt rules and two repairs as defaults. Closing run: training status 9 of 10, facts 23 of 28, median 5.8 s; lookup 80 of 80; probes 107 of 120 on both halves. Test set, once: status 5 of 5, facts 10 of 15. Team set, once: status 24 of 30, facts 56 of 81. The React UI with streaming is what `sfs serve` serves. The README's quick start was checked on a fresh clone. The deck has 10 slides with the final numbers. Nothing is pushed yet.
+**State:** (10:44, 5 Dec) v1 is frozen as the tag `v1-frozen` (closing run and the one test-set measurement). v2 = v1 plus `answer.evidence_conflict_rows: one_per_doc` and kept-open connections, on by default in branch `v2` (commit `9174ee3`, 1,317 tests). v2 measured: conflict check 24 of 24 (v1: 10), held-out probes 107 of 120 (v1: 107), lookup 80 of 80, extra 3, 5, 2. The test set was not run on v2. The main folder is still v1 while the owner records the video.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## v2 adopted after the held-out read (5 Dec, 10:44)
+
+1. The owner agreed at 10:34 ("yes") to take C3 to the held-out read in spite of the failed training guard. Reason given to them: the two questions behind the failure get the same request with and without the setting; the decision was theirs because the rule said a failed rule is final.
+2. Held-out probes, read once, totals only: 107 of 120 (v1: 107; vague 13 against 12, comparisons 14 against 15). The rule (total at least 106, no family more than 1 lower) is met. C3's settings are v2's defaults (merge `9174ee3`).
+3. v2's other numbers with the same settings: lookup 80 of 80, extra 3 agree, 5 partly, 2 disagree, conflict check 24 of 24. No v2 closing run on top. Reason: these runs are the measurement; a test pins that the defaults equal the flags.
+4. The test set is not run on v2, and the report says that its numbers are v1's. Reason: v2 rule 4 of 09:23. Offered to the owner and not done without their word: a count, without model call and without showing the questions, of how many test questions get a different request in v2.
+5. The main folder is not moved to v2 by me while the owner records the demo video on it. Reason: their server runs from that folder; the switch is a fast-forward that takes seconds once they say so.
 
 ## v2 candidates read (5 Dec, 10:30)
 

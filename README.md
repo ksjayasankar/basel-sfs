@@ -232,6 +232,17 @@ Every run is saved under `data/eval/` with its settings. `--set test` is for the
 
 The goal of answers in under 5 seconds is not reached. The time follows the load on the Apertus gateway: the same training set with the same code took 7.9 s half an hour after the closing run (the Apertus call 5.8 s where it had been 4.1 s).
 
+**Version 2 (same day, one change in behaviour).** For 144 product codes a catalogue in the document set gives another article number than the product's own data sheet. Version 2 shows the model one row of such a document and marks it as another edition (`answer.evidence_conflict_rows: one_per_doc` in `config/settings.yaml`; `all` gives version 1, which is also the git tag `v1-frozen`). It also keeps the connections to the gateway and to the model server open between questions (about 0.15 s per question).
+
+| Check | Version 1 | Version 2 |
+|---|---|---|
+| 24 questions made by rule about such products: only the data sheet's number / only the catalogue's / both | 10 / 2 / 12 | 24 / 0 / 0 |
+| Probe questions, held-out half (read once per version) | 107 of 120 | 107 of 120 |
+| Table lookups | 80 of 80 | 80 of 80 |
+| Extra set: agree, partly, disagree | 3, 5, 2 | 3, 5, 2 |
+
+The setting changes the request sent to Apertus for 2 of the 10 training questions, 2 of the 30 team questions and 2 of the 120 development probes; for all others the request is byte for byte the same as in version 1. The 5 test questions were not run again: their numbers above are version 1's. On this gateway the same request does not always get the same answer (training set on identical code: 23, 23, 26 and 25 of 28 facts in four runs of one morning), so totals of one run say less than the comparison question by question.
+
 ### Use it from code (UI and API)
 
 ```python

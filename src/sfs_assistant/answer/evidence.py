@@ -46,7 +46,8 @@ filled only when its header cell is exactly one of `answer.evidence_fill_headers
 column holds more than one value and no body cell is an article number. A pack unit column that fails
 this check is not filled, and the evidence row gets a "Table check" line that says why.
 
-Other editions (`answer.evidence_conflict_rows`, `all` by default): with `one_per_doc`, a document
+Other editions (`answer.evidence_conflict_rows`; the settings file holds `one_per_doc` since 5 December
+2026, `all` is the behaviour before and this module's own default): with `one_per_doc`, a document
 whose rows give a different article number for a code the registry settles shows at most one row
 (a catalogue's combination tables repeat the same fastener row many times), and the line that names
 the other numbers says they belong to another edition and that the registry's row is the one to read.

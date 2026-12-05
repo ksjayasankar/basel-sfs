@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** (10:30; this is branch `v2`, folder `.worktrees/v2`; v1 is the tag `v1-frozen` in the main folder, untouched, and the owner is recording the demo video on it) the owner decides about candidate C3 (section "v2 candidates"). Saved and NOT read: the held-out probes run of C3 (`harness/v2_c3.held.log` and the newest `*-probes-held` folder in this folder's `data/eval`); read its totals once, and only if the owner adopts C3. Branch `v2-on` (folder `.worktrees/v2-on`) turns C3's settings on by default: merge it into `v2` only then. Open as before: push target and history, disk space, deck placeholders and PDF, report cut to 6 pages, the team's question file. Code freeze 12:00, submit 14:30.
+**Next action:** (10:44; this is branch `v2`, folder `.worktrees/v2`) v2 passed its held-out read and is the orchestrator's pick for the submission; its settings are the defaults here (commit `9174ee3`, 1,317 tests). The main folder is still on `build` = v1 (tag `v1-frozen`) because the owner is recording the demo video there: when they say the recording is done, move the main folder to v2 with a fast-forward (`git merge --ff-only v2` in the main folder; no index rebuild; the way back is the tag). Then the submission points for the owner (section "Submission plan"): push target and history, disk space, deck placeholders and PDF, report cut to 6 pages (the draft now has about 4,700 words), the team's question file. Code freeze 12:00, submit 14:30. Other work folders under `.worktrees/` (`v2-base`, `v2-latency`, `v2-prompt`, `v2-on`) are no longer needed and can be removed with `git worktree remove`; branch `v2-prompt` holds the unmerged prompt rule.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -152,7 +152,9 @@ By the v2 rules: C1 fails the training guard (23 against 26, needs 25) and is re
 
 **Seen on v1 while preparing the demo:** "What is the pack size of BS-6,1×300?" got 500 from the product sheet at 09:07 and 250 from the catalogue at 10:05 (English and French). The training set's expected answer says 500. This is the same conflict.
 
-**Running or saved at 10:30:** for C3, held-out probes (saved unread), then lookup and extra set. A coder turns C3's settings on by default in branch `v2-on` (not merged).
+**The owner's word and the held-out read (10:34 to 10:38).** Asked whether to take C3 further in spite of the failed training guard, the owner answered "yes". The held-out probes run of C3 (`20261205-102922-probes-held` in this folder's `data/eval`), read once, totals only: 107 of 120 (refusal 20, made-up code 20, vague 13, two facts 20, answerable 20, comparisons 14), 0 error rows; v1 at 07:40: 107 (vague 12, comparisons 15). Rule met. With the same settings: lookup 80 of 80 (`20261205-103831-lookup`, seed 1, right page cited 80), extra set 3 agree, 5 partly, 2 disagree (`20261205-104157-extra`).
+
+**v2 as it stands (10:44):** branch `v2`, merge commit `9174ee3`: `answer.evidence_conflict_rows: one_per_doc`, `llm.keepalive_s: 25`, `model_server.keepalive_s: 300` are the defaults; strict fill, single-size and the prompt rule are off or unmerged. 1,317 tests pass. README, flow.md and the report draft describe v2 next to v1.
 
 ## Team set: the team's own 30 questions, measured once after the freeze (08:57 to 09:01)
 
