@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** nothing needed from you now. The confirming run for the faster re-ranker is running; about 15 minutes, then I switch the default only if the rule below is met.
+**Next action:** nothing needed from you now. The confirming run missed the rule on one line, so the default stayed. A follow-up measurement runs (about 8 minutes); then I bring you one recommendation to say yes or no to.
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Confirming run: rule not met, default unchanged (5 Dec, 01:30)
+
+1. No default was changed. Reason: must-have facts on the training set were 19 of 28; the rule fixed before the run needs 22. The other six lines were met (5.1 s faster, lookup 79 of 80, extra set 0 disagree).
+2. The loss was in the writing, not the search: two answers were one sentence long with the right page in the context and cited. Reason for saying so: the run tables in `state.md`.
+3. A follow-up measurement is running: the same candidate once more, and the speed part alone (small re-ranker at 512 tokens, no pinned page) on all three sets against the same thresholds. Reason: the 5 seconds are the biggest lever on waiting time, and it is worth 8 minutes to know which part cost the facts.
+4. A second try of the first candidate can not make it pass. Reason: a rule that allows retries until it passes is no rule.
+5. Any change of default after this needs the owner's word. Reason: their go-ahead covered the combination that failed.
 
 ## Confirming run for the faster re-ranker (5 Dec, 01:19)
 
@@ -242,4 +250,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** nothing needed from you now; the confirming run takes about 15 minutes.
+**Next:** nothing needed from you now; the follow-up measurement takes about 8 minutes.

@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the confirming run for the faster re-ranker configuration is running (started 01:19, about 15 minutes; script and run list in `/private/tmp/claude-501/s/558536090568/scratchpad/confirm/`). When it ends: read it against the rule under "Confirming run" below. If the rule is met: change the three defaults in `config/settings.yaml`, run train, extra and lookup once more on the new defaults as the new baseline, and revert if that second run breaks the rule. If the rule is not met: change nothing and say so.
+**Next action:** the confirming run did not meet the rule (must-have facts 19 of 28, at least 22 needed), so no default was changed. A follow-up measurement is running (started 01:30, about 8 minutes; `/private/tmp/claude-501/s/558536090568/scratchpad/confirm/run_followup.sh`): the same candidate once more on the training set, and the speed part alone (small re-ranker at 512 tokens, no pinned page) on train, extra and lookup, read against the same seven thresholds. Whatever it shows, a change of default now needs the owner's word: their go-ahead covered the combination only.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -81,7 +81,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 01:19 on 5 December. One job runs: **the confirming run** (eval runs through the real pipeline, one at a time, in the background). No coder, no server of mine. Working tree clean apart from this file. 998 Python tests and 146 UI tests pass.
+Checked at 01:30 on 5 December. One job runs: **the follow-up measurement** to the confirming run (eval runs, one at a time, in the background). No coder, no server of mine. 998 Python tests and 146 UI tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -108,6 +108,31 @@ The owner's words (5 December, about 01:17), to my question whether to run it: "
 All seven must be met. If they are, the three settings become the defaults in `config/settings.yaml`, and train, extra and lookup are run once more on the new defaults: that run is the new baseline, and it is also the second sample. If the second run breaks the rule, the defaults go back and both runs are reported.
 
 **What this can not show:** 10 plus 10 questions and one or two runs do not separate a difference of one count from noise. The rule only guards against a clear loss.
+
+**Result (01:19 to 01:27): the rule is NOT met. No default was changed.**
+
+| Measure | Holds if | Candidate | Default, same hour | Met |
+|---|---|---|---|---|
+| Training set, status right | at least 8 | 9 of 10 | 9 of 10 | yes |
+| Training set, must-have facts | at least 22 | **19 of 28** | 23 of 28 | **no** |
+| Training set, must-not statements | at most 2 | 2 | 2 | yes |
+| Extra set, disagrees | at most 2 | 0 | not run | yes |
+| Extra set, agrees plus partly | at least 8 | 10 (3 agree, 7 partly) | not run | yes |
+| Lookup check | at least 77 | 79 of 80, no neighbouring row | not run | yes |
+| Median response time, training set | at least 3 s faster | 7.7 s (re-rank 1.2 s) | 12.8 s (re-rank 6.7 s) | yes, 5.1 s faster |
+
+Other lines of the candidate: expected page in the context 6 of 6 (default 5 of 6), expected page cited 4 of 6 (default 4 of 6), 0 errors. Run folders: `data/eval/20261205-011937-train` (candidate), `20261205-012104-train` (default), `20261205-012321-extra`, `20261205-012452-lookup`; list in `/private/tmp/claude-501/s/558536090568/scratchpad/confirm/runs.tsv`.
+
+**Where the four facts went.** Two questions, both with the expected page in the context and cited:
+
+- FS-009 (speed and tool for a screw in timber): 1 of 4 facts. The answer was one sentence with the speed range; the tool requirements and the "no impact driver" note were left out. In all 8 other training runs since the baseline this question had 4 of 4.
+- FS-004 (the three systems compared): 2 of 3. One sentence; "full metallic" for isofast was left out.
+
+In both, the answer was a third as long as in every other run (69 and 94 characters against 237 to 357). The pages in the context were the same as in the "small512" run of 4 December plus the pinned overview page in first place; that run had 4 of 4 and 3 of 3 on these questions. So the loss is in what the model wrote, not in what was found. Whether the pinned page in first place makes the model answer shorter, or this was one short-answer run, one run can not say.
+
+**The default is stable:** its second sample gave 23 of 28 again, the same per-question scores as the closing run.
+
+**Follow-up measurement (started 01:30, measurement only):** (1) the candidate once more on the training set, to see whether the short answers repeat; (2) the speed part alone, `reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512` without the pinned page, on train, extra and lookup, fresh runs, read against the same seven thresholds as above (fixed before these runs too). This can not make the first candidate pass: a second try that passes after a first that failed is not a pass. A change of default after this needs the owner's word.
 
 ## Streaming, seconds counter, ask-back follow-up (decided by the owner, 5 December, about 00:49): done 01:15
 
@@ -511,4 +536,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** read the confirming run against the rule when it ends. About 15 minutes.
+**Next:** read the follow-up measurement when it ends, then bring the result and one recommendation to the owner. About 8 minutes.
