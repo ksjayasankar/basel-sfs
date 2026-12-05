@@ -453,3 +453,11 @@ td.ans { min-width: 280px; }
 .batch .batch-msg { margin: 12px 0 0; color: var(--red-ink); font-weight: 700; }
 .s-failed span::before { background: var(--bad); }
 @media (min-width: 901px) { .b-summary.has-failed { grid-template-columns: repeat(5, 1fr); } }
+
+/* ---------- React UI, round 2: streamed answers, replies to a clarifying question (appended) ---------- */
+/* seconds since the question was sent, in the waiting line and next to the draft chip */
+.elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* the draft chip is the neutral .status; its dot pulses like the typing dots (off with reduced motion) */
+.status.draft::before { animation: blink 1.2s ease-in-out infinite; }
+/* "sent together with the previous question", under the user's bubble */
+.sent-note { margin: -14px 0 18px; text-align: right; font-size: 12.5px; color: var(--muted); }

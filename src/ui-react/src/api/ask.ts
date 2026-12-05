@@ -15,7 +15,7 @@ export interface AskOptions {
   signal?: AbortSignal;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function checkSource(v: unknown): Source | string {
   if (!isObject(v)) return "a source is not an object";
@@ -58,7 +58,7 @@ export function checkReply(body: unknown, elapsedMs: number): AskReply | AskErro
   return reply;
 }
 
-async function errorDetail(r: Response): Promise<string | undefined> {
+export async function errorDetail(r: Response): Promise<string | undefined> {
   try {
     const body: unknown = await r.json();
     return isObject(body) && typeof body.detail === "string" ? body.detail : undefined;

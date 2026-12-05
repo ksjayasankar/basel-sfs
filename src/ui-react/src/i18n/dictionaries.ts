@@ -67,6 +67,11 @@ const en = {
     sumFailed: "Request failed",
     batchStopped: (d: number, n: number) => `Stopped: ${d} of ${n} done`,
     batchFileEmpty: "The file contains no questions.", batchFileUnreadable: "The file could not be read.",
+    // round 2: streamed answers, replies to a clarifying question
+    waitSearch: "Reading the question and searching the documents…", waitRank: "Ranking the pages found…",
+    waitWrite: "Writing the answer…", waitCheck: "Checking sources and numbers…",
+    draftChip: "Draft – sources are still being checked",
+    sentTogether: "Sent together with the previous question",
   };
 
 /** One language's texts: plain strings, plus the nested `sys` and `q` and the function `progress`. */
@@ -138,6 +143,11 @@ const de: Dict = {
     sumFailed: "Anfrage fehlgeschlagen",
     batchStopped: (d: number, n: number) => `Angehalten: ${d} von ${n} erledigt`,
     batchFileEmpty: "Die Datei enthält keine Fragen.", batchFileUnreadable: "Die Datei konnte nicht gelesen werden.",
+    // round 2: streamed answers, replies to a clarifying question
+    waitSearch: "Frage wird gelesen, Dokumente werden durchsucht…", waitRank: "Gefundene Seiten werden geordnet…",
+    waitWrite: "Antwort wird geschrieben…", waitCheck: "Quellen und Zahlen werden geprüft…",
+    draftChip: "Entwurf – Quellen werden noch geprüft",
+    sentTogether: "Zusammen mit der vorherigen Frage gesendet",
   };
 
 const fr: Dict = {
@@ -206,6 +216,11 @@ const fr: Dict = {
     sumFailed: "Requête échouée",
     batchStopped: (d: number, n: number) => `Arrêté : ${d} sur ${n} terminées`,
     batchFileEmpty: "Le fichier ne contient aucune question.", batchFileUnreadable: "Le fichier n'a pas pu être lu.",
+    // round 2: streamed answers, replies to a clarifying question
+    waitSearch: "Lecture de la question et recherche dans les documents…", waitRank: "Classement des pages trouvées…",
+    waitWrite: "Rédaction de la réponse…", waitCheck: "Vérification des sources et des chiffres…",
+    draftChip: "Brouillon – sources en cours de vérification",
+    sentTogether: "Envoyé avec la question précédente",
   };
 
 const it: Dict = {
@@ -274,6 +289,11 @@ const it: Dict = {
     sumFailed: "Richiesta non riuscita",
     batchStopped: (d: number, n: number) => `Interrotto: ${d} di ${n} completate`,
     batchFileEmpty: "Il file non contiene domande.", batchFileUnreadable: "Non è stato possibile leggere il file.",
+    // round 2: streamed answers, replies to a clarifying question
+    waitSearch: "Lettura della domanda e ricerca nei documenti…", waitRank: "Ordinamento delle pagine trovate…",
+    waitWrite: "Scrittura della risposta…", waitCheck: "Verifica di fonti e numeri…",
+    draftChip: "Bozza – fonti ancora in verifica",
+    sentTogether: "Inviato insieme alla domanda precedente",
   };
 
 export const LANGS = ["de", "en", "fr", "it"] as const;

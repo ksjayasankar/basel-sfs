@@ -9,7 +9,10 @@ export const MAX_CHATS = 20;
 export const TITLE_LENGTH = 90;
 
 export interface ChatTurn {
+  /** What the user typed (shown in the bubble). */
   q: string;
+  /** The text sent to the server when it differs from `q` (a reply to a clarifying question, with that question). */
+  sent?: string;
   /** null while the reply is pending (or when the page was closed before it came). */
   res: TurnResult | null;
 }
@@ -59,7 +62,7 @@ export function parseChats(raw: string | null): Chat[] {
       title: typeof c.title === "string" ? c.title : "",
       turns: (c.turns as unknown[])
         .filter((t): t is Record<string, unknown> => isObject(t) && typeof t.q === "string")
-        .map((t) => ({ q: t.q as string, res: sanitizeResult(t.res) })),
+        .map((t) => ({ q: t.q as string, ...(typeof t.sent === "string" && t.sent ? { sent: t.sent } : {}), res: sanitizeResult(t.res) })),
     }));
 }
 

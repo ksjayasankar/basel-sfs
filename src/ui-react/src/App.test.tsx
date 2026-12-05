@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { resetStreamSupport } from "./api/stream";
 import { I18nProvider } from "./i18n/I18nProvider";
 
 // no WebGL in jsdom: the welcome falls back to its text form (the 3D stage is tested in Welcome.test.tsx)
@@ -27,6 +28,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 /** fetch whose replies the test releases one by one. */
 function deferredFetch() {
   const pending: { resolve: (r: Response) => void; body: { question: string; language: string } }[] = [];
+  // the chat tries POST /ask/stream first: this fake server has no stream route (404), so /ask answers
+  // (the streamed path is tested in components/Stream.test.tsx)
+  const stub = vi.fn((url: string, init: RequestInit) => (url.endsWith("/ask/stream") ? Promise.resolve(new Response("", { status: 404 })) : fn(url, init)));
   const fn = vi.fn(
     (_url: string, init: RequestInit) =>
       new Promise<Response>((resolve, reject) => {
@@ -38,9 +42,9 @@ function deferredFetch() {
         });
       }),
   );
-  vi.stubGlobal("fetch", fn);
+  vi.stubGlobal("fetch", stub);
   return {
-    fn,
+    fn, // the /ask requests only
     pending,
     async reply(body: unknown, status = 200) {
       const next = pending.shift();
@@ -74,6 +78,7 @@ const $ = (sel: string) => document.querySelector(sel);
 const input = () => document.querySelector("#input") as HTMLTextAreaElement;
 
 beforeEach(() => {
+  resetStreamSupport();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   setMotion(true);
   history.replaceState(null, "", "/");

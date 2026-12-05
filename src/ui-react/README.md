@@ -29,7 +29,10 @@ npm run build             # type check, then build into dist/
 ## What talks to what
 
 - **API address:** the URL parameter `api` if present, else the page's own address. `sfs serve` adds `api` itself.
-- **Request:** `POST {api}/ask` with `{"question", "language"}`. Timeout 60 seconds.
+- **Chat request:** `POST {api}/ask/stream` with `{"question", "language"}` (`src/api/stream.ts`). The reply is NDJSON, one event per line: `stage` (`search`, `rank`, `write`, `check`), `delta` (the next piece of the draft answer), `reset` (the draft so far is void), then one `final` with exactly the `/ask` reply, or one `error` with `status` and `detail`. Unknown events and stage names are ignored. The timeout is silence: 60 seconds without a byte; a stream that keeps delivering is never cut.
+- **Fallback:** when `/ask/stream` answers 404 or 405 (an older server), the chat asks `POST {api}/ask` and does not try the stream again in this page session. Any other failure is shown as an error, never retried through `/ask`.
+- **Batch request:** `POST {api}/ask` with `{"question", "language"}`. Timeout 60 seconds.
+- **The draft is not the answer:** it is the model's text before the server's checks; it is shown under a neutral "draft" chip without sources or citation buttons, never stored and never announced. The `final` reply replaces it and is the truth.
 - **Reply:** `{status, answer, sources, response_time_ms, llm_used}` with `status` one of `answer`, `clarify`, `not_found`. The exact shape is in `src/api/types.ts`; the server side is `src/sfs_assistant/api.py`.
 - **Anything else is an error:** an unknown status, a reply that is not JSON, a missing answer text, a source without a file name, a timeout, a network failure, an HTTP error. The chat then shows the error state. It never shows such a reply as an answer.
 - **No mock mode.** There is no canned answer anywhere in this UI.
@@ -75,6 +78,8 @@ Logic that can be tested without a browser lives in `src/lib/` and `src/api/`, n
 15. Long product-code-like tokens (over 32 characters) may wrap; long file names and addresses wrap in source cards and in the batch table.
 16. When the browser's storage quota is exceeded, the oldest chats are left out of `sfs.chats` until the rest fits; without `localStorage` the chat works for the session.
 17. An inline favicon, so the page requests no icon file.
+18. Answers are streamed (see "What talks to what"): while waiting, the turn shows the current stage and the seconds since the question was sent; then the draft grows under a neutral chip; the final reply replaces it at once (no word-by-word reveal after a draft). The view follows the draft only while the user is at the bottom.
+19. A reply to a clarifying question is sent together with the question it answers: when the last turn (error turns skipped) has the status `clarify`, the text sent is the run of `clarify` questions, oldest first, then the new input, joined by a line break (`src/lib/chain.ts`). The bubble shows what was typed, with the note "sent together with the previous question"; the turn stores the sent text as `sent`, so retry sends the same. The batch run never chains.
 
 ## Rules for the 3D stage
 
