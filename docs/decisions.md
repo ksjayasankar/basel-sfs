@@ -1,10 +1,18 @@
 # Decisions
 
-**Next action:** (12:09) check the hosted demo when its first build ends (open health page, refusal without login, one cited answer with login). The owner makes the repository public (the session was not allowed to), gives the video link for the report's Demo field and the deck's demo area, and exports the deck as PDF. Submit 14:20. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
+**Next action:** (12:12) the owner makes the repository public (the session was not allowed to), gives the video link for the report's Demo field and the deck's demo area, and exports the deck as PDF. Submit 14:20: repository address, `Saarlanders_Report.pdf`, video address, deck PDF, demo address with login. After the event: delete the demo and its index store (`deploy/demo/deploy_demo.py --delete --yes-delete`), the model server's Space and all SFS data.
 
-**State:** (12:09, 5 Dec) v2 is the submission. Pushed with full history to the team's repository on GitHub (created from the event's template; still private). The hosted demo is created and building. Report: team Saarlanders filled in, PDF in the root. 1,355 Python tests pass.
+**State:** (12:12, 5 Dec) v2 is the submission. Pushed with full history to the team's repository on GitHub (created from the event's template; still private). The hosted demo runs and was checked from outside and in a browser. Report and deck carry the team's names. 1,355 Python tests pass.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Hosted demo checked from outside (5 Dec, 12:12)
+
+1. First build and start took 5.5 minutes (12:05 to 12:10:52). The health page reports the loaded pipeline with 649 documents and 5,780 pages.
+2. Checked with plain requests: the health page is open; the start page and `/ask` give 401 without login and with a wrong password; with the login the page loads and one question gets a cited answer in 11.3 s (the first one after the start), a later one through the UI in 6.1 s.
+3. Checked in a headless browser, which the coder could not do: without login the browser gets the login challenge; with it the UI loads, a typed question is answered with one source card, no blocked or mixed-content request. The streaming route delivers its 42 lines spread over 8 seconds through the host's proxy, so the draft answer appears while it is written.
+4. As decided, the hosted demo shows no page images: sources come with document and page, without the link to the picture of the page.
+5. The deck carries the team's name, the four members (three lines on slides 1 and 10, because one line is too long at that font size) and the repository's address. Left for the owner: the QR code (no tool for it on this machine) and the demo area on slide 9.
 
 ## Hosting live, repository pushed (5 Dec, 12:09)
 
