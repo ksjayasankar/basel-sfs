@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the pipeline stays frozen (since 08:42). Since then, measured once and changed nothing: the team's own 30 questions (section "Team set"), and the judges' path on a fresh clone (section "Submission plan"). What is left is submission, and each point needs the owner: (1) say where the repository is pushed and whether with its full history (section "Submission plan", point "Before the push"); (2) free disk space on the laptop: 3 GB of 460 GB are free, which endangers the demo and the video recording; (3) team name, names, QR code and repository link in the deck (slides 1 and 10), a look at slide 6 in presenter mode, export as PDF; (4) the report: `docs/technical_report_draft.md` has about 4,200 words and the limit is 6 pages, so it must be cut before it replaces `technical_report.md` and becomes `TeamName_Report.pdf`; the demo video's link goes into its Demo field; (5) SFS's final question list: `uv run sfs batch <their file> --out answers.xlsx`, with the GPU Space woken a few minutes before (it sleeps after 30 idle minutes); (6) whether `practice_set/team_questions.xlsx` is committed (it is untracked now); (7) code freeze 12:00, submit 14:30, pitch 15:00 to 17:00; (8) after the event: pause or delete the Spaces, delete the SFS documents. Still running of mine: only the local model server on port 8790 (fallback for the demo; lives in the session's scratch folder and is gone after a reboot: the README's quick start is the durable way).
+**Next action:** (this is branch `v2`, folder `.worktrees/v2`; v1 is the tag `v1-frozen` in the main folder and is not touched) wait for the two v2 coders (deadline 10:30), then read each change as a pair under the v2 rules in decisions.md, by 11:15 at the latest; then tell the owner the numbers so that they choose v1 or v2 for the submission. The submission points for the owner (section "Submission plan") stay open: push target and history, disk space (under 5 GB free), deck placeholders and PDF, report cut to 6 pages, the team's question file. Code freeze 12:00, submit 14:30.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -94,6 +94,28 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 Checked at 09:12 on 5 December. No evaluation, coder or reviewer is running. One background job of mine: the local model server on port 8790 (small re-ranker; stop it by its port only). The probe of the GPU Space was stopped at 08:45. 1,289 tests pass.
 
 The owner stopped their own server ("stopped the one on 8080", about 08:55): nothing listens on port 8000 any more. Port 8080 on this laptop belongs to the system's Apache, not to this project.
+
+## v2 (started 09:23): branch `v2`, folder `.worktrees/v2`
+
+The owner at 09:18: "so lets freeze this setup. but in a new branch or something as a v2, we need to work on the index rebuild or whatever it is to make things right." And, with five pasted tips for a faster gateway: "work on these if relevant."
+
+- **v1** is the tag `v1-frozen` (branch `build`, main folder). Nothing there changes any more.
+- **v2** is the branch `v2` in `.worktrees/v2`. Its `data/` is its own: a copy of the index (40 MB) and of the work caches, a copy of the judge cache, its own `data/eval`; `data/raw`, `data/work/page_images` and `.env` are links to the main folder's. Commands there: `PYTHONPATH=src <main folder>/.venv/bin/python -m sfs_assistant.cli ...` and `... -m pytest -q` (1,289 pass at the start). Never `uv run` or `uv sync` there: it would build a second environment of 1.5 GB.
+- **The pass rules for v2** are in decisions.md, written before any v2 run. The SFS test set is not run on v2.
+
+**The pasted gateway tips, checked against our code (09:20 to 09:25):**
+
+| Tip | Ours to change? | What was measured |
+|---|---|---|
+| 1. Avoid extra model calls | Already so | Exactly one Apertus call per question in all 160 questions of the closing run's training set and probes and of the team set |
+| 2. Cache key and project lookups | No: that is inside the gateway | Our side has no database lookup per question |
+| 3. Write logs after the response starts | No: inside the gateway | Our API logs no request bodies and writes nothing before answering |
+| 4. Stream without buffering | Already so | The API streams with `X-Accel-Buffering: no` and `Cache-Control: no-store` |
+| 5. Reuse connections | Yes, small | A new connection costs 0.03 to 0.04 s to the Apertus gateway and about 0.2 s to the GPU Space (first byte after 0.48 s on a new connection, 0.26 s on an open one). The HTTP library drops an idle connection after 5 s and questions are about 6 s apart, so every question pays it |
+
+Also measured: each request through the Space's front door takes 0.26 s even on an open connection; the same request to a model server on the same machine takes 0.004 s. A model server on own hardware therefore saves about half a second per question against the rented Space. The slow-down seen between 08:30 and 09:03 (Apertus call 4.1 s, then 5.8 s) is the gateway generating more slowly under load: nothing in our client changes that.
+
+**Work packages (Opus coders, started 09:23, deadline 10:30):** (T) wrong values from product tables: find the causes behind the team set's table questions, fix them in general (no product, number or value from a question file in code or settings), behind a setting, with a rebuilt v2 index if needed; (L) connection reuse for the Apertus client and the model server client, behind a setting, with a timing comparison.
 
 ## Team set: the team's own 30 questions, measured once after the freeze (08:57 to 09:01)
 

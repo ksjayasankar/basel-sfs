@@ -1,10 +1,26 @@
 # Decisions
 
-**Next action:** the owner decides the submission points listed in state.md, section "Submission plan": where the repository is pushed and with or without history; free disk space on the laptop (3 GB of 460 GB free); deck placeholders and PDF; the report cut to 6 pages; whether `practice_set/team_questions.xlsx` is committed. For SFS's final list: wake the GPU Space, then `uv run sfs batch <their file> --out answers.xlsx`.
+**Next action:** (branch `v2`) two coders work until 10:30: one on wrong values from product tables, one on connection reuse. Then each change is read as a pair under the rules below, by 11:15 at the latest. The submission points for the owner in state.md, section "Submission plan", stay open.
 
 **State:** (09:13, 5 Dec) the pipeline is frozen since 08:42 with the small re-ranker, nine prompt rules and two repairs as defaults. Closing run: training status 9 of 10, facts 23 of 28, median 5.8 s; lookup 80 of 80; probes 107 of 120 on both halves. Test set, once: status 5 of 5, facts 10 of 15. Team set, once: status 24 of 30, facts 56 of 81. The React UI with streaming is what `sfs serve` serves. The README's quick start was checked on a fresh clone. The deck has 10 slides with the final numbers. Nothing is pushed yet.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## v2: pass rules, written before any v2 run (5 Dec, 09:23)
+
+1. Every change sits behind a setting that is off until its pair is read. A pair is the change against v2's default on the same server in the same hour: training set (status at least 9 of 10; must-have facts not more than 1 below the default of that hour), lookup (not more than 1 below), development probes (no family more than 1 lower, total not more than 1 lower), team set (the kind of question the change aims at higher, no kind more than 1 question lower).
+2. The team set is a development set from now on. Reason: its results were read question by question at 09:05, so it can no longer count as unseen for v2.
+3. A change that passes its pair is read once on the held-out probes, totals only: no family more than 1 lower and the total not more than 1 lower than v1's 107.
+4. The SFS test set is not run on v2. Reason: it was measured once, on v1; choosing between v1 and v2 by it would be tuning on it. If v2 is submitted, the report says that the test-set number belongs to v1.
+5. A change that has not passed by 11:15 is not adopted today, and a failed rule is final. Reason: code freeze at 12:00; the owner asked not to end in an endless loop.
+
+## v1 frozen as a tag; v2 on its own branch and folder (5 Dec, 09:23)
+
+1. The owner's decision (09:18): "so lets freeze this setup. but in a new branch or something as a v2, we need to work on the index rebuild or whatever it is to make things right." v1 is the tag `v1-frozen` (branch `build`); v2 is the branch `v2`.
+2. v2 lives in its own folder, `.worktrees/v2` inside the repository (ignored by git), with its own copy of the index and of the work caches. Reason: the main folder stays on the frozen code and index, so the owner's demo and the video cannot be hit by half-finished work.
+3. v2 runs with the main folder's Python environment (`PYTHONPATH=src`), not with a second one. Reason: a second environment takes about 1.5 GB and the disk has under 5 GB free.
+4. v2's first target is wrong values from product tables (team set: 3 of 6 fully right where the source leaves a cell empty). Lists of fitting products and the rare ask-back are not started. Reason: two and a half hours to the freeze; one change measured properly is worth more than three unmeasured.
+5. Of the five gateway tips the owner pasted, only connection reuse concerns our code, and it is small (measured below in state.md); it is the second v2 change. Tips 1 to 3 are for whoever runs the gateway. Streaming without buffering was already in place.
 
 ## Submission: how others run it (5 Dec, 09:13)
 
