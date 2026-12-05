@@ -6,6 +6,14 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## Gateway fault during the first chain start (5 Dec, 02:40)
+
+1. The chain was stopped after 14 questions and restarted at 02:41; nothing was read from the broken run. Reason: the gateway answered "403 - invalid API key" for about two minutes with a key that worked before and after, so every question was an error.
+2. The client now retries a 403 like a rate limit. Reason: the fault was partial (image calls and 6 of 8 burst calls passed in the same minutes); with a key that is really wrong the cost is a few seconds before the same error.
+3. A run in which any question ended in an error is repeated once. Reason: a run without answers has no result; this is not a second try at a pass rule.
+4. I made this three-line change myself instead of briefing a coder. Reason: the chain could not start before it, and a brief would have cost more than the change; two tests cover it.
+5. The technical report (milestone M10) is drafted by an Opus writer while the chain runs. Reason: it is still the event's template, it is a P0 deliverable, and the machine is busy for 95 minutes anyway. Numbers come only from `docs/state.md`; I add the final ones.
+
 ## Measuring round: rules fixed before the runs (5 Dec, 02:31)
 
 1. Five prompt changes get one run each on the development probes; the candidate that comes out is decided on the held-out half, read once. Reason: a decision on questions that were looked at is a decision on memory.

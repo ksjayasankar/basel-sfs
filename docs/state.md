@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the measuring round of the harness changes (section "Measuring round"): rules are written, the chain of runs starts when the probe coder has delivered the sixth family (deadline 02:55). While the chain runs, nothing under `src/` is edited: every run starts a new process and would pick the edit up. After the chain: read each run against its rule, then the candidate on the held-out half, then defaults and documents. Open with the owner: the re-ranker (options a, b, c in `docs/decisions.md`).
+**Next action:** the chain of seven probe runs is running since 02:41 (section "Measuring round"; progress in `/private/tmp/claude-501/s/558536090568/scratchpad/harness/chain.tsv`, about 95 minutes). While it runs, nothing under `src/` or `config/` is edited. When it ends: read each run against its rule with `/private/tmp/claude-501/s/558536090568/scratchpad/harness/judge.py`, build the candidate, run it on the held-out half, then the guards, then defaults and documents. In parallel an Opus writer drafts `technical_report.md` (milestone M10, deadline 03:40). Open with the owner: the re-ranker (options a, b, c in `docs/decisions.md`); team name, members and demo link for the report.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -82,10 +82,12 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | `ddd67a2` | Context composition: document order and a relevance floor for fill pages, both off; 1,062 tests |
 | `740b35b` | Probe questions made by rule, scored in code: `sfs eval --set probes` and `--set probes-held`; 1,247 tests |
 | `ee02566` | Harness wave 2: nine answer settings, all at the old behaviour (repairs in code, prompt variants, note for unknown codes) |
+| `da8bcda` | Probes: a sixth family, comparisons; `--probe-family` runs chosen families; 1,252 tests |
+| `a83ece6` | Gateway client: a 403 is retried like a rate limit; 1,254 tests |
 
 ## Running now
 
-Checked at 02:30 on 5 December. One Opus coder runs: the probe coder, adding a sixth family of probe questions (comparisons), deadline 02:55. No eval of mine, no server of mine. On the last commit (`ee02566`) 1,247 tests pass. The wave 2 code is committed with every setting at the old behaviour.
+Checked at 02:42 on 5 December. Running: the measuring chain (background job of mine, one `sfs eval` at a time, started 02:41) and one Opus writer on `technical_report.md` (read-only otherwise, runs nothing). No server of mine. On the last commit (`a83ece6`) 1,254 tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
 
@@ -230,7 +232,13 @@ Checked by me on the real index (script `/private/tmp/claude-501/s/558536090568/
 
 **What the default does wrong on the probes** (the failure classes the round can work on): two_facts 4 of 20 (one of the two values missing, or none); vague 2 to 3 of 20 answered instead of asked back; a calculation kind answered with a question back instead of a refusal; about a third of the ask-backs name product codes the question did not; 4 to 5 of 20 replies to an unknown code name a real neighbour, some with its facts.
 
-**Being added (probe coder, deadline 02:55):** a sixth family, `compare`: two real products of one half asked about together. Pass: `answer`, a cited page, both codes named. Reason: one planned change is a rule for comparisons, and no family could judge it; on the extra set one comparison is refused and one "which product" question gets a question back. The five families above must stay question for question the same (fingerprints).
+**The sixth family, `compare` (commit `da8bcda`, reported 02:32):** two real products of one half asked about together (what sets them apart, how they differ in a named respect, which is meant for what). Each product has a product sheet of its own that does not name the other; pairs come first from products the registry marks as related, then from keys with the same first letters, then from any other pair. Pass: `answer`, a cited page, both codes named. Reason for adding it: one planned change is a rule for comparisons, and no family could judge it.
+
+- Each half now has 120 questions. The five earlier families did not move by a question: their fingerprints are the same before and after (my own check on the real index), and a test pins them.
+- The halves share no kind, product, code or question over all six families.
+- Two held-out questions of this family share five consecutive words with a practice question: the phrase "what is the difference between", in German and in English. That is everyday wording, not practice content; accepted.
+- Default on this family, one run (`20261205-022844-probes`): 13 of 20. 6 refusals and 1 question back; both codes named in 18; a page from each product's own documents cited in 10; median answer length 281 characters.
+- **Limits of this family, known before any change is judged on it:** some of the 6 refusals may be right (a named respect that one product's documents do not hold); most pairs are of the third tier (any two products) because the registry knows few families, and one such pair is a screw and a power tool; "both codes named" reads exact codes only. A change that turns right refusals into made-up comparisons would look like a gain here, so the checks over the saved runs (numbers and codes on no cited page) are read next to the pass count.
 
 ### Wave 2 results (02:26): committed as `ee02566`, every setting at the old behaviour
 
@@ -286,6 +294,8 @@ The prompt coder's own warnings: the reminder is the most likely to backfire (it
 | 5 | `probes` | `answer.closing_reminder=true` |
 | 6 | `probes` | `answer.synthesis_rule=true` |
 | 7 | `probes-held` | none: the default on the held-out half (totals only) |
+
+**A run with error rows is not a measurement** (added 02:40, before the chain was restarted). The first start of the chain at 02:36 met a fault of the model gateway: for about two minutes it answered "403 - invalid API key", although the key worked before and after and image calls with the same key passed in the same minutes. All 14 questions answered by then were errors; I stopped the chain at 02:38 and nothing was read from that folder (`20261205-023640-probes`, no metrics file). The client now retries a 403 like a rate limit (commit `a83ece6`), and the chain repeats a run once, after two minutes, if any question ended in an error. This is not a second try at a rule: a run without answers has no result.
 
 **Words used in the rules.** Two runs are compared question by question. The net of a family is the number of its questions that fail in the default run and pass in the other run, minus the number that pass in the default run and fail in the other. The default run for the development half is run 1.
 
@@ -800,4 +810,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** start the chain of seven probe runs when the probe coder has delivered (deadline 02:55), then read each run against its rule. About 95 minutes of machine time.
+**Next:** wait for the chain (started 02:41, about 95 minutes), then read each run against its rule. Review the report draft when the writer hands it back.
