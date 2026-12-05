@@ -1,10 +1,25 @@
 # Decisions
 
-**Next action:** say yes or no to the faster re-ranker as default (small re-ranker at 512 tokens, no pinned page: about 6 seconds per answer instead of about 13; all seven thresholds met; one expected page fewer found on the training set).
+**Next action:** say which re-ranker you want: (a) small one for the chat and the 4B for batch and eval, both stated in the report (my pick), (b) small one everywhere, (c) leave the 4B everywhere.
 
 **State:** the UI is ported to React (with the 3D stage) and is what `sfs serve` serves; in a browser it gave the same page states and pictures as v1. v1 stays unchanged in `src/ui/`. Edge-case round 1 is in (interrupted turn, retry, error sentences, batch, CSV, copy, favicon, storage). Streamed answers, the seconds counter and the follow-up to an ask-back are in and were seen working on the real pipeline. Next: fine-tuning. Passed: M0 (gateway), M1 (parse), M2 (model server on the GPU), M3 (registry and full index: 649 documents, 5,780 pages), M4 (all three example questions right), M5 (eval harness, lookup check, batch runner), M8 (API and UI). Baseline: lookup check 78 of 80; training set status 9 of 10, facts 23 of 28, expected page cited 4 of 6; extra set 4 agree, 4 partly, 2 disagree; median response time 15 to 17 seconds, about 8 to 9 with the small re-ranker. Not passed: M6 (vision misreads tables; such pages are marked). The flag comparison table (M7) exists; no default was changed.
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
+
+## Audit of the harness: what I take from it (5 Dec, 01:49)
+
+1. The probe sets get answerable twins and refusal kinds the prompt does not name. Reason: as briefed they would have rewarded any change that makes the model more cautious, and confirmed the rule written for them.
+2. One run per configuration, compared question by question, instead of two runs. Reason: at temperature 0 two runs of the same configuration gave the same scores twice tonight; more questions tell more than repeats.
+3. A third slice of probe questions is kept unread until one final check. Reason: every decision read from the held-out half wears it out.
+4. The relevance floor gets no measuring round, and "best page last" waits behind "evidence next to the question". Reason: published results say plausible near-miss pages hurt and random fill does not; input tokens barely cost time here; best-last would put the weakest page into the first place, the place that steered answer length tonight.
+5. Wave 2 takes the audit's changes 1 to 5; the quote field (6) is not built. Reason: copying rows into the reasoning made table answers worse on 4 December, and there is no time to measure it properly.
+
+## Fitting that is already in the prompt (5 Dec, 01:49)
+
+1. The audit found about six prompt sentences written for single training questions; the retrieval code, glossary, aliases and domain notes are clean. Reason for trusting it: the facts it quotes from runs match what I saw in tonight's runs.
+2. Nothing is removed blind. Each fitted sentence is replaced by a general form behind a setting and measured on the probes. Reason: removing a rule without measuring is the same mistake as adding one.
+3. The pinned overview page is dropped for good. Reason: it was built because three training sources are one page, and it was measured harmful.
+4. Schedule adopted: no prompt change after 10:00, then one full run on the chosen defaults, the one test-set measurement by 11:30. Reason: the numbers for the pitch must come from a frozen state.
 
 ## The middle option for speed is dropped (5 Dec, 01:44)
 
@@ -279,4 +294,4 @@ A second reviewer analysed the build from the evidence and looked up published s
 3. `PRD.md`, `decisions.md` and `flow.md` live in `docs/`. Reason: the template asks for documents and diagrams in `docs/`, and the repo root stays as the template defines it.
 4. One commit per finished unit of work, after its check has run for real.
 
-**Next:** yes or no to the faster re-ranker as default. About 1 minute.
+**Next:** say which re-ranker you want: (a), (b) or (c). About 1 minute.

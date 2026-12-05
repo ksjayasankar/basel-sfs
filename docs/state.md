@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** harness round, wave 1, started 01:39: four Opus subagents (rule-made probe questions, checks over saved runs, context composition settings, an independent audit). When they report: review, run the tests, commit, freeze the probe sets, measure the default on them, then measure each change against a rule written before its run. Open with the owner: yes or no to the faster re-ranker as default (small re-ranker at 512 tokens, no pinned page; it met all seven thresholds on fresh runs). Until they say yes the default stays the 4B.
+**Next action:** harness wave 1: the audit is in (section "Audit" below); three coders still run (probe coder until 03:05, check coder and context coder until 02:40). When each reports: review, run the tests, commit. Then: run the checks over all saved runs, freeze the probe sets, measure the default, start wave 2 from the audit's list ("Wave 2, planned" below). Open with the owner: the re-ranker (my pick told to them at about 01:47: small re-ranker at 512 tokens for the chat, the 4B for batch and eval, both stated in the report). No default changes until they say.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -100,7 +100,7 @@ The owner's words: "update state and decisions. After this ends, launch differen
 3. **The measuring base is widened before the harness is changed.** 10 training questions, 10 extra questions and 80 lookups have been looked at all day; a decision made on them is a decision made on noise and on memory. New check questions are made by rule from the index (not picked for known failures), with a fixed seed, and frozen before the first change.
 4. **Two halves.** A development half that coders may look at question by question, and a held-out half of which only totals are read, and only by me when accepting or rejecting. A change that helps the development half and not the held-out half is rejected.
 5. **The 5 test questions stay untouched** until the one final measurement for the submission. Nobody opens them; they decide nothing.
-6. **One change at a time, behind a setting, default off** until accepted. Compared with the current default measured in the same hour, at least two runs each, with the pass rule written down before the run.
+6. **One change at a time, behind a setting, default off** until accepted. Compared with the current default measured in the same hour, one run each (at temperature 0 a second run of the same configuration gave the same per-question scores twice tonight; the time goes into more questions instead), question by question (how many flip from right to wrong and from wrong to right), with the pass rule written down before the run. Changed at 01:53 after the audit; before that it said "at least two runs each".
 7. **A failed rule is final for that change in that form.** No retries until it passes.
 8. **Bounded:** every coder has a deadline and a fixed number of measurement rounds; one eval job at a time on the model server.
 
@@ -118,6 +118,62 @@ Four Opus subagents, each with its own files. Coders do not use git and run no e
 | Auditor | Read-only. (1) Where the harness is already fitted to practice questions (prompt rules, settings, code paths), with file and line. (2) At most 6 general changes, ranked, each with the failure class, the mechanism, the risk and how to measure it with rule-made questions; from published practice. (3) Holes in the protocol above. | none |
 
 Why these two context settings: tonight's runs showed that what stands first in the context changes how much the model writes; the order of the context is the cheapest general lever, and fill pages of low relevance are parked item 8. Neither is argued from a question's wording.
+
+### Audit (independent Opus reviewer, read-only, reported 01:48)
+
+It read the prompt, the domain notes, glossary, aliases, settings, the retrieval and answer code, the history of the prompt, and the default runs of the training and extra sets. It never opened the test set.
+
+**Where the harness is fitted to practice questions (its findings; the quoted run facts I had seen myself in tonight's runs):**
+
+| What | Where | Verdict | Action |
+|---|---|---|---|
+| The reasoning field starts with "which product, substrate or thickness the question itself names" | `prompt.py`, output fields | Fitted (written for the vague training question), and it seems to push "which product suits this use" questions towards an ask-back: in the default extra run FS-X07 asks back and FS-X02 refuses, though all 10 extra questions are answerable | Replace by a general form (wave 2, change 2) |
+| The examples in the answer field ("the range from shortest to longest, the pack unit, the other condition in the same table, or minimum tool data") | `prompt.py`, output fields | Fitted: each example is one training question's expected extra. The intent (add qualifying facts) is general | Reword without practice examples (wave 2, with change 2) |
+| The list of kinds the documents never answer (prices and availability, load or design calculations, other makers) | `prompt.py`, rule 3 | Borderline: one to one with four training questions, but the PRD names these kinds too | Keep; test with refusal kinds that are not on the list |
+| "A question back does not list product codes" | `prompt.py`, rule 4 | General, but the model ignores it (the vague training question and FS-X07 still list codes) | Enforce in code (wave 2, change 1) |
+| Rule 5 (product not documented for the use asked about) | `prompt.py` | General, but does not stop the wrong-use answer of FS-032 | Needs a check that ties a value to its product, not more wording |
+| Pinned overview page | `settings.yaml`, off | Fitted: built because three training sources are page 1 of the overview; measured harmful tonight | Dropped for good |
+| Product code and article number of a training question as examples in comments | `entities.py`, `store.py`, `verify.py` | No logic depends on them (parked item 13) | Replace by invented examples, cosmetic |
+
+Found clean: the retrieval code (no product, word or question special cases), the glossary (457 terms, none practice-only), the aliases (empty), the domain notes (corpus conventions), the pool sizes and bonuses (the PRD's initial values, not tuned).
+
+**The pattern it names:** the prompt pass of 4 December leaned the prompt towards refusing and asking back, because 6 of the 10 training questions expect that. The extra set, where all 10 are answerable, shows the cost.
+
+**Its ranked changes (each behind a setting, default off):**
+
+1. **Checks after the call, in code:** an internal document id in the answer is replaced by the document title; an ask-back that names product codes is caught; a product code in an answer that is neither in the question nor on a cited page is caught. A caught reply gets one second call with a note that names the failure. Costs time only on failing questions.
+2. **Reasoning by parts** instead of the fitted reasoning line: list what the question asks for, part by part, and the page that answers each part; name a missing product only if a part cannot be answered without it.
+3. **A note for a product code that exists in no document,** found in code and given to the model with the evidence rows.
+4. **Evidence block and a two-line reminder next to the question,** with the page order unchanged. To be tried before "best page last", because best-last puts the weakest page into the first place, the place that steered answer length tonight.
+5. **One rule sentence for comparisons and "which product suits" questions:** answer from what the pages state about each item, refuse only the parts no page covers.
+6. A quoted row or sentence per claim, checked in code. Not before the freeze: copying rows into the reasoning made table answers worse on 4 December.
+
+Sources it names: the long-context guidance of two model vendors (documents first, question last; instructions before and after a long context), "Lost in the Middle" (2024), "The Power of Noise" (2024: plausible near-miss documents hurt, random ones do not), and the literature on checked citations (RARR, Chain-of-Verification, GopherCite, ALCE).
+
+**Holes it found in my protocol, and what I do about each:**
+
+| Hole | What I do |
+|---|---|
+| Probes as briefed reward caution: only "refuses when it should" and "asks back when it should" were measured | Added a fifth family of answerable twins with false ask-back and false refusal rates (sent to the probe coder at 01:49) |
+| Refusal probes copy the list in the prompt, so they confirm the rule that was written for them | Added refusal kinds the prompt does not name, reported separately |
+| A split by seed alone is not held out | Already in the brief: the halves share neither wordings nor products |
+| Two runs each at temperature 0 are wasted | Protocol point 6 changed: one run each, more questions, compared question by question (flips each way), threshold written before the run |
+| The held-out half wears out with each decision read from it | A third slice (a fresh probe seed and lookup seed 3) is kept for one final read before the freeze |
+| The lookup check is saturated (78 to 80 of 80) | It guards against a loss; it can not show a gain. Not extended tonight |
+| A probe failure with the page missing from the context is a search failure | The probe coder reports results split by "page in context" if time allows |
+| Answer length is not measured in code | Already in the check coder's brief (length per status) |
+
+**What it would cut, and my call:** the relevance floor gets no measurement round (low value by "The Power of Noise", little time gain since input tokens barely cost time); best-last is tested only after evidence-next-to-the-question; no quote field. I follow all three. Its schedule, which I adopt: no prompt change after 10:00; then one full run on the chosen defaults; the one test-set measurement by 11:30.
+
+### Wave 2, planned (starts when wave 1 is committed and the default is measured on the probes)
+
+| Coder | Change | Files |
+|---|---|---|
+| Check-and-repair coder | Change 1: internal id replaced in code; ask-back with codes and unsupported codes caught; one second call with a note, behind a setting | `answer/verify.py`, `answer/generate.py`, tests |
+| Prompt coder | Changes 2, 4 and 5 as three separate settings, default off: reasoning by parts with the answer-field examples reworded; evidence block and reminder next to the question; the comparison rule | `answer/prompt.py`, tests |
+| Unknown-code coder | Change 3: note for a product code that is in no document | `retrieval/search.py` or `entities.py`, `answer/evidence.py`, tests |
+
+Settings for wave 2 are added by me first so that the coders do not share `config.py`.
 
 **After wave 1, in this order:** review and tests; commit; make both halves of the probe sets and write their counts and seed here (frozen); measure the default on the development half, the held-out half and the lookup check with seed 2; then one change at a time, each with its pass rule written here before its run.
 
@@ -598,4 +654,4 @@ ps -eo pid,etime,command | grep "sfs "  # leftover servers or runs
 
 Then read the "Next action" line at the top, the sections "Running now" and "Open questions for the owner", and the top of [decisions.md](decisions.md). The GPU Space sleeps after 30 idle minutes; the first call after that waits a few minutes while it wakes.
 
-**Next:** wait for the four subagents of wave 1 (deadline 02:45), then review, test and commit their work. About 60 minutes.
+**Next:** wait for the three coders of wave 1 (02:40 and 03:05), then review, test and commit their work. About 50 minutes.
