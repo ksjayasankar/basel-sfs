@@ -35,7 +35,9 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
 # Download the weights at build time so that waking the Space from sleep only reads local disk.
 # On Hugging Face, Space variables with these names are passed in as build arguments.
 ARG EMBED_MODEL=google/embeddinggemma-2
-ARG RERANK_MODEL=Qwen/Qwen3-Reranker-4B,Qwen/Qwen3-Reranker-0.6B
+# The small re-ranker is the pipeline's default since 5 December 2026. To serve the 4B as well, set the Space
+# variable RERANK_MODEL=Qwen/Qwen3-Reranker-0.6B,Qwen/Qwen3-Reranker-4B before the build (about 8 GB more).
+ARG RERANK_MODEL=Qwen/Qwen3-Reranker-0.6B
 RUN python -c "import os; from huggingface_hub import snapshot_download; names = [os.environ['EMBED_MODEL'], *os.environ['RERANK_MODEL'].split(',')]; [print('downloaded', snapshot_download(n.strip())) for n in names if n.strip()]"
 
 # Offline at runtime: no Hub calls on start, and a model that is not in the image fails loudly.

@@ -58,7 +58,7 @@ Both comparisons run in constant time. Anything else gets 401. The server refuse
 |---|---|---|
 | `MODEL_SERVER_TOKEN` | required | Shared token (set as a Space secret) |
 | `EMBED_MODEL` | `google/embeddinggemma-2` | Embedding model |
-| `RERANK_MODEL` | `Qwen/Qwen3-Reranker-4B` (image: `Qwen/Qwen3-Reranker-4B,Qwen/Qwen3-Reranker-0.6B`) | One name, or several separated by commas; the first is the default |
+| `RERANK_MODEL` | `Qwen/Qwen3-Reranker-4B` (image: `Qwen/Qwen3-Reranker-0.6B`, the pipeline's default since 5 December 2026) | One name, or several separated by commas; the first is the default |
 | `HOST` / `PORT` | `127.0.0.1` / `7860` (image: `0.0.0.0`) | Listen address |
 | `RERANK_MAX_TOKENS` | `1024` | Default per-document token cap |
 | `RERANK_MAX_SEQ_TOKENS` | `8192` | Cap for a whole re-ranker input (and the highest allowed `max_doc_tokens`) |
@@ -94,7 +94,8 @@ and prints timings. It reads `MODEL_SERVER_TOKEN`; if the variable named by `--h
 
 This folder is the Space repository as it is: the YAML block above is the Space configuration
 and the `Dockerfile` builds from this folder only. The image downloads the model weights at build
-time (about 10.7 GB for EmbeddingGemma 2, Qwen3-Reranker-4B and -0.6B) and runs with
+time (about 2.5 GB for EmbeddingGemma 2 and Qwen3-Reranker-0.6B; about 10.7 GB when the Space variable
+`RERANK_MODEL` also names Qwen3-Reranker-4B) and runs with
 `HF_HUB_OFFLINE=1`, so a wake from sleep only loads from local disk.
 
 ```bash
