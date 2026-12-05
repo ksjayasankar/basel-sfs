@@ -44,6 +44,8 @@ class EvalSet(str, Enum):
     extra = "extra"
     test = "test"
     lookup = "lookup"  # made at run time from the index's article numbers (eval/lookup.py)
+    probes = "probes"  # rule-made probe questions, development half (eval/probes.py)
+    probes_held = "probes-held"  # the held-out half: totals only on the console
 
 
 @app.command()
@@ -203,7 +205,11 @@ def batch(
 def eval_command(
     set_: Annotated[
         EvalSet | None,
-        typer.Option("--set", help="Practice set to evaluate, or `lookup`: table lookup questions made from the index."),
+        typer.Option(
+            "--set",
+            help="Practice set to evaluate, or `lookup`: table lookup questions made from the index, or "
+            "`probes` / `probes-held`: rule-made probe questions (development / held-out half).",
+        ),
     ] = None,
     flags: Annotated[str | None, typer.Option("--flags", help="Overrides, e.g. use_bm25=false,context_pages=6")] = None,
     compare: Annotated[
@@ -269,8 +275,35 @@ def eval_command(
         typer.echo("Run names are only used with --compare.", err=True)
         raise typer.Exit(code=2)
     if set_ is None:
-        typer.echo("Give --set train, extra, test or lookup; or --list; or --compare RUN [RUN ...].", err=True)
+        typer.echo(
+            "Give --set train, extra, test, lookup, probes or probes-held; or --list; or --compare RUN [RUN ...].", err=True
+        )
         raise typer.Exit(code=2)
+    if set_ in (EvalSet.probes, EvalSet.probes_held):
+        from sfs_assistant.eval.probes import ProbeBuildError, run_probes
+
+        try:
+            settings = settings.with_overrides(flags)
+        except ConfigError as error:
+            typer.echo(f"Configuration error: {error}", err=True)
+            raise typer.Exit(code=1) from None
+        pipeline = _load_pipeline(settings)
+        try:
+            pipeline.warm_up()  # also loads the index the questions are made from
+            run_probes(
+                half="held" if set_ is EvalSet.probes_held else "dev", index=pipeline.index,
+                answer_fn=pipeline.answer, settings=settings, flags=flags, out_root=eval_root, echo=typer.echo,
+            )  # fmt: skip
+        except ProbeBuildError as error:
+            typer.echo(str(error), err=True)
+            raise typer.Exit(code=1) from None
+        except KeyboardInterrupt:
+            typer.echo("Stopped. Answers finished so far are in the run directory's answers.jsonl.", err=True)
+            raise typer.Exit(code=130) from None
+        except Exception as error:  # noqa: BLE001 - one readable line for a start-up failure
+            typer.echo(f"Probe check failed: {type(error).__name__}: {error}", err=True)
+            raise typer.Exit(code=1) from None
+        return
     if set_ is EvalSet.lookup:
         from sfs_assistant.eval.lookup import run_lookup
 
