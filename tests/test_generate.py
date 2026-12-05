@@ -419,3 +419,215 @@ def test_streamed_through_the_real_client(fake_env: None, documents: list[Contex
                              handoffs=HANDOFFS, domain_notes=NOTES, on_event=events.append)
     assert drafts(events) == ["Bis 300 mm, Größe ×."] == [result.answer]
     assert events[-1].stage == "check" and result.prompt_tokens == 10
+
+
+# --------------------------------------------------------------------------- repairs after the reply (invented codes)
+
+from sfs_assistant.answer.generate import (  # noqa: E402
+    CLARIFY_CODES_NOTE,
+    RepairSettingError,
+    unsupported_codes_note,
+)
+from sfs_assistant.answer.prompt import build_messages  # noqa: E402
+from sfs_assistant.answer.verify import ProductCodes  # noqa: E402
+from sfs_assistant.pipeline import format_result  # noqa: E402
+
+CODES = ProductCodes(
+    product_keys=frozenset({"QX12", "QX20", "ZB4"}),
+    displays={"QX12": "QX-12", "QX20": "QX-20", "ZB4": "ZB-4"},
+)
+OLD_FIELDS = {
+    "question", "language", "status", "answer", "citations", "sources", "confidence", "unsupported_numbers",
+    "transcribed_sources", "handoff", "reasoning", "timings", "response_time_s", "error", "llm_calls",
+    "prompt_tokens", "completion_tokens", "retrieved",
+}
+
+
+def run_codes(client: FakeClient, settings: Settings, documents: list[ContextDocument], flags: str = "",
+              question: str = "How long?", **kwargs: Any) -> Any:
+    return answer_question(question, "en", documents, client=client,  # type: ignore[arg-type]
+                           settings=settings.with_overrides(flags), handoffs=HANDOFFS, domain_notes=NOTES,
+                           codes=CODES, **kwargs)
+
+
+def last_user(client: FakeClient, call: int) -> str:
+    return str(client.calls[call]["messages"][-1]["content"])
+
+
+def test_old_values_keep_calls_and_result_exactly(settings: Settings, documents: list[ContextDocument]) -> None:
+    # Each case would make a repair act if a setting were on: an id, a code no page shows, an
+    # ask-back with codes, an uncited answer. With the old values, nothing of it changes.
+    expected_messages = build_messages("How long?", "en", documents, handoffs=HANDOFFS, domain_notes=NOTES,
+                                       collection_description=settings.answer.collection_description,
+                                       options=settings.answer)[0]  # fmt: skip
+    cases = [
+        ([(reply(answer="The QX-20 is up to 300 mm (D1)."), metrics())], "answer",
+         "The QX-20 is up to 300 mm (D1).", "high"),
+        ([(reply("clarify", "Which one (for example QX-12 or ZB-4)?", []), metrics())], "clarify",
+         "Which one (for example QX-12 or ZB-4)?", "high"),
+        ([(reply(answer="QX-20, see D1.", used=[]), metrics()), (reply(answer="QX-20, see D1."), metrics())],
+         "answer", "QX-20, see D1.", "high"),
+    ]
+    for script, status, answer, confidence in cases:
+        for codes in (None, CODES):  # no registry is needed while the settings are at the old values
+            client = FakeClient(list(script))
+            result = answer_question("How long?", "en", documents, client=client,  # type: ignore[arg-type]
+                                     settings=settings, handoffs=HANDOFFS, domain_notes=NOTES, codes=codes)
+            assert len(client.calls) == len(script)
+            assert client.calls[0]["messages"] == expected_messages
+            if len(script) == 2:
+                assert last_user(client, 1) == str(expected_messages[-1]["content"]) + "\n\n" + CITATION_REQUIRED_NOTE
+            assert (result.status, result.answer, result.confidence) == (status, answer, confidence)
+            assert result.repairs is None and result.unsupported_codes == [] and result.error is None
+            assert set(result.model_dump()) == OLD_FIELDS | {"unsupported_codes", "repairs"}
+
+
+def test_setting_without_registry_fails_clearly(settings: Settings, documents: list[ContextDocument]) -> None:
+    for flags in ("answer.repair_short_ids=true", "answer.clarify_codes=strip", "answer.unsupported_codes=flag"):
+        with pytest.raises(RepairSettingError, match="product registry"):
+            answer_question("How long?", "en", documents, client=FakeClient([]),  # type: ignore[arg-type]
+                            settings=settings.with_overrides(flags), handoffs=HANDOFFS, domain_notes=NOTES)
+
+
+def test_unbuilt_value_fails_clearly(settings: Settings, documents: list[ContextDocument]) -> None:
+    broken = settings.model_copy(update={"answer": settings.answer.model_copy(update={"clarify_codes": "ask"})})
+    with pytest.raises(RepairSettingError, match="clarify_codes is 'ask'"):
+        run_codes(FakeClient([]), broken, documents)
+
+
+def test_repair_short_ids_replaces_the_id_without_a_call(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(answer="Up to 300 mm according to D1, p. 2."), metrics())])
+    result = run_codes(client, settings, documents, "answer.repair_short_ids=true")
+    assert len(client.calls) == 1
+    assert result.answer == "Up to 300 mm according to Sheet A-1, p. 2."
+    assert result.repairs.short_ids == {"D1": "Sheet A-1"} and result.repairs.retry is None
+    assert "Document ids replaced: D1 -> Sheet A-1" in format_result(result)
+
+
+def test_repair_short_ids_reads_the_registry_from_the_index(settings: Settings, documents: list[ContextDocument]) -> None:
+    class Row:
+        display = "QX-12"
+
+    class FakeIndex:
+        product_keys = frozenset({"QX12"})
+        article_numbers: frozenset[str] = frozenset()
+
+        def products(self) -> dict[str, Any]:
+            return {"QX12": Row()}
+
+        def resolve_key(self, key: str) -> str | None:
+            return key if key == "QX12" else None
+
+    client = FakeClient([(reply(answer="Up to 300 mm (D1)."), metrics())])
+    result = answer_question("How long?", "en", documents, client=client,  # type: ignore[arg-type]
+                             settings=settings.with_overrides("answer.repair_short_ids=true"),
+                             handoffs=HANDOFFS, domain_notes=NOTES, index=FakeIndex())
+    assert result.answer == "Up to 300 mm (Sheet A-1)."
+
+
+def test_clarify_strip(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply("clarify", "Which anchor do you mean (for example QX-12 or ZB-4)?", []), metrics())])
+    result = run_codes(client, settings, documents, "answer.clarify_codes=strip")
+    assert len(client.calls) == 1 and result.answer == "Which anchor do you mean?"
+    assert result.repairs.clarify_stripped == ["(for example QX-12 or ZB-4)"] and result.repairs.clarify_codes_left == []
+    assert "Removed from the question back: (for example QX-12 or ZB-4)" in format_result(result)
+
+
+def test_clarify_strip_leaves_codes_inside_the_sentence(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply("clarify", "Do you mean the QX-12 anchor?", []), metrics())])
+    result = run_codes(client, settings, documents, "answer.clarify_codes=strip")
+    assert len(client.calls) == 1 and result.answer == "Do you mean the QX-12 anchor?"
+    assert result.repairs.clarify_codes_left == ["QX-12"]
+    assert "Product codes left in the question back: QX-12" in format_result(result)
+
+
+def test_clarify_retry_only_when_strip_cannot(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply("clarify", "Which one, e.g. QX-12?", []), metrics())])
+    result = run_codes(client, settings, documents, "answer.clarify_codes=retry")
+    assert len(client.calls) == 1 and result.answer == "Which one?" and result.repairs.retry is None
+
+    client = FakeClient([(reply("clarify", "Do you mean the QX-12 anchor?", []), metrics()),
+                         (reply("clarify", "Which anchor, e.g. ZB-4?", []), metrics())])  # fmt: skip
+    result = run_codes(client, settings, documents, "answer.clarify_codes=retry")
+    assert len(client.calls) == 2 and last_user(client, 1).endswith(CLARIFY_CODES_NOTE)
+    assert CITATION_REQUIRED_NOTE not in last_user(client, 1)
+    assert result.answer == "Which anchor?" and result.repairs.retry == "clarify_codes"
+    assert result.repairs.retry_codes == ["QX-12"] and result.llm_calls == 2
+
+
+def test_clarify_retry_never_a_third_call(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply("clarify", "Do you mean the QX-12 anchor?", []), metrics()),
+                         (reply("clarify", "Is it the ZB-4 anchor (or QX-20)?", []), metrics())])  # fmt: skip
+    result = run_codes(client, settings, documents, "answer.clarify_codes=retry")
+    assert len(client.calls) == 2
+    assert result.answer == "Is it the ZB-4 anchor?" and result.repairs.clarify_codes_left == ["ZB-4"]
+
+
+def test_clarify_retry_that_turns_into_an_uncited_answer_is_refused(settings: Settings,
+                                                                      documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply("clarify", "Do you mean the QX-12 anchor?", []), metrics()),
+                         (reply(answer="It is 300 mm.", used=[]), metrics())])  # fmt: skip
+    result = run_codes(client, settings, documents, "answer.clarify_codes=retry")
+    assert len(client.calls) == 2 and result.status == "not_documented"
+
+
+def test_unsupported_codes_flag(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(answer="The QX-20 is up to 300 mm."), metrics())])
+    result = run_codes(client, settings, documents, "answer.unsupported_codes=flag")
+    assert len(client.calls) == 1 and result.confidence == "low" and result.unsupported_codes == ["QX-20"]
+    assert result.answer == "The QX-20 is up to 300 mm."
+    assert "Product codes not in the question or on a cited page: QX-20" in format_result(result)
+    # Named in the question: not flagged.
+    client = FakeClient([(reply(answer="The QX-20 is up to 300 mm."), metrics())])
+    result = run_codes(client, settings, documents, "answer.unsupported_codes=flag", question="QX-20 length?")
+    assert result.confidence == "high" and result.unsupported_codes == []
+
+
+def test_unsupported_codes_retry(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(answer="The QX-20 is up to 300 mm."), metrics()),
+                         (reply(answer="Up to 300 mm."), metrics())])  # fmt: skip
+    result = run_codes(client, settings, documents, "answer.unsupported_codes=retry")
+    assert len(client.calls) == 2 and last_user(client, 1).endswith(unsupported_codes_note(["QX-20"]))
+    assert '"QX-20"' in unsupported_codes_note(["QX-20"])
+    assert result.answer == "Up to 300 mm." and result.confidence == "high" and result.unsupported_codes == []
+    assert result.repairs.retry == "unsupported_codes" and result.repairs.retry_codes == ["QX-20"]
+    assert "Second call: unsupported_codes (QX-20)" in format_result(result)
+
+
+def test_unsupported_codes_retry_then_flag(settings: Settings, documents: list[ContextDocument]) -> None:
+    client = FakeClient([(reply(answer="The QX-20 is up to 300 mm."), metrics()),
+                         (reply(answer="The ZB-4 is up to 300 mm."), metrics())])  # fmt: skip
+    result = run_codes(client, settings, documents, "answer.unsupported_codes=retry")
+    assert len(client.calls) == 2 and result.confidence == "low" and result.unsupported_codes == ["ZB-4"]
+
+
+def test_unsupported_codes_retry_with_invalid_json_keeps_the_first_reply(settings: Settings,
+                                                                          documents: list[ContextDocument]) -> None:
+    failure = InvalidJSONError("bad", raw_text="", result=metrics(attempts=2))
+    client = FakeClient([(reply(answer="The QX-20 is up to 300 mm."), metrics()), failure])
+    result = run_codes(client, settings, documents, "answer.unsupported_codes=retry")
+    assert result.status == "answer" and result.answer == "The QX-20 is up to 300 mm."
+    assert result.error is None and result.repairs.retry_error and result.unsupported_codes == ["QX-20"]
+    assert result.confidence == "low" and result.llm_calls == 3
+
+
+def test_citation_and_code_failure_share_one_call(settings: Settings, documents: list[ContextDocument]) -> None:
+    # Uncited and an unsupported code: the citation note alone goes out; the second reply is
+    # checked again and flagged, with no third call.
+    client = FakeClient([(reply(answer="The QX-20 is up to 300 mm.", used=[]), metrics()),
+                         (reply(answer="The QX-20 is up to 300 mm."), metrics())])  # fmt: skip
+    result = run_codes(client, settings, documents,
+                       "answer.unsupported_codes=retry,answer.clarify_codes=retry,answer.repair_short_ids=true")
+    assert len(client.calls) == 2
+    assert last_user(client, 1).endswith(CITATION_REQUIRED_NOTE) and "QX-20" not in last_user(client, 1)[-400:]
+    assert result.repairs.retry == "citation" and result.unsupported_codes == ["QX-20"] and result.confidence == "low"
+
+
+def test_streamed_repair_retry_resets_then_checks(settings: Settings, documents: list[ContextDocument]) -> None:
+    events: list[Any] = []
+    client = StreamingFakeClient([(reply(answer="The QX-20 is 300 mm."), metrics()),
+                                  (reply(answer="It is 300 mm."), metrics())])  # fmt: skip
+    result = run_codes(client, settings, documents, "answer.unsupported_codes=retry", on_event=events.append)
+    kinds = [e.kind for e in events]
+    assert kinds.count("reset") == 1 and kinds[-1] == "stage" and events[-1].stage == "check"
+    assert drafts(events) == ["The QX-20 is 300 mm.", "It is 300 mm."] and result.answer == "It is 300 mm."

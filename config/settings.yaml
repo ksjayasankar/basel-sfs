@@ -172,6 +172,19 @@ answer:
   # convention in domain_notes.md). Only columns whose header contains one of these words are filled;
   # other empty cells (a thread length, for example) stay empty.
   evidence_fill_headers: [PU, Q.tà]    # the pack unit headers found in the product tables of the index
+  # Harness settings of 5 December 2026 (docs/state.md, "Harness engineering"). Each value below is the
+  # behaviour before that day. Another value is tried per run with --flags, for example
+  #   uv run sfs eval --set probes --flags answer.reasoning_style=parts
+  # and becomes the default only after it passed a rule written down before its measurement.
+  repair_short_ids: false           # true: an internal document id (D1, D2) in the answer text is replaced by the document title
+  clarify_codes: keep               # keep | strip | retry: product codes in a question back that the question did not name
+  unsupported_codes: "off"          # off | flag | retry: a product code in an answer that is neither in the question nor on a cited page
+  reasoning_style: named            # named | parts: what the reasoning field of the reply asks for
+  extras_wording: examples          # examples | general: how the answer field describes the facts to add after the direct answer
+  evidence_position: before_context # before_context | after_context: where the <evidence> block stands in the user message
+  closing_reminder: false           # true: a short reminder of the main rules right before the question
+  synthesis_rule: false             # true: one more rule, for comparisons and "which product suits this use" questions
+  unknown_code_note: false          # true: the model is told when a product code of the question stands in no document
 
 # Feature flags (PRD section 11). Override per eval run: sfs eval --flags use_bm25=false,context_pages=6
 features:

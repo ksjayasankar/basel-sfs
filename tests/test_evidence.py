@@ -226,3 +226,86 @@ def test_registry_entries_prefer_the_first_document_type() -> None:
     assert entries[("ZQ7.2", "80")].citation == "Sheet ZQ | EN | V1, p. 2"
     # With the order reversed the catalogue wins; the registry order decides, not the code.
     assert registry_entries(_FakeIndex(), ["catalogue", "product_sheet"])[("ZQ7.2", "80")].number == "8800013"
+
+
+# ---------------------------------------------------------------- unknown-code lines (invented data)
+
+from dataclasses import dataclass  # noqa: E402
+
+from sfs_assistant.answer.evidence import UNKNOWN_CODE_LIMIT, UnknownCodes  # noqa: E402
+from sfs_assistant.answer.generate import evidence_for  # noqa: E402
+from sfs_assistant.answer.prompt import build_messages  # noqa: E402
+from sfs_assistant.config import load_settings  # noqa: E402
+
+UNKNOWN_LINE = (
+    "Code check: XK-40 from the question is not a product code in the registry and appears on no page of the documents."
+)
+
+
+def with_unknown(documents, question, unknown_codes, products=(), max_rows=6):  # noqa: ANN001, ANN201
+    return build_evidence(
+        documents, question=question, numbers=[], products=list(products), registry=REGISTRY,
+        code_headers=CODE_HEADERS, number_headers=NUMBER_HEADERS, fill_headers=FILL_HEADERS, max_rows=max_rows,
+        unknown_codes=unknown_codes,
+    )
+
+
+def test_unknown_code_line_alone() -> None:
+    documents = [doc(1, SHEET)]
+    ev = with_unknown(documents, "Wie lang ist XK-40?", ["XK-40"])
+    assert ev.notes == [UnknownCodes(("XK-40",), ())] and ev.rows == []
+    assert lines(ev, documents) == ["<evidence>", UNKNOWN_LINE, "</evidence>"]
+
+
+def test_unknown_code_line_names_the_known_products_and_comes_first() -> None:
+    documents = [doc(1, SHEET)]
+    ev = with_unknown(documents, "XK-40 oder ZQ-7,2×80?", ["XK-40"], products=[("ZQ7.2", "80", "ZQ-7,2×80")])
+    rendered = lines(ev, documents)
+    assert rendered[1:3] == [UNKNOWN_LINE, "Code check: the question also names ZQ-7,2×80, which the registry knows."]
+    assert rendered[3].startswith("Registry: ZQ-7,2×80 has the article number 9900013")
+    assert any("9900013" in line and line.startswith("|") for line in rendered)
+
+
+def test_unknown_code_lines_are_capped_and_kept_without_rows() -> None:
+    codes = ["XK-40", "WV-77", "XK-40", "QW-5", "VX-9"]
+    ev = with_unknown([doc(1, SHEET)], "?", codes, max_rows=0)
+    assert ev.notes == [UnknownCodes(("XK-40", "WV-77", "QW-5")[:UNKNOWN_CODE_LIMIT], ())]
+
+
+@dataclass
+class _Page:
+    full_text: str
+
+
+class _CodeIndex:
+    pages = [_Page("Zubehör: WV 3")]
+    product_keys = frozenset({"ZQ7.2"})
+
+
+QUESTION_WITH_UNKNOWN = "Welche Länge hat XK-40 im Vergleich zu ZQ-7,2×80?"
+PRODUCTS = [("ZQ7.2", "80", "ZQ-7,2×80")]
+
+
+def _user_message(settings, index) -> str:  # noqa: ANN001
+    documents = [doc(1, SHEET)]
+    ev = evidence_for(QUESTION_WITH_UNKNOWN, documents, settings, products=PRODUCTS, registry=REGISTRY, index=index)
+    messages, _ = build_messages(QUESTION_WITH_UNKNOWN, "de", documents, handoffs=[], domain_notes="", evidence=ev)
+    return messages[1]["content"]
+
+
+def test_setting_off_leaves_the_user_message_unchanged() -> None:
+    settings = load_settings(load_env_file=False)
+    assert settings.answer.unknown_code_note is False  # the default
+    off = _user_message(settings, _CodeIndex())
+    assert off == _user_message(settings, None)
+    assert "Code check" not in off
+
+
+def test_setting_on_adds_the_line_to_the_user_message() -> None:
+    settings = load_settings(load_env_file=False).with_overrides("answer.unknown_code_note=true")
+    on = _user_message(settings, _CodeIndex())
+    assert UNKNOWN_LINE in on
+    assert "Code check: the question also names ZQ-7,2×80, which the registry knows." in on
+    assert on.replace(UNKNOWN_LINE + "\n", "").replace(
+        "Code check: the question also names ZQ-7,2×80, which the registry knows.\n", ""
+    ) == _user_message(load_settings(load_env_file=False), None)

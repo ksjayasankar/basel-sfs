@@ -189,11 +189,11 @@ def test_ask_back_naming_a_registry_code(tmp_path: Path) -> None:
     assert c["of"] == 3 and c["ids"] == ["A"] and c["details"]["A"] == ["QX-12", "KLM 40"]
 
 
-def test_letter_only_codes_count_only_in_the_registry_case() -> None:
+def test_entries_without_a_digit_are_not_codes() -> None:
     view = make_view()
-    reply = inv.parse_reply(record("A", status="clarify", answer="Do you mean zzt, Zzt or pq? Or ZZT?"))
+    reply = inv.parse_reply(record("A", status="clarify", answer="Do you mean zzt, ZZT or PQ? Or KLM-40?"))
     assert reply is not None
-    assert inv.clarify_codes(reply, view) == ["ZZT"]
+    assert inv.clarify_codes(reply, view) == ["KLM-40"]
 
 
 def test_alias_in_the_question_covers_the_product_in_the_ask_back() -> None:

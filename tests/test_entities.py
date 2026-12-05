@@ -6,10 +6,15 @@ import pytest
 
 from sfs_assistant.retrieval.entities import (
     ProductMention,
+    code_keys_in_text,
+    code_shaped_tokens,
+    code_stem,
     detect_language,
     expand_with_glossary,
     find_article_numbers,
     find_products,
+    find_unknown_codes,
+    has_code_shape,
 )
 
 # A small synthetic registry of normalised keys, as the product list would pass it in.
@@ -580,3 +585,119 @@ def test_detect_language_respects_allowed() -> None:
 def test_detect_language_is_deterministic() -> None:
     question = "Welche Länge hat RP48N?"
     assert {detect_language(question) for _ in range(5)} == {"de"}
+
+
+# --------------------------------------------------------------------------- codes that name no product
+#
+# Invented codes only. QZ-7,5 and QR-20n stand for registry products; ZQ, WV and XK are codes nobody has.
+
+UNKNOWN_KEYS = frozenset({"QZ7.5", "QR20N", "QVTA"})
+
+
+def unknown(text: str, present: frozenset[str] = frozenset(), limit: int = 3) -> list[str]:
+    return [token.surface for token in find_unknown_codes(text, UNKNOWN_KEYS, present, limit=limit)]
+
+
+@pytest.mark.parametrize("key", ["QZ7.5", "ZQ12", "WVK123X40", "XKVT9", "QZ7.5X40N"])
+def test_code_shape_accepts_letters_then_a_short_number(key: str) -> None:
+    assert has_code_shape(key)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "M8",  # thread size: one letter
+        "A470",  # strength class: one letter
+        "S235JR",  # steel grade: one letter
+        "4.8X38",  # dimension: starts with a digit
+        "50MM",  # quantity with unit
+        "12.05.2026",  # date
+        "1234567",  # article number
+        "QVTA",  # no digit
+        "ABCDEF12",  # six letters before the number: a word, not a prefix
+        "ETA120183",  # digit groups of an approval number joined into one long run
+    ],
+)
+def test_code_shape_rejects_technical_tokens(key: str) -> None:
+    assert not has_code_shape(key)
+
+
+def test_code_shaped_tokens_strip_punctuation_and_keep_the_spelling() -> None:
+    tokens = code_shaped_tokens("Passt (ZQ-12,5×40) oder zq-9?")
+    assert [(t.surface, t.key) for t in tokens] == [("ZQ-12,5×40", "ZQ12.5X40"), ("zq-9", "ZQ9")]
+    assert "Passt (ZQ-12,5×40) oder zq-9?"[tokens[0].start : tokens[0].end] == "ZQ-12,5×40"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Nr.123 bitte",  # a point between letters and digits is no code connector
+        "Fläche in mm² oder mm2",  # superscript digit; one lower-case atom
+        "zq12 klein geschrieben",  # one atom, all lower case: cannot be told from a unit or word
+        "ZQ 12 mit Leerzeichen",  # two tokens: neither has the shape alone
+        "M8 und A4-70 und 4,8×38 mm am 12.05.2026",
+        "mail an a@zq12.ch",
+    ],
+)
+def test_code_shaped_tokens_skip_what_is_not_written_like_a_code(text: str) -> None:
+    assert code_shaped_tokens(text) == []
+
+
+def test_code_stem_drops_letters_after_the_last_digit() -> None:
+    assert code_stem("QR20N") == "QR20"
+    assert code_stem("ZQ12MM") == "ZQ12"
+    assert code_stem("QZ7.5") == "QZ7.5"
+    assert code_stem("QVTA") == "QVTA"
+
+
+def test_code_keys_in_text_join_atoms_like_the_reader() -> None:
+    keys = code_keys_in_text("Typ ZQ 12 und WV-7,5×40n sowie Länge 300 mm, M8.")
+    assert {"ZQ12", "WV7.5", "WV7.5X40N", "WV7.5X40"} <= keys
+    assert "M8" not in keys  # one-letter prefix
+    assert not any(key.startswith("SOWIE") for key in keys)  # 'sowie Länge 300': ten letters before the number
+
+
+def test_code_keys_in_text_stop_at_a_line_break_and_a_table_bar() -> None:
+    keys = code_keys_in_text("| ZQ | 12 |\nWV\n7")
+    assert "ZQ12" not in keys and "WV7" not in keys
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Welche Länge hat QZ-7,5?",
+        "Welche Länge hat QZ 7,5?",  # space instead of a hyphen
+        "Welche Länge hat qz-7.5?",  # lower case, point as decimal sign
+        "Welche Länge hat QZ7,5?",
+        "Welche Länge hat QZ-7,5×40?",  # with a size
+        "Welche Länge hat QZ-7,5 x 40 mm?",
+        "Was ist QR-20×70n?",  # size before the generation letter
+        "Was ist QR-20N?",
+        "Was ist QR-20?",  # generation letter left out
+        "Was ist QR-20 mm?",
+        "Was ist QZ-7,5mm?",  # unit glued to a real code
+    ],
+)
+def test_spellings_of_a_real_code_are_never_unknown(text: str) -> None:
+    assert unknown(text) == []
+
+
+def test_a_code_nobody_has_is_unknown() -> None:
+    assert unknown("Welche Länge hat ZQ-12?") == ["ZQ-12"]
+    assert unknown("Welche Länge hat ZQ-12×80?") == ["ZQ-12×80"]
+
+
+def test_a_code_on_a_page_is_not_unknown() -> None:
+    present = frozenset(code_keys_in_text("Zubehör: ZQ 12 und WV-3n"))
+    assert unknown("Welche Länge hat ZQ-12?", present) == []
+    assert unknown("Welche Länge hat ZQ-12×80?", present) == []  # base on a page, size added
+    assert unknown("Passt WV-3?", present) == []  # page writes it with a generation letter
+
+
+def test_unknown_next_to_a_real_product_and_in_question_order() -> None:
+    assert unknown("Ist ZQ-12 wie QZ-7,5 oder XK-40?") == ["ZQ-12", "XK-40"]
+
+
+def test_unknown_codes_are_capped_and_given_once() -> None:
+    assert unknown("ZQ-12, zq-12, XK-40, WV-77, ZQ-31", limit=3) == ["ZQ-12", "XK-40", "WV-77"]
+    assert unknown("ZQ-12", limit=0) == []

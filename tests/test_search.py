@@ -27,10 +27,12 @@ from sfs_assistant.retrieval.search import (
     QuestionInfo,
     SearchError,
     number_count,
+    present_code_keys,
     read_question,
     reciprocal_rank_fusion,
     search_pools,
     translate_for_search,
+    unknown_product_codes,
 )
 from sfs_assistant.store import (
     DB_FILE,
@@ -491,3 +493,34 @@ def test_question_codes_become_code_tokens(synthetic: SyntheticIndex) -> None:
     tokens = synthetic.index.tokenize("ab-6_1 length", extra_keys=["AB6.1"])
     assert "code:ab6.1" in tokens
     assert re.search(r"length", " ".join(tokens))
+
+
+# --------------------------------------------------------------------------- codes that name no product
+
+
+@dataclass
+class _CodePage:
+    full_text: str
+
+
+class _CodeIndex:
+    """The two parts of an index the unknown-code lookup reads: pages and registry keys. Invented codes."""
+
+    def __init__(self, texts: Sequence[str], product_keys: frozenset[str]) -> None:
+        self.pages = [_CodePage(text) for text in texts]
+        self.product_keys = product_keys
+
+
+def test_present_code_keys_cover_every_page_and_are_built_once() -> None:
+    index = _CodeIndex(["Montage mit ZQ 12", "Sheet\nZubehör WV-3,5×20n"], frozenset({"QZ7.5"}))
+    keys = present_code_keys(index)  # type: ignore[arg-type]
+    assert {"ZQ12", "WV3.5", "WV3.5X20N", "WV3.5X20"} <= keys
+    assert "QZ7.5" not in keys  # registry keys are checked by the question reader, not here
+    assert present_code_keys(index) is keys  # type: ignore[arg-type]
+
+
+def test_unknown_product_codes_use_registry_and_pages() -> None:
+    index = _CodeIndex(["Montage mit ZQ 12"], frozenset({"QZ7.5"}))
+    question = "Passt QZ-7,5, ZQ-12 oder XK-40?"
+    assert [t.surface for t in unknown_product_codes(question, index, limit=3)] == ["XK-40"]  # type: ignore[arg-type]
+    assert unknown_product_codes(question, index, limit=0) == []  # type: ignore[arg-type]

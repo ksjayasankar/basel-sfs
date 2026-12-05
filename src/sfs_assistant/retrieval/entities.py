@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import re
 import threading
+import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sfs_assistant.retrieval.normalize import (
+    _TRADEMARK_SIGNS,
     normalize_code,
     split_infix_variant,
     split_size_after_letter,
@@ -213,6 +215,176 @@ def find_products(text: str, known_keys: Collection[str], *, max_products: int =
         seen.add(identity)
         result.append(mention)
         if len(result) == max_products:
+            break
+    return result
+
+
+# --- codes that name no product -----------------------------------------------
+
+# Shape of a product code, on its match key: two to five letters, then a number of one to four
+# digits that is not part of a longer digit run. Derived from how the registry's codes look (most
+# start with a short letter prefix and a short number); it leaves out one-letter prefixes (thread
+# sizes, strength and corrosion classes, steel grades), numbers with units (they start with a digit),
+# plain numbers and dates (no letter), and approval numbers whose digit groups join into a long run.
+_CODE_SHAPE = re.compile(r"^[^\W\d_]{2,5}\d{1,4}(?!\d)")
+
+# A code's match key is never longer than this; longer runs are not codes.
+_MAX_CODE_KEY_LEN = 40
+
+# Letters after the last digit of a key: a generation letter ('48N'), a unit glued to a number ('12MM').
+_TRAILING_LETTERS = re.compile(r"(?<=\d)[^\W\d_]+$")
+
+_ASCII_DIGITS = frozenset("0123456789")
+
+
+@dataclass(frozen=True)
+class CodeToken:
+    surface: str  # as written in the question, without surrounding punctuation
+    key: str  # match key (`normalize_code`)
+    start: int
+    end: int
+
+
+def code_stem(key: str) -> str:
+    """The key without letters after its last digit: 'RP48N' -> 'RP48', 'AB12MM' -> 'AB12'; else the key."""
+    return _TRAILING_LETTERS.sub("", key)
+
+
+def has_code_shape(key: str) -> bool:
+    """True when a match key has the shape of a product code (see `_CODE_SHAPE`)."""
+    return len(key) <= _MAX_CODE_KEY_LEN and _CODE_SHAPE.match(key) is not None
+
+
+def code_shaped_tokens(text: str) -> list[CodeToken]:
+    """Whitespace-free tokens of the text that are written like a product code, in order.
+
+    A token is a run of non-space characters with punctuation around it removed. It counts when
+    - its atoms are joined only by code connectors (hyphen, slash, multiplication sign, or a decimal
+      separator between two digits), so 'Nr.123' or 'a@b1' are not codes;
+    - its digits are ASCII digits, so '2' from 'mm²' or '½' never makes one;
+    - it is not a single atom written entirely in lower case ('mm2', 'mp3'): a code written that way
+      cannot be told from a unit or a word;
+    - its match key has the code shape (`has_code_shape`).
+    """
+    found: list[CodeToken] = []
+    for match in re.finditer(r"\S+", text):
+        token, start = match.group(), match.start()
+        left, right = 0, len(token)
+        while left < right and not token[left].isalnum():
+            left += 1
+        while right > left and not token[right - 1].isalnum():
+            right -= 1
+        core = token[left:right]
+        if not core or any(ch.isdigit() and ch not in _ASCII_DIGITS for ch in core):
+            continue
+        atoms = list(_ATOM.finditer(core))
+        if not atoms or atoms[0].start() != 0 or atoms[-1].end() != len(core):
+            continue
+        if not all(_atoms_can_join(core, a, b) for a, b in zip(atoms, atoms[1:])):
+            continue
+        if len(atoms) == 1 and core.islower():
+            continue
+        key = normalize_code(core)
+        if has_code_shape(key):
+            found.append(CodeToken(core, key, start + left, start + right))
+    return found
+
+
+def _gap_key(gap: str, left_digit: bool, right_digit: bool, cache: dict[tuple[str, bool, bool], str]) -> str:
+    """What `normalize_code` keeps of a gap between two atoms: '.', 'X' or ''."""
+    slot = (gap, left_digit, right_digit)
+    kept = cache.get(slot)
+    if kept is None:
+        kept = normalize_code(("1" if left_digit else "A") + gap + ("1" if right_digit else "A"))[1:-1]
+        cache[slot] = kept
+    return kept
+
+
+def code_keys_in_text(text: str, *, max_atoms: int = _MAX_ATOMS_PER_SPAN) -> set[str]:
+    """Match keys of every code-shaped span in a text, with their stems (`code_stem`).
+
+    A span is one to `max_atoms` consecutive atoms joined by code connectors, as in `find_products`
+    (so 'AB 12' and 'AB-12' both give 'AB12'). Its key is the span's `normalize_code`; only keys with
+    the code shape are kept. Built for whole pages: the text is normalised once and the keys of a
+    span are assembled from its atoms, so no span is normalised on its own.
+    """
+    upper = unicodedata.normalize("NFKC", text.translate(_TRADEMARK_SIGNS)).upper()
+    atoms = list(_ATOM.finditer(upper))
+    words = [m.group() for m in atoms]
+    pieces = [w if w.isascii() else "".join(ch for ch in w if ch.isalpha() or ch in _ASCII_DIGITS) for w in words]
+    cache: dict[tuple[str, bool, bool], str] = {}
+    keys: set[str] = set()
+    for i, first in enumerate(atoms):
+        if not words[i][0].isalpha():
+            continue
+        key = pieces[i]
+        j = i
+        while True:
+            letters = _letter_run(key)
+            if letters > 5 or len(key) > _MAX_CODE_KEY_LEN:
+                break
+            if letters < len(key) and has_code_shape(key):
+                keys.add(key)
+                keys.add(code_stem(key))
+            j += 1
+            if j >= len(atoms) or j - i >= max_atoms or not _atoms_can_join(upper, atoms[j - 1], atoms[j]):
+                break
+            gap = upper[atoms[j - 1].end() : atoms[j].start()]
+            key += _gap_key(gap, words[j - 1][-1].isdigit(), words[j][0].isdigit(), cache) + pieces[j]
+    return keys
+
+
+def _letter_run(key: str) -> int:
+    """Number of letters at the start of a key."""
+    count = 0
+    for ch in key:
+        if not ch.isalpha():
+            break
+        count += 1
+    return count
+
+
+def find_unknown_codes(
+    text: str, known_keys: Collection[str], present_keys: Collection[str], *, limit: int
+) -> list[CodeToken]:
+    """Code-shaped tokens that name no known product and stand in no document, in order, once per key.
+
+    `known_keys` are the registry's keys and aliases: a token that overlaps a product mention of
+    `find_products` is never unknown, so every spelling the reader resolves (space or hyphen, case,
+    comma or point, a size, a size before a generation letter) is safe. `present_keys` are the keys
+    found on the pages, with their stems (`code_keys_in_text`). A token is known when one of its forms
+    is a known key, the stem of a known key, or a present key. Its forms are its key, the key without
+    a trailing size (`split_variant`, `split_infix_variant` with and without the generation letter,
+    `split_size_after_letter`), and the stems of these (`code_stem`), so a code written without its
+    generation letter ('AB12' for 'AB12N') or with a unit glued on ('AB12mm') is not unknown.
+    """
+    if limit <= 0:
+        return []
+    keys = known_keys if isinstance(known_keys, (set, frozenset)) else frozenset(known_keys)
+    present = present_keys if isinstance(present_keys, (set, frozenset)) else frozenset(present_keys)
+    known = keys | {code_stem(key) for key in keys}
+    mentions = find_products(text, keys, max_products=max(len(text), 1))
+    result: list[CodeToken] = []
+    seen: set[str] = set()
+    for token in code_shaped_tokens(text):
+        if token.key in seen or any(token.start < m.end and m.start < token.end for m in mentions):
+            continue
+        forms = {token.key}
+        base, size = split_variant(token.key)
+        if size is not None:
+            forms.add(base)
+        infix = split_infix_variant(token.key)
+        if infix is not None:
+            forms.update((infix[0] + infix[2], infix[0]))
+        after_letter = split_size_after_letter(token.key)
+        if after_letter is not None:
+            forms.add(after_letter[0])
+        forms |= {code_stem(form) for form in forms}
+        if any(form in known or form in present for form in forms):
+            continue
+        seen.add(token.key)
+        result.append(token)
+        if len(result) == limit:
             break
     return result
 

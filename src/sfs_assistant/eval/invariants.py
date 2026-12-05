@@ -24,9 +24,10 @@ apart and looked at by none):
    Of: all replies.
 3. `clarify_names_code`: status `clarify` and the answer names a registry product (found with
    `entities.find_products`) that the question does not name (compared by registry key after
-   alias resolution, sizes ignored). A code without digits counts only when written in the
-   registry's letter case and at least two letters long, so ordinary words and abbreviations
-   that happen to be keys ('s', 'S.') are not codes. Of: replies with status `clarify`.
+   alias resolution, sizes ignored). Only entries whose registry key holds a digit count as
+   codes (`verify.is_code_key`): abbreviations, material names, other makers' products and
+   ordinary words that happen to be keys are not. A stricter lower bound (5 December 2026).
+   Of: replies with status `clarify`.
 4. `unsupported_numbers`: status `answer` and `verify.unsupported_numbers` finds numbers that stand
    on no cited page, with the context rebuilt from the index exactly as the pipeline builds it
    (the recorded context pages, grouped by document, with `text` and `text_native`) and
@@ -69,20 +70,23 @@ import json
 import re
 import sys
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from sfs_assistant.answer.generate import with_pointer
-from sfs_assistant.answer.prompt import SHORT_ID_PREFIX
 from sfs_assistant.answer.schema import ContextDocument, ContextPage
-from sfs_assistant.answer.verify import unsupported_numbers
+from sfs_assistant.answer.verify import (
+    ProductCodes,
+    ask_back_codes,
+    internal_ids,
+    unsupported_numbers,
+)
 from sfs_assistant.config import Handoff, Settings, load_aliases, load_handoffs, load_settings
 from sfs_assistant.eval.report import NA, _table, median, percentile
-from sfs_assistant.retrieval.entities import detect_language, find_products
-from sfs_assistant.retrieval.normalize import normalize_code
+from sfs_assistant.retrieval.entities import detect_language
 
 RESULT_FILE = "invariants.json"
 ANSWERS_FILE = "answers.jsonl"
@@ -261,17 +265,13 @@ class IndexView:
     @classmethod
     def from_index(cls, index: Any, extra_aliases: Iterable[tuple[str, str]] = ()) -> IndexView:
         """From a loaded `store.Index`, plus aliases from config/aliases.yaml not yet built into it."""
+        codes = ProductCodes.from_index(index, extra_aliases)  # the same reading as the pipeline's repairs
         products = index.products()
-        # The index's alias keys are its product keys that are not registry keys.
-        aliases = {key: index.resolve_key(key) for key in index.product_keys if key not in products}
-        for alias, product in extra_aliases:
-            key, target = normalize_code(alias), normalize_code(product)
-            if key and target:
-                aliases.setdefault(key, index.resolve_key(target) or target)
+        aliases = codes.aliases
         return cls(
-            product_keys=frozenset(index.product_keys) | frozenset(aliases),
+            product_keys=codes.product_keys,
             aliases=aliases,
-            displays={key: row.display for key, row in products.items()},
+            displays=codes.displays,
             docs={d.doc_id: DocMeta(d.title, d.doc_type, d.version, d.doc_date) for d in index.docs.values()},
             pages={(p.doc_id, p.page, p.part): PageText(p.text, p.text_native, p.text_source) for p in index.pages},
             description={"path": str(index.index_dir), "documents": len(index.docs), "pages": len(index.pages),
@@ -328,72 +328,14 @@ def model_text(reply: Reply, handoffs: Sequence[Handoff]) -> str:
     return text
 
 
-# --------------------------------------------------------------------------- check 2: internal ids
-
-# `D` + 1 or 2 digits, no letter or digit glued on either side, no hyphen glued to a word before it.
-_INTERNAL_ID = re.compile(
-    rf"(?<![^\W_])(?<![^\W_]-){re.escape(SHORT_ID_PREFIX)}\d{{1,2}}(?![^\W_])"
-)
-
-
-def _whole_token(token: str, text: str) -> bool:
-    return re.search(rf"(?<![^\W_]){re.escape(token)}(?![^\W_])", text) is not None
-
-
-def internal_ids(answer: str, product_keys: Collection[str], context_texts: Sequence[str]) -> tuple[list[str], list[str]]:
-    """(ids counted, ids excused) in the answer text; see check 2 in the module docstring."""
-    mentions = find_products(answer, product_keys, max_products=len(answer) + 1)
-    counted: list[str] = []
-    excused: list[str] = []
-    for match in _INTERNAL_ID.finditer(answer):
-        token = match.group()
-        in_code = any(m.start <= match.start() and match.end() <= m.end for m in mentions)
-        on_page = any(_whole_token(token, text) for text in context_texts)
-        target = excused if in_code or on_page else counted
-        if token not in target:
-            target.append(token)
-    return counted, excused
-
-
-# --------------------------------------------------------------------------- check 3: codes in ask-backs
-
-
-def _letters(text: str) -> str:
-    return "".join(ch for ch in text if ch.isalpha())
-
-
-def _written_as_code(surface: str, display: str) -> bool:
-    """A code with digits always counts; a code of letters only must be written in the registry's case."""
-    if any(ch.isdigit() for ch in display):
-        return True
-    letters = _letters(surface)
-    return len(letters) >= 2 and letters == _letters(display)
-
-
-def named_codes(text: str, view: IndexView, *, strict_case: bool) -> dict[str, str]:
-    """Registry key -> surface for every product named in the text."""
-    found: dict[str, str] = {}
-    # `find_products` gives each product once, at its first mention. A mention not written as a
-    # code is blanked out and the text read again, so a later mention written as a code is found.
-    while True:
-        rejected = []
-        for mention in find_products(text, view.product_keys, max_products=len(text) + 1):
-            key = view.resolve(mention.key)
-            if strict_case and not _written_as_code(mention.surface, view.displays.get(key, mention.key)):
-                rejected.append(mention)
-                continue
-            found.setdefault(key, mention.surface)
-        if not rejected:
-            return found
-        for mention in rejected:
-            text = text[: mention.start] + " " * (mention.end - mention.start) + text[mention.end :]
+# --------------------------------------------------------------------------- checks 2 and 3
+# The detection lives in `answer/verify.py`, so the count here and the repair after the model's
+# reply (`answer.repair_short_ids`, `answer.clarify_codes`) use one definition.
 
 
 def clarify_codes(reply: Reply, view: IndexView) -> list[str]:
     """Surfaces of the registry codes the ask-back names and the question does not."""
-    in_question = named_codes(reply.question, view, strict_case=False)
-    in_answer = named_codes(reply.answer, view, strict_case=True)
-    return [surface for key, surface in in_answer.items() if key not in in_question]
+    return list(ask_back_codes(reply.answer, reply.question, view).values())
 
 
 # --------------------------------------------------------------------------- check 4: numbers

@@ -142,6 +142,26 @@ class RetrievedPage(BaseModel):
     text: str = ""
 
 
+RetryReason = Literal["citation", "clarify_codes", "unsupported_codes"]
+
+
+class AnswerRepairs(BaseModel):
+    """What the checks after the model's reply changed or found (answer/generate.py, answer/verify.py).
+
+    Set only when at least one of `answer.repair_short_ids`, `answer.clarify_codes` and
+    `answer.unsupported_codes` is not at its old value; `None` otherwise, so results of the old
+    behaviour stay as they were.
+    """
+
+    short_ids: dict[str, str] = {}  # internal document id -> the title that replaced it
+    short_ids_unknown: list[str] = []  # standalone ids that name no context document; left in the text
+    clarify_stripped: list[str] = []  # pieces removed from an ask-back (bracketed groups, "for example" clauses)
+    clarify_codes_left: list[str] = []  # codes the question did not name, still in the final ask-back
+    retry: RetryReason | None = None  # why the one second model call was made, if it was
+    retry_codes: list[str] = []  # the codes that set off a `clarify_codes` or `unsupported_codes` retry
+    retry_error: str | None = None  # the second reply was unusable; the first reply was kept
+
+
 class AnswerResult(BaseModel):
     """Everything the pipeline returns for one question."""
 
@@ -153,6 +173,9 @@ class AnswerResult(BaseModel):
     sources: list[str]  # the formatted citation texts, in order, without duplicates
     confidence: Confidence
     unsupported_numbers: list[str] = []
+    # Products named in an `answer` that neither the question nor a cited page names (answer.unsupported_codes).
+    unsupported_codes: list[str] = []
+    repairs: AnswerRepairs | None = None  # see AnswerRepairs
     # Cited pages whose text is an image transcription, as citation texts: "check against the page image".
     transcribed_sources: list[str] = []
     handoff: str | None = None  # handoffs.yaml id whose pointer was added to the answer
@@ -169,6 +192,7 @@ class AnswerResult(BaseModel):
 __all__ = [
     "CONFIDENCES",
     "STATUSES",
+    "AnswerRepairs",
     "AnswerResult",
     "Citation",
     "Confidence",

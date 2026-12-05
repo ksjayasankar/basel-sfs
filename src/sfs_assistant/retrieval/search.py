@@ -30,6 +30,8 @@ Pools are never merged here; re-ranking (rerank.py) and page selection (context.
 from __future__ import annotations
 
 import re
+import threading
+import weakref
 from collections.abc import Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -39,10 +41,13 @@ import numpy as np
 
 from sfs_assistant.config import Settings
 from sfs_assistant.retrieval.entities import (
+    CodeToken,
+    code_keys_in_text,
     detect_language,
     expand_with_glossary,
     find_article_numbers,
     find_products,
+    find_unknown_codes,
 )
 from sfs_assistant.retrieval.normalize import normalize_code
 
@@ -127,6 +132,40 @@ def read_question(
         search_text=expanded,
         glossary_terms=added,
     )
+
+
+# Code-shaped keys that stand in the index (`present_code_keys`), built once per index on first use.
+_PRESENT_KEYS: weakref.WeakKeyDictionary[Index, frozenset[str]] = weakref.WeakKeyDictionary()
+_PRESENT_KEYS_LOCK = threading.Lock()
+
+
+def present_code_keys(index: Index) -> frozenset[str]:
+    """Every code-shaped key on a page of the index (identity line and text), with their stems
+    (`entities.code_keys_in_text`).
+
+    Built on the first call for an index and kept as long as the index lives; later calls are a
+    dictionary lookup.
+    """
+    cached = _PRESENT_KEYS.get(index)
+    if cached is not None:
+        return cached
+    with _PRESENT_KEYS_LOCK:
+        cached = _PRESENT_KEYS.get(index)
+        if cached is None:
+            keys: set[str] = set()
+            for page in index.pages:
+                keys |= code_keys_in_text(page.full_text)
+            cached = frozenset(keys)
+            _PRESENT_KEYS[index] = cached
+        return cached
+
+
+def unknown_product_codes(question: str, index: Index, *, limit: int) -> list[CodeToken]:
+    """Product-code-shaped tokens of the question that name no registry product (or alias) and stand on
+    no page of the index, at most `limit`, in question order (`entities.find_unknown_codes`)."""
+    if limit <= 0:
+        return []
+    return find_unknown_codes(question, index.product_keys, present_code_keys(index), limit=limit)
 
 
 TRANSLATE_SYSTEM_PROMPT = (
@@ -365,9 +404,11 @@ __all__ = [
     "number_count",
     "number_registry_rows",
     "own_document_rows",
+    "present_code_keys",
     "read_question",
     "reciprocal_rank_fusion",
     "search_pools",
     "size_registry_rows",
     "translate_for_search",
+    "unknown_product_codes",
 ]

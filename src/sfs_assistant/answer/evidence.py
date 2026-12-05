@@ -30,6 +30,14 @@ A size given apart from the product ("BS-6,1 ... die 300 mm") counts as that siz
 when the number is a registered size of a product the question names, carries no unit other than mm,
 and is the only such number for that product; this keeps a thickness or a quantity out.
 
+Unknown codes (`answer.unknown_code_note`, off by default): a product-code-shaped token of the
+question that the question reader resolves to no registry product or alias and whose match key stands
+on no page of the index (`retrieval.search.unknown_product_codes`) gets one line at the top of the
+block, at most `UNKNOWN_CODE_LIMIT` lines in question order. Search finds pages about similar real
+products for such a code, and the model cannot tell from them that the code itself is in no document.
+When the question also names known products, one more line names them as written, so the model does
+not take the whole question for unknown.
+
 The page text stays the authority; the block only points at the rows.
 """
 
@@ -58,6 +66,9 @@ _FOOTNOTE_MARKS = "*†‡"
 _GENERATION_KEY = re.compile(r"^(?P<base>.*\d)(?P<letter>[A-Z])$")
 
 FILLED_MARK = "(from the row above)"
+
+# At most this many unknown-code lines; further unknown codes of one question are left out.
+UNKNOWN_CODE_LIMIT = 3
 
 
 @dataclass(frozen=True)
@@ -88,9 +99,17 @@ class RegistryNote:
     conflicts: list[tuple[str, int]] = field(default_factory=list)  # (other number, document position)
 
 
+@dataclass(frozen=True)
+class UnknownCodes:
+    """Product codes of the question that name no known product and stand in no document (module docstring)."""
+
+    codes: tuple[str, ...]  # as written in the question
+    known: tuple[str, ...] = ()  # the known products the question also names, as written
+
+
 @dataclass
 class Evidence:
-    notes: list[RegistryNote]
+    notes: list[RegistryNote | UnknownCodes]
     rows: list[EvidenceRow]
 
 
@@ -301,10 +320,20 @@ def build_evidence(
     number_headers: Sequence[str],
     fill_headers: Sequence[str],
     max_rows: int,
+    unknown_codes: Sequence[str] = (),
 ) -> Evidence:
-    """Evidence rows plus registry lines for what the question names (module docstring)."""
+    """Evidence rows plus registry lines for what the question names (module docstring).
+
+    `unknown_codes` (as written in the question) give the unknown-code lines, first in the block, at
+    most `UNKNOWN_CODE_LIMIT`; they do not depend on `max_rows`.
+    """
+    unknown: list[RegistryNote | UnknownCodes] = []
+    codes = tuple(dict.fromkeys(code.strip() for code in unknown_codes if code.strip()))[:UNKNOWN_CODE_LIMIT]
+    if codes:
+        known = tuple(dict.fromkeys(surface.strip() for _, _, surface in products if surface.strip()))
+        unknown.append(UnknownCodes(codes, known))
     if max_rows <= 0:
-        return Evidence([], [])
+        return Evidence(unknown, [])
     sized = [*products, *sizes_apart(question, products, registry)]
     by_number = {entry.number: entry for entry in registry.values()}
     covered: list[RegistryEntry] = []
@@ -327,7 +356,7 @@ def build_evidence(
         fill_headers=fill_headers,
         max_rows=10**6,
     )
-    notes: list[RegistryNote] = []
+    notes: list[RegistryNote | UnknownCodes] = list(unknown)
     for entry in covered:
         position = next(
             (
@@ -359,10 +388,22 @@ def _row(cells: Sequence[str]) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
+def unknown_code_lines(note: UnknownCodes) -> list[str]:
+    """One line per unknown code, then one line naming the known products of the question, if any."""
+    lines = [
+        f"Code check: {code} from the question is not a product code in the registry and appears on no page "
+        "of the documents."
+        for code in note.codes
+    ]
+    if note.codes and note.known:
+        lines.append(f"Code check: the question also names {', '.join(note.known)}, which the registry knows.")
+    return lines
+
+
 def render_evidence(
     rows: Sequence[EvidenceRow],
     short_ids: Sequence[str],
-    notes: Sequence[RegistryNote] = (),
+    notes: Sequence[RegistryNote | UnknownCodes] = (),
     titles: Sequence[str] = (),
 ) -> str:
     """The <evidence> block for the user message; empty string when there are no rows and no notes."""
@@ -370,6 +411,9 @@ def render_evidence(
         return ""
     lines = ["<evidence>"]
     for note in notes:
+        if isinstance(note, UnknownCodes):
+            lines.extend(unknown_code_lines(note))
+            continue
         entry = note.entry
         where = (
             f"{short_ids[note.doc_index]}, page {entry.page}"
@@ -398,6 +442,9 @@ __all__ = [
     "EvidenceRow",
     "RegistryEntry",
     "RegistryNote",
+    "UNKNOWN_CODE_LIMIT",
+    "UnknownCodes",
+    "unknown_code_lines",
     "build_evidence",
     "registry_entries",
     "sizes_apart",

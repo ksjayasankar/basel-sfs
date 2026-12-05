@@ -311,6 +311,17 @@ class AnswerSettings(_Strict):
     pointer_word_min_chars: int = Field(ge=1)
     evidence_max_rows: int = Field(ge=0)  # rows in the <evidence> block (answer/evidence.py); 0 turns it off
     evidence_fill_headers: list[str]  # column headers whose empty cells are filled from above in evidence rows
+    # Harness settings of 5 December 2026. Each first value is the behaviour before that day; the others are
+    # switched on per run with --flags and become a default only after a measurement (docs/decisions.md).
+    repair_short_ids: bool  # replace an internal document id (D1, D2) in the answer text by the document title
+    clarify_codes: Literal["keep", "strip", "retry"]  # product codes in a question back that the question did not name
+    unsupported_codes: Literal["off", "flag", "retry"]  # a product code in an answer, neither in the question nor on a cited page
+    reasoning_style: Literal["named", "parts"]  # what the reasoning field asks for (answer/prompt.py)
+    extras_wording: Literal["examples", "general"]  # how the answer field describes the facts to add after the direct answer
+    evidence_position: Literal["before_context", "after_context"]  # where the <evidence> block stands in the user message
+    closing_reminder: bool  # a short reminder of the main rules right before the question
+    synthesis_rule: bool  # one rule for comparisons and 'which product suits this use' questions
+    unknown_code_note: bool  # tell the model when a product code of the question stands in no document
 
 
 

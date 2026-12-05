@@ -276,6 +276,27 @@ def format_timings(timings: Mapping[str, float], total: float) -> str:
     return f"Timings (s): {stages} | total {total:.2f}"
 
 
+def format_repairs(result: AnswerResult) -> list[str]:
+    """One line per repair that acted (answer.repair_short_ids, clarify_codes, unsupported_codes)."""
+    repairs = result.repairs
+    if repairs is None:
+        return []
+    lines = []
+    if repairs.retry:
+        found = f" ({', '.join(repairs.retry_codes)})" if repairs.retry_codes else ""
+        failed = f"; unusable, first reply kept: {repairs.retry_error}" if repairs.retry_error else ""
+        lines.append(f"Second call: {repairs.retry}{found}{failed}")
+    if repairs.short_ids:
+        lines.append("Document ids replaced: " + "; ".join(f"{i} -> {t}" for i, t in repairs.short_ids.items()))
+    if repairs.short_ids_unknown:
+        lines.append("Document ids of no context document, left: " + ", ".join(repairs.short_ids_unknown))
+    if repairs.clarify_stripped:
+        lines.append("Removed from the question back: " + "; ".join(repairs.clarify_stripped))
+    if repairs.clarify_codes_left:
+        lines.append("Product codes left in the question back: " + ", ".join(repairs.clarify_codes_left))
+    return lines
+
+
 def format_result(result: AnswerResult) -> str:
     """Answer, sources (one per line), status, confidence and per-stage timings."""
     lines = [result.answer.strip(), "", "Sources:"]
@@ -284,6 +305,9 @@ def format_result(result: AnswerResult) -> str:
     lines.append(f"Status: {result.status} | Confidence: {result.confidence} | Language: {result.language}")
     if result.unsupported_numbers:
         lines.append("Numbers not found on a cited page: " + ", ".join(result.unsupported_numbers))
+    if result.unsupported_codes:
+        lines.append("Product codes not in the question or on a cited page: " + ", ".join(result.unsupported_codes))
+    lines.extend(format_repairs(result))
     if result.error:
         lines.append(f"Note: {result.error}")
     lines.append(format_timings(result.timings, result.response_time_s))
