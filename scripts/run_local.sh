@@ -76,10 +76,23 @@ fi
 MS_URL="$(env_value MODEL_SERVER_URL)"
 MS_URL="${MS_URL%/}"
 MS_PID=""
+UI_PID=""
 cleanup() {
+  if [ -n "$UI_PID" ] && kill -0 "$UI_PID" 2>/dev/null; then
+    kill "$UI_PID" 2>/dev/null || true
+    wait "$UI_PID" 2>/dev/null || true
+  fi
   if [ -n "$MS_PID" ] && kill -0 "$MS_PID" 2>/dev/null; then
     echo "Stopping the model server this script started (process $MS_PID)."
-    kill "$MS_PID" 2>/dev/null || true
+    # $MS_PID is `uv run`; its child is the Python server. A server still loading its models does
+    # not react to TERM, so after 10 s both get KILL. Only these two processes are touched.
+    children="$(pgrep -P "$MS_PID" 2>/dev/null || true)"
+    kill "$MS_PID" $children 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$MS_PID" 2>/dev/null || break
+      sleep 1
+    done
+    kill -KILL "$MS_PID" $children 2>/dev/null || true
     wait "$MS_PID" 2>/dev/null || true
   fi
 }
@@ -101,7 +114,14 @@ case "$MS_URL" in
       LOG="$ROOT/data/work/model_server.log"
       say "Starting the model server on port $MS_PORT (log: $LOG)"
       echo "The first start downloads the two helper models (about 2.5 GB) from Hugging Face."
-      PORT="$MS_PORT" uv run --no-sync --env-file .env python -m model_server.app >"$LOG" 2>&1 &
+      # Without RERANK_MODEL the server loads the 4B re-ranker (about 8 GB, GPU only); on this
+      # machine the small one is the pipeline's default.
+      RERANK="$(env_value RERANK_MODEL)"
+      if [ -z "$RERANK" ]; then
+        RERANK="Qwen/Qwen3-Reranker-0.6B"
+        echo "RERANK_MODEL is empty in .env; using $RERANK (the default for a laptop)."
+      fi
+      RERANK_MODEL="$RERANK" PORT="$MS_PORT" uv run --no-sync --env-file .env python -m model_server.app >"$LOG" 2>&1 &
       MS_PID=$!
       waited=0
       until answers; do
@@ -180,4 +200,7 @@ fi
 # 7. Browser UI
 UI_PORT="${UI_PORT_OPT:-$(uv run --no-sync python -c 'from sfs_assistant.config import load_settings; print(load_settings().serve.port)')}"
 say "Starting the browser UI: open http://127.0.0.1:$UI_PORT   (Ctrl+C stops it and the model server)"
-uv run --no-sync sfs serve --port "$UI_PORT"
+# In the background so that Ctrl+C or a TERM to this script reaches the trap, which stops both servers.
+uv run --no-sync sfs serve --port "$UI_PORT" &
+UI_PID=$!
+wait "$UI_PID"
