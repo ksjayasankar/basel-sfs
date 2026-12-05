@@ -34,30 +34,32 @@ The picture is `docs/flow.svg`; `docs/flow.md` describes each box with its sourc
 
 1. **Read the question** (code): language, product codes in any spelling, article numbers, sizes.
 2. **Hybrid search:** a glossary of 457 terms adds English search terms. Three pools: pages of each named product, pages holding a named article number, and a broad pool of vectors and BM25 fused by reciprocal rank [4].
-3. **Re-rank:** each pool separately, with Qwen3-Reranker-4B, plus small bonuses for document type and newest edition.
+3. **Re-rank:** each pool separately, with Qwen3-Reranker-0.6B (the 4B is one setting away), plus small bonuses for document type and newest edition.
 4. **Context** (code): the registry's page for a named number first, then the best page of each named product's own data sheet, then top pages per pool, filled to 8 pages; guaranteed pages and whole short documents can add more, under a cap of 12,000 tokens. Table rows holding a named article number or sized code are found in code and put in an evidence block before the pages.
 5. **One Apertus call** with an enforced JSON schema (section 3).
 6. **Checks after the call** (code): cited pages not in the context are dropped; an answer with no valid citation left gets the one retry, then a fixed refusal; numbers of three or more digits not on a cited page set confidence to low; refusals get a handoff pointer (web shop, calculation service, technical support).
 7. **Streaming:** `POST /ask/stream` sends stage events, the draft answer while it is written, then the checked reply; the UI marks the draft as unchecked.
 
-**Where it ran.** Apertus: the event's CSCS / Keera gateway. Embedding and re-ranking: our model server on a rented GPU (private Hugging Face Space, A10G, 24 GB). Everything else, including the HTTP API (on 127.0.0.1, no question logging) and the React UI, on a laptop with 16 GB of memory.
+**Where it ran.** Apertus: the event's CSCS / Keera gateway. Embedding and re-ranking: our model server, on a rented GPU (private Hugging Face Space, A10G, 24 GB) and, on 5 December, also on the laptop itself. Everything else, including the HTTP API (on 127.0.0.1, no question logging) and the React UI, on a laptop with 16 GB of memory.
 
 **Interfaces for integration.** `POST /ask` and `POST /ask/stream` take a question and return status, answer, sources (document, page, address of the page image) and the response time; `sfs batch` takes XLSX, CSV or JSONL and writes XLSX and JSONL with answer, sources, status, confidence and response time, one question at a time so that the times are honest. Every default is one line in `config/settings.yaml`.
 
 ### Target architecture (mandatory)
 
-**On-premise (a): deployable in principle, not tried. Air-gapped (b): the same, plus offline installation; not tried. Sovereign Swiss cloud (c): not claimed.**
+**On-premise (a) is the target. Tried: everything except Apertus itself on one laptop, with no GPU and no outside call but the Apertus endpoint. Not tried: Apertus on own hardware. Air-gapped (b): the same, plus offline installation; not tried. Sovereign Swiss cloud (c): not claimed.**
 
-- **Models:** Apertus v1.5 70B, `google/embeddinggemma-2`, `Qwen/Qwen3-Reranker-4B` and `-0.6B` [3], all with downloadable weights under Apache-2.0 (model cards checked on 5 December 2026; the Apertus weights are gated behind an access request).
+- **What the laptop run showed (5 December, Apple M2 Pro, 16 GB):** the model server started from local model files with the Hub switched off (`HF_HUB_OFFLINE=1`) and served the whole pipeline. On the training set it gave the same scores as the GPU (status 9 of 10, 23 of 28 facts); the median answer took 15.0 seconds instead of 6.3, the difference being the re-ranker (7.9 seconds against 1.3).
+
+- **Models:** Apertus v1.5 70B, `google/embeddinggemma-2`, `Qwen/Qwen3-Reranker-0.6B` (default) and `-4B` (by setting) [3], all with downloadable weights under Apache-2.0 (model cards checked on 5 December 2026; the Apertus weights are gated behind an access request).
 - **Run-time calls:** two endpoints set in `.env`: an OpenAI-compatible chat endpoint for Apertus and our model server. Nothing else; the UI's three.js is a local copy.
-- **To move for on-premise:** Apertus 70B on own GPUs behind an OpenAI-compatible API with JSON schema output; the model server on a local GPU (it supports CUDA, Apple MPS and CPU, but all reported numbers used the A10G); index and page images on local disk.
+- **To move for on-premise:** Apertus 70B on own GPUs behind an OpenAI-compatible API with JSON schema output; the model server on a local machine (one container or one Python command, one address in `.env`; CUDA, Apple MPS and CPU are supported; the response times we report are from the A10G); index and page images on local disk.
 - **For air-gapped, also:** weights and packages copied in beforehand. The Space image already fetches weights at build time and runs with `HF_HUB_OFFLINE=1`.
-- **Swiss cloud:** Apertus was reached through the CSCS / Keera gateway; we did not verify where the inference runs. The helper GPU was a rented Hugging Face Space, not a Swiss cloud. Moving the model server to a Swiss GPU host would need no code change (one container, one address in `.env`); not tried.
+- **Swiss cloud:** Apertus was reached through the CSCS / Keera gateway; we did not verify where the inference runs. The helper GPU was a rented Hugging Face Space, not a Swiss cloud and not a place for SFS's own data beyond this event; it stood in for an on-premise server. Moving the model server to a Swiss GPU host would need no code change (one container, one address in `.env`); not tried.
 
 | Dependency | Build time | Run time |
 |---|---|---|
 | Apertus endpoint | image pages, labels | one call per question |
-| Model server | embedding all pages (about 4 min on the A10G) | one embedding, one re-rank per question |
+| Model server (rented GPU, or the laptop) | embedding all pages (about 4 min on the A10G) | one embedding, one re-rank per question |
 | Hugging Face Hub, PyPI, npm | weights, packages (npm only to rebuild the UI) | none |
 
 ## 3. Use of Apertus
