@@ -1,6 +1,6 @@
 # State of the build
 
-**Next action:** the chain of seven probe runs is running since 02:41 (section "Measuring round"; progress in `/private/tmp/claude-501/s/558536090568/scratchpad/harness/chain.tsv`, about 95 minutes). While it runs, nothing under `src/` or `config/` is edited. When it ends: read each run against its rule with `/private/tmp/claude-501/s/558536090568/scratchpad/harness/judge.py`, build the candidate, run it on the held-out half, then the guards, then defaults and documents. In parallel an Opus writer drafts `technical_report.md` (milestone M10, deadline 03:40). Open with the owner: the re-ranker (options a, b, c in `docs/decisions.md`); team name, members and demo link for the report.
+**Next action:** the chain of seven probe runs is running since 02:41 (section "Measuring round"; progress in `/private/tmp/claude-501/s/558536090568/scratchpad/harness/chain.tsv`, about 95 minutes). While it runs, nothing under `src/` or `config/` is edited. When it ends: read each run against its rule with `/private/tmp/claude-501/s/558536090568/scratchpad/harness/judge.py`, build the candidate, run it on the held-out half, then the guards, then defaults and documents. Open with the owner: the re-ranker (options a, b, c in `docs/decisions.md`; new fact: the challenge scores the response time on the final question set, and those times come from the batch run); whether the teammates want the report draft in `docs/technical_report_draft.md`.
 
 Written 4 December 2026, 17:45. Updated 5 December, 01:16: the React UI streams answers, counts the seconds, and sends a reply to an ask-back together with its question. Code freeze is today, Saturday 5 December, 12:00. Submit 14:30. Pitch 15:00 to 17:00.
 
@@ -26,7 +26,7 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 | M7 Flag comparisons | **Table exists** (23:10 to 23:53). Defaults not changed: that is fine-tuning with the owner | Section "Flag comparison runs" below: 15 runs, 6 configurations against the closing run |
 | M8 UI and API | **Done 23:59** (`3dc863c`, `7410d66`, `03a2a48`, `6863f2c`, log fix after it) | `uv run sfs serve`, then `http://127.0.0.1:8000/`. Seen by me in a real headless browser: the page shows "Live"; the length question of the PRD gives "Antwort gefunden" with 35 to 300 mm, article number 2156413, a clickable mark and the source card "Product Sheet BS-6,1 \| EN \| V3.01, S. 2" with a link to the page image; the price question gives the red "Nicht dokumentiert" with no source; a bare article number with the UI set to English is answered in English. Screenshots: `data/work/ui_check/` |
 | M9 Image vectors, vision at answer time | Only if M7 shows a need | Both flags fail with a clear message today |
-| M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates' | The README gets an "HTTP API" part with M8 |
+| M10 Report, README run steps | README run steps done (`b7ca251`). Report is the teammates'; a full draft is offered in `docs/technical_report_draft.md` (`b96953a`) | Clean checkout tried by me on 5 December, 02:48: a fresh clone of `build` installs with `uv sync`, 1,253 tests pass (1 skipped), the six commands are listed, and `sfs ask` without an index says how to build one. Not tried on a clean checkout: `sfs ingest` and an answer (they need the documents, the key and the GPU server) |
 
 ## Commits on branch `build`
 
@@ -87,9 +87,21 @@ This session builds milestones M0 to M7 and, since 4 December 22:56, the HTTP AP
 
 ## Running now
 
-Checked at 02:42 on 5 December. Running: the measuring chain (background job of mine, one `sfs eval` at a time, started 02:41) and one Opus writer on `technical_report.md` (read-only otherwise, runs nothing). No server of mine. On the last commit (`a83ece6`) 1,254 tests pass.
+Checked at 02:42 on 5 December. Checked again at 02:52. Running: the measuring chain (background job of mine, one `sfs eval` at a time, started 02:41). The report writer has finished. No server of mine. On the last commit (`a83ece6`) 1,254 tests pass.
 
 The owner has their own `uv run sfs serve` on port 8000. It must never be stopped by me or a coder: test servers are stopped by their own port only.
+
+## Report draft (5 December, 02:36 to 02:50): an offer, not the report
+
+The teammates own the technical report, the pitch deck and the video (the team's choice of 4 December). I had lost that decision and had an Opus writer fill `technical_report.md` while the measuring chain ran (commit `d86d335`). At 02:50 I put the template file back and moved the text to `docs/technical_report_draft.md` (commit `b96953a`), with a note on top that says how to use it.
+
+- What the draft holds: the template's sections plus "Evaluation"; every number from this file or a saved run; the mandatory statement on the target architecture (on-premise and air-gapped: deployable in principle, not tried; Swiss cloud: not claimed); the disclosure of the AI coding assistants.
+- Checked by me: the licences of the four models on their model cards (all Apache-2.0, the Apertus weights gated); the page counts; the file names in the commands. Corrected by me: where Apertus ran (reached through the CSCS / Keera gateway; where the inference runs we did not verify), what the audit found, an "Interfaces" paragraph, the gateway fault.
+- It renders to 6 A4 pages with the architecture picture (limit: 6 without references). Tool chain, in scratch: `/private/tmp/claude-501/s/558536090568/scratchpad/report/make_pdf.sh OUT.pdf` (pandoc to HTML, headless Chrome to PDF; it reads `technical_report.md` in the repository root).
+- To be filled if it is used: team name, members, demo link; the numbers of the final run; the result of the measuring round ("Status" paragraph in section 4); the commit hash; the one test-set measurement.
+- The event's deliverables, for the record (`README.md`, `challenge_description.md`): report as `TeamName_Report.pdf` in the repository root (at most 6 pages), a demo video of at most 2 minutes with its link in the report header, a pitch deck of at most 10 slides, the repository public. Success is scored on answer correctness, source accuracy, handling of uncertainty and **response time**, on the final question set that the mentor hands out; its answers and times come from `sfs batch`.
+
+**What the writer found in our documents** (to fix when `flow.md` is redrawn after the round): `flow.md` says the context is "filled up to 8 pages" although guaranteed pages can make it longer (14 pages for a bare article number); its table "Models at run time" lists image pages and labels, which are indexing time; the state line of `decisions.md` still says 8 to 9 seconds for the small re-ranker (measured since: 6.3).
 
 ## Harness engineering (asked for by the owner, 5 December, about 01:34)
 
