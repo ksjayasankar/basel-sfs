@@ -62,6 +62,9 @@ _WRITTEN_SIZE_MARKER = re.compile(r"(?:[×*∗]|(?<![^\W\d_])[xX])\s*\d+(?:[,._]
 # the registry decides (see `_resolve_span`). The group holds any space after the x.
 _GLUED_X_BEFORE_NUMBER = re.compile(r"(?<=[^\W\d_])[xX](\s*)\d+(?:[,._]\d+)?$")
 
+# A letter after a size with whitespace between them, at the end of a span: '120 e', '120 - e'.
+_LETTER_APART_FROM_SIZE = re.compile(r"\d[^\w]*\s[^\w]*[^\W\d_]$")
+
 # Longest code we try to assemble, counted in atoms ('IF/IG-C-82×40×100' has 6).
 _MAX_ATOMS_PER_SPAN = 8
 
@@ -88,7 +91,14 @@ def _separates_numbers(text: str, left: re.Match[str], right: re.Match[str]) -> 
     return not _DECIMAL_GAP.fullmatch(gap) and not any(ch in _TIMES_SIGNS for ch in gap)
 
 
-def _resolve_span(span_text: str, keys: Collection[str], last_cut: int | None = None) -> tuple[str, str | None] | None:
+def _resolve_span(
+    span_text: str,
+    keys: Collection[str],
+    last_cut: int | None = None,
+    *,
+    letter_across_space: bool = True,
+    registered_sizes: Collection[tuple[str, str]] | None = None,
+) -> tuple[str, str | None] | None:
     """Registry key and variant for a span, or None when the span is not a known product.
 
     Resolution order:
@@ -99,6 +109,13 @@ def _resolve_span(span_text: str, keys: Collection[str], last_cut: int | None = 
        letter is known: 'FIR20N' with variant '70'.
     4. Same shape, but only the base is known: 'FIR20' with variant '70N', so
        the generation letter is kept and two generations are never merged.
+       With `letter_across_space` False, a letter written apart from the size
+       ('FI-R-20×70 e') is read this way only when (base, size plus letter) is
+       in `registered_sizes` (a size registered with that letter, written with
+       a space); otherwise, or without `registered_sizes`, a one-letter word
+       after a size ('e', 'o', 'a') is no generation letter, and the shorter
+       span without it gives the product. Steps 1 and 3 still take such a
+       letter, because there the registry knows the key with it.
     5. A size follows a code that ends in a letter ('R50LNX100') and that code
        is known: 'R50LN' with variant '100'. Last, because the letter 'X' is
        also an ordinary letter in codes, so steps 1 to 4 always win. When the
@@ -134,7 +151,11 @@ def _resolve_span(span_text: str, keys: Collection[str], last_cut: int | None = 
         infix_base, size, letter = infix
         if infix_base + letter in keys:
             return infix_base + letter, size
-        if infix_base in keys:
+        if infix_base in keys and (
+            letter_across_space
+            or not _LETTER_APART_FROM_SIZE.search(span_text)
+            or (registered_sizes is not None and (infix_base, size + letter) in registered_sizes)
+        ):
             return infix_base, size + letter
     after_letter = split_size_after_letter(key)
     if after_letter is None or after_letter[0] not in keys or not base_covers_cut(after_letter[0]):
@@ -152,7 +173,14 @@ def _resolve_span(span_text: str, keys: Collection[str], last_cut: int | None = 
     return None
 
 
-def find_products(text: str, known_keys: Collection[str], *, max_products: int = 4) -> list[ProductMention]:
+def find_products(
+    text: str,
+    known_keys: Collection[str],
+    *,
+    max_products: int = 4,
+    size_letter_across_space: bool = True,
+    registered_sizes: Collection[tuple[str, str]] | None = None,
+) -> list[ProductMention]:
     """Products named in the question, in order of position, at most `max_products`.
 
     Every span of one to eight consecutive atoms joined by code connectors is
@@ -170,6 +198,13 @@ def find_products(text: str, known_keys: Collection[str], *, max_products: int =
 
     The surface excludes punctuation around the code, so in 'RP48N.' or
     '(isofast®)' the surface is 'RP48N' or 'isofast'.
+
+    `size_letter_across_space` (setting `retrieval.size_letter_across_space`): with False, a single letter
+    written apart from the size before it is not kept in the variant when only the code without it is
+    known (rule 4 of `_resolve_span`), so in 'AB-1×120 e AB-1×220' the first mention is 'AB-1×120'.
+    The exception are sizes in `registered_sizes`, (key, size) pairs in the index's spelling ('90B'):
+    a registered size with its letter written apart ('AB-1×90 B') keeps the letter. With True,
+    `registered_sizes` is not used.
     """
     if max_products <= 0 or not text.strip():
         return []
@@ -183,7 +218,13 @@ def find_products(text: str, known_keys: Collection[str], *, max_products: int =
         while True:
             last = atoms[last_index]
             span_text = text[first.start() : last.end()]
-            resolved = _resolve_span(span_text, keys, last_cut)
+            resolved = _resolve_span(
+                span_text,
+                keys,
+                last_cut,
+                letter_across_space=size_letter_across_space,
+                registered_sizes=registered_sizes,
+            )
             if resolved is not None:
                 key, variant = resolved
                 candidates.append(ProductMention(key, variant, span_text, first.start(), last.end()))

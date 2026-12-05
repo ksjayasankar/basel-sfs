@@ -701,3 +701,114 @@ def test_unknown_next_to_a_real_product_and_in_question_order() -> None:
 def test_unknown_codes_are_capped_and_given_once() -> None:
     assert unknown("ZQ-12, zq-12, XK-40, WV-77, ZQ-31", limit=3) == ["ZQ-12", "XK-40", "WV-77"]
     assert unknown("ZQ-12", limit=0) == []
+
+
+# --- find_products: a one-letter word after a size (retrieval.size_letter_across_space) ----------
+
+ONLY_BASE = frozenset({"AB4.8", "CD5"})
+
+
+def test_letter_across_space_default_keeps_the_old_reading() -> None:
+    mentions = find_products("Lunghezza di AB-4,8×120 e AB-4,8×220?", ONLY_BASE)
+    assert keys_and_variants(mentions) == [("AB4.8", "120E"), ("AB4.8", "220")]
+    assert mentions[0].surface == "AB-4,8×120 e"
+
+
+def test_letter_across_space_off_drops_the_word() -> None:
+    question = "Lunghezza di AB-4,8×120 e AB-4,8×220?"
+    mentions = find_products(question, ONLY_BASE, size_letter_across_space=False)
+    assert keys_and_variants(mentions) == [("AB4.8", "120"), ("AB4.8", "220")]
+    assert [m.surface for m in mentions] == ["AB-4,8×120", "AB-4,8×220"]
+    assert question[mentions[0].start : mentions[0].end] == "AB-4,8×120"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Länge von AB-4,8×120 u AB-4,8×220?",  # de (a one-letter word as written in short notes)
+        "Is it AB-4,8×120 a AB-4,8×220 or both?",  # en
+        "Longueur de AB-4,8×120 a AB-4,8×220 ou y AB-4,8×220?",  # fr
+        "Lunghezza di AB-4,8×120 o AB-4,8×220?",  # it
+        "Lunghezza di AB-4,8×120 e AB-4,8×220?",  # it
+        "Lunghezza di AB-4,8 × 120 a AB-4,8×220?",  # spaced sign
+    ],
+)
+def test_one_letter_words_in_four_languages(question: str) -> None:
+    off = find_products(question, ONLY_BASE, size_letter_across_space=False)
+    assert keys_and_variants(off)[:2] == [("AB4.8", "120"), ("AB4.8", "220")]
+    assert not off[0].surface[-1].isalpha()
+    on = find_products(question, ONLY_BASE)
+    assert on[0].variant is not None and on[0].variant[-1].isalpha()  # the old reading, unchanged
+
+
+def test_letter_glued_to_the_size_is_still_kept() -> None:
+    assert keys_and_variants(find_products("FI-R-20×70n", {"FIR20"}, size_letter_across_space=False)) == [
+        ("FIR20", "70N")
+    ]
+    assert keys_and_variants(find_products("AB-4,8×120e und AB-4,8×220", ONLY_BASE, size_letter_across_space=False)) == [
+        ("AB4.8", "120E"),
+        ("AB4.8", "220"),
+    ]
+
+
+def test_base_plus_letter_known_still_resolves_across_a_space() -> None:
+    # Rule 3: the registry knows the key with the letter, so the spaced letter is a generation letter.
+    mentions = find_products("Länge von FI-R-20×70 n?", BOTH_GENERATIONS, size_letter_across_space=False)
+    assert keys_and_variants(mentions) == [("FIR20N", "70")]
+    assert mentions[0].surface == "FI-R-20×70 n"
+
+
+def test_full_key_written_with_spaces_still_resolves() -> None:
+    # Rule 1: a registered key that itself ends in a size and a letter.
+    keys = ONLY_BASE | {"CD5X60E"}
+    mentions = find_products("Gibt es CD-5×60 e?", keys, size_letter_across_space=False)
+    assert keys_and_variants(mentions) == [("CD5X60E", None)]
+    assert mentions[0].surface == "CD-5×60 e"
+    assert keys_and_variants(find_products("Gibt es CD-5×80 e?", keys, size_letter_across_space=False)) == [
+        ("CD5", "80")
+    ]
+
+
+def test_letter_across_space_setting_default() -> None:
+    from sfs_assistant.config import load_settings
+
+    settings = load_settings(load_env_file=False)
+    assert settings.retrieval.size_letter_across_space is True
+    assert settings.with_overrides("retrieval.size_letter_across_space=false").retrieval.size_letter_across_space is False
+
+
+# Registered sizes (key, size) as the index spells them; sizes with a letter are written '90B'.
+SIZES = frozenset({("AB4.8", "120"), ("AB4.8", "220"), ("AB4.8", "90B"), ("AB4.8", "90"), ("CD5", "120"), ("CD5", "120E")})
+
+
+def test_registered_size_with_a_spaced_letter_is_kept() -> None:
+    for written in ("AB-4,8×90 B", "AB-4,8 x 90 b"):
+        mentions = find_products(f"Länge von {written}?", ONLY_BASE, size_letter_across_space=False, registered_sizes=SIZES)
+        assert keys_and_variants(mentions) == [("AB4.8", "90B")]
+        assert mentions[0].surface == written
+
+
+def test_unregistered_size_letter_is_dropped_with_registered_sizes() -> None:
+    mentions = find_products(
+        "Lunghezza di AB-4,8×120 e AB-4,8×220?", ONLY_BASE, size_letter_across_space=False, registered_sizes=SIZES
+    )
+    assert keys_and_variants(mentions) == [("AB4.8", "120"), ("AB4.8", "220")]
+    assert mentions[0].surface == "AB-4,8×120"
+    # Without the pairs the letter is never kept, even for a registered size.
+    assert keys_and_variants(find_products("AB-4,8×90 B", ONLY_BASE, size_letter_across_space=False)) == [("AB4.8", "90")]
+
+
+def test_word_after_a_size_that_is_also_registered_with_that_letter() -> None:
+    # Accepted cost: both 120 and 120E are registered, so the word 'e' after 'CD-5×120' cannot be told
+    # from the letter of the size 120E, and the letter is kept.
+    mentions = find_products("Lunghezza di CD-5×120 e CD-5×80?", ONLY_BASE, size_letter_across_space=False, registered_sizes=SIZES)
+    assert keys_and_variants(mentions) == [("CD5", "120E"), ("CD5", "80")]
+
+
+def test_registered_sizes_are_ignored_with_the_setting_true() -> None:
+    question = "Lunghezza di AB-4,8×120 e AB-4,8×90 B?"
+    assert find_products(question, ONLY_BASE, registered_sizes=SIZES) == find_products(question, ONLY_BASE)
+    assert keys_and_variants(find_products(question, ONLY_BASE, registered_sizes=SIZES)) == [
+        ("AB4.8", "120E"),
+        ("AB4.8", "90B"),
+    ]

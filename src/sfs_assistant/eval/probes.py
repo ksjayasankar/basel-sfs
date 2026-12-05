@@ -43,6 +43,12 @@ Split (`split_half`). Every question kind and every registry product belongs to 
   that name several products are not used), and an unknown code to its template product's half.
 So the halves share neither wordings nor products nor registry entries.
 
+Another seed (`sfs eval --set probes --probe-seed N`) splits and samples anew from the same rules:
+its halves are disjoint from each other, but not from the halves of `SEED` (its development half
+holds kinds and products of both frozen halves). The seed is saved in the run's `sample`. Question
+ids are made from family, kind, language and item only, so the same id under two seeds is the same
+question, and a question that differs has another id.
+
 Questions run `eval.lookup_workers` at a time (the lookup check's setting): timings are not response
 times.
 """
@@ -1264,16 +1270,19 @@ def run_probes(
     echo: Echo = print,
     answer_one: Callable[[Any, AnswerFn], AnsweredQuestion] = _answer,
     families: Sequence[str] | None = None,
+    seed: int = SEED,
 ) -> EvalRun:
     """Make one half's questions, answer them `eval.lookup_workers` at a time, score and save the run.
 
     `families` restricts the run to some families (default: all). The questions are made for every
     family as always, so a family's questions do not depend on which families run.
+    `seed` makes the halves and the sample of another seed (default `SEED`: the frozen halves); it is
+    saved in the run's `sample` (config.json and summary.json).
     """
     held = half == "held"
     set_name = HALF_SETS[half]
     workers = settings.eval.lookup_workers
-    questions, sample = make_questions(index, settings, half)
+    questions, sample = make_questions(index, settings, half, seed=seed)
     if families:
         unknown = sorted(set(families) - set(FAMILIES))
         if unknown:

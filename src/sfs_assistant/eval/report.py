@@ -483,12 +483,22 @@ def resolve_run(name: str, eval_root: Path) -> Path:
     raise ValueError(f"{name!r} matches several runs: {', '.join(p.name for p in matches)}.")
 
 
+def _seed_note(config: dict[str, Any]) -> str:
+    """" (seed N)" for a probe run made with another seed than the fixed one, else ""."""
+    if config.get("set_kind") != "probes":
+        return ""
+    from sfs_assistant.eval.probes import SEED  # probes.py imports this module
+
+    seed = (config.get("sample") or {}).get("seed")
+    return f" (seed {seed})" if seed is not None and seed != SEED else ""
+
+
 def _comparison_rows(run: RunInfo) -> dict[str, str]:
     s = run.summary
     git = run.config.get("git") or {}
     commit = (git.get("commit") or NA)[:8] + ("+dirty" if git.get("dirty") else "")
     base = {
-        "set": run.config.get("set", NA) + (" (TEST)" if run.config.get("test_run") else ""),
+        "set": run.config.get("set", NA) + (" (TEST)" if run.config.get("test_run") else "") + _seed_note(run.config),
         "flags": run.config.get("flags") or "(defaults)",
         "commit": commit,
     }

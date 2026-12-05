@@ -249,6 +249,9 @@ class RetrievalSettings(_Strict):
     product_guarantee: int = Field(ge=0)
     number_guarantee: int = Field(ge=0)
     max_products: int = Field(ge=0)
+    # Rule 4 of `entities._resolve_span`: a single letter after a size keeps its place in the variant even
+    # when whitespace stands between them ('AB-1×120 e'). False: only a letter glued to the size is kept.
+    size_letter_across_space: bool = True
     article_number_min_digits: int = Field(gt=0)
     article_number_max_digits: int = Field(gt=0)
     context_max_tokens: int = Field(gt=0)
@@ -322,6 +325,9 @@ class AnswerSettings(_Strict):
     closing_reminder: bool  # a short reminder of the main rules right before the question
     synthesis_rule: bool  # one rule for comparisons and 'which product suits this use' questions
     unknown_code_note: bool  # tell the model when a product code of the question stands in no document
+    # Sizes given apart from a product name ('the AB-1 in 80 and 120') read as sized products, at most this
+    # many per product (answer/evidence.py `sizes_apart`); more are ambiguous and none is used. 1 = before 5 Dec.
+    sizes_apart_max: int = Field(default=1, ge=1)
 
 
 

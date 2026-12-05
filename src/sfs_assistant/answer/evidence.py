@@ -158,14 +158,22 @@ _OTHER_UNITS = frozenset(
 
 
 def sizes_apart(
-    question: str, products: Sequence[NamedProduct], registry: Mapping[tuple[str, str], RegistryEntry]
+    question: str,
+    products: Sequence[NamedProduct],
+    registry: Mapping[tuple[str, str], RegistryEntry],
+    *,
+    max_sizes: int = 1,
 ) -> list[NamedProduct]:
     """Products named without a size whose size the question gives apart, as sized products.
 
-    A number counts only when it is a registered size of that product, carries no unit other than mm, and is
-    the only such number for that product in the question (two candidates are ambiguous: none is used).
-    Numbers inside the product names themselves are ignored.
+    A number counts only when it is a registered size of that product and carries no unit other than mm.
+    Numbers inside the product names themselves are ignored. When the question holds between one and
+    `max_sizes` different such sizes for a product, each becomes a sized product, in the order the sizes
+    stand in the question; more than `max_sizes` are ambiguous and none is used. With the default 1, two
+    candidates already count as ambiguous (setting `answer.sizes_apart_max`).
     """
+    if max_sizes < 1:
+        raise ValueError("max_sizes must be at least 1")
     text = question
     for _, _, surface in products:
         if surface:
@@ -179,11 +187,11 @@ def sizes_apart(
     for key, size, surface in products:
         if size:
             continue
-        sizes = {value for value in values if (key, value) in registry}
-        if len(sizes) == 1:
+        sizes = list(dict.fromkeys(value for value in values if (key, value) in registry))
+        if 1 <= len(sizes) <= max_sizes:
             # No spelling: the question's spelling names the product without the size, so it would
             # match every row of the product.
-            found.append((key, sizes.pop(), ""))
+            found.extend((key, value, "") for value in sizes)
     return found
 
 
@@ -321,11 +329,13 @@ def build_evidence(
     fill_headers: Sequence[str],
     max_rows: int,
     unknown_codes: Sequence[str] = (),
+    sizes_apart_max: int = 1,
 ) -> Evidence:
     """Evidence rows plus registry lines for what the question names (module docstring).
 
     `unknown_codes` (as written in the question) give the unknown-code lines, first in the block, at
-    most `UNKNOWN_CODE_LIMIT`; they do not depend on `max_rows`.
+    most `UNKNOWN_CODE_LIMIT`; they do not depend on `max_rows`. `sizes_apart_max` is how many sizes given
+    apart from one product name are read as sized products (`sizes_apart`).
     """
     unknown: list[RegistryNote | UnknownCodes] = []
     codes = tuple(dict.fromkeys(code.strip() for code in unknown_codes if code.strip()))[:UNKNOWN_CODE_LIMIT]
@@ -334,7 +344,7 @@ def build_evidence(
         unknown.append(UnknownCodes(codes, known))
     if max_rows <= 0:
         return Evidence(unknown, [])
-    sized = [*products, *sizes_apart(question, products, registry)]
+    sized = [*products, *sizes_apart(question, products, registry, max_sizes=sizes_apart_max)]
     by_number = {entry.number: entry for entry in registry.values()}
     covered: list[RegistryEntry] = []
     for key, size, _ in sized:

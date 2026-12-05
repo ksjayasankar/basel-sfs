@@ -189,6 +189,7 @@ def evidence_for(
         fill_headers=settings.answer.evidence_fill_headers,
         max_rows=settings.answer.evidence_max_rows,
         unknown_codes=unknown,
+        sizes_apart_max=settings.answer.sizes_apart_max,
     )
 
 

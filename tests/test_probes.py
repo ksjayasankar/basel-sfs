@@ -176,6 +176,43 @@ def test_same_seed_same_questions_and_full_families(index: FakeIndex) -> None:
     assert [q.id for q in other] != [q.id for q in one]
 
 
+
+def _all_questions_fingerprint(questions: list[ProbeQuestion]) -> str:
+    import hashlib
+
+    rows = [q.model_dump() for q in questions]
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def test_default_seed_questions_are_frozen(index: FakeIndex) -> None:
+    # Taken before `--probe-seed` existed: with no seed given, all six families stay as they were.
+    for half, fingerprint in (("dev", "bef2dc21eadbef69"), ("held", "029c1be6a8123686")):
+        default, sample = make_questions(index, settings(), half, per_family=8)
+        explicit, _ = make_questions(index, settings(), half, seed=probes.SEED, per_family=8)
+        assert _all_questions_fingerprint(default) == fingerprint == _all_questions_fingerprint(explicit)
+        assert sample.seed == probes.SEED
+
+
+def test_another_seed_is_used_everywhere_and_keeps_ids_meaningful(index: FakeIndex) -> None:
+    seed = 3
+    dev, sample = make_questions(index, settings(), "dev", seed=seed, per_family=8)
+    held, _ = make_questions(index, settings(), "held", seed=seed, per_family=8)
+    assert sample.seed == seed and sample.questions == {family: 8 for family in FAMILIES}
+    dev_kinds = {k.id for k in probes.split_half(WORDINGS, "dev", seed)}
+    assert dev_kinds != {k.id for k in probes.split_half(WORDINGS, "dev")}
+    for q in dev:
+        assert q.kind in dev_kinds
+        keys = q.compare_keys or ([q.product_key] if q.product_key else [])
+        assert all(product_half(key, seed) == "dev" for key in keys)
+    # The halves of one seed stay apart: no kind, product or unknown code in both.
+    assert not {q.kind for q in dev} & {q.kind for q in held}
+    assert not {q.product_key for q in dev if q.product_key} & {q.product_key for q in held if q.product_key}
+    # An id names one question: the same id under the default seed is the same text.
+    default = {q.id: q.question for half in ("dev", "held") for q in make_questions(index, settings(), half, per_family=8)[0]}
+    assert all(default[q.id] == q.question for q in dev + held if q.id in default)
+    assert len({q.id for q in dev}) == len(dev)
+
+
 def test_halves_share_no_kind_product_number_or_unknown_code(index: FakeIndex) -> None:
     dev, _ = make_questions(index, settings(), "dev", per_family=8)
     held, _ = make_questions(index, settings(), "held", per_family=8)
@@ -382,7 +419,7 @@ def fake_answer(questions: list[ProbeQuestion]):  # type: ignore[no-untyped-def]
 @pytest.mark.parametrize("half", ["dev", "held"])
 def test_run_saves_and_lists(index: FakeIndex, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, half: str) -> None:
     monkeypatch.setattr(probes, "PER_FAMILY", 8)
-    monkeypatch.setattr(probes, "make_questions", lambda i, s, h: make_questions(i, s, h, per_family=8))
+    monkeypatch.setattr(probes, "make_questions", lambda i, s, h, **kw: make_questions(i, s, h, per_family=8, **kw))
     questions, _ = make_questions(index, settings(), half, per_family=8)
     lines: list[str] = []
     run = run_probes(half=half, index=index, answer_fn=fake_answer(questions), settings=settings(), flags=None,  # type: ignore[arg-type]
@@ -410,6 +447,25 @@ def test_run_saves_and_lists(index: FakeIndex, tmp_path: Path, monkeypatch: pyte
     runs = list_runs(tmp_path)
     assert format_run_list(runs).count(run.run_dir.name) == 1
     assert run.run_dir.name in compare_runs([r.path for r in runs])
+
+
+
+def test_run_with_another_seed_records_it(index: FakeIndex, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(probes, "make_questions", lambda i, s, h, **kw: make_questions(i, s, h, per_family=8, **kw))
+    questions, _ = make_questions(index, settings(), "dev", seed=3, per_family=8)
+    lines: list[str] = []
+    run = run_probes(half="dev", index=index, answer_fn=fake_answer(questions), settings=settings(), flags=None,  # type: ignore[arg-type]
+                     out_root=tmp_path / "seeded", echo=lines.append, seed=3)  # fmt: skip
+    saved = [json.loads(line)["id"] for line in (run.run_dir / "questions.jsonl").read_text().splitlines()]
+    assert saved == [q.id for q in questions]
+    assert json.loads((run.run_dir / "config.json").read_text())["sample"]["seed"] == 3
+    assert json.loads((run.run_dir / "summary.json").read_text())["sample"]["seed"] == 3
+    assert "(seed 3)" in lines[0]
+    assert "probes (seed 3)" in format_run_list(list_runs(tmp_path / "seeded"))
+    default = run_probes(half="dev", index=index, answer_fn=fake_answer(make_questions(index, settings(), "dev", per_family=8)[0]),  # type: ignore[arg-type]
+                         settings=settings(), flags=None, out_root=tmp_path / "default", echo=lambda _: None)  # fmt: skip
+    assert default.summary["sample"]["seed"] == probes.SEED
+    assert "(seed" not in format_run_list(list_runs(tmp_path / "default"))
 
 
 # --------------------------------------------------------------------------- compare, and the frozen five
@@ -483,7 +539,7 @@ def test_compare_scoring() -> None:
 
 
 def test_run_restricted_to_one_family(index: FakeIndex, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(probes, "make_questions", lambda i, s, h: make_questions(i, s, h, per_family=8))
+    monkeypatch.setattr(probes, "make_questions", lambda i, s, h, **kw: make_questions(i, s, h, per_family=8, **kw))
     questions, _ = make_questions(index, settings(), "dev", per_family=8)
 
     def answer(text: str) -> AnswerResult:

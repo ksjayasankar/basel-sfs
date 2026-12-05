@@ -114,7 +114,13 @@ def read_question(
     language = detect_language(question, allowed=keep, default=fallback)
 
     products: list[FoundProduct] = []
-    for mention in find_products(question, index.product_keys, max_products=settings.retrieval.max_products):
+    for mention in find_products(
+        question,
+        index.product_keys,
+        max_products=settings.retrieval.max_products,
+        size_letter_across_space=settings.retrieval.size_letter_across_space,
+        registered_sizes=None if settings.retrieval.size_letter_across_space else registered_sizes(index),
+    ):
         # `product_keys` holds alias keys too; the pools are keyed by the product they stand for.
         key = index.resolve_key(mention.key) or mention.key
         products.append(FoundProduct(key=key, variant=mention.variant, surface=mention.surface))
@@ -157,6 +163,37 @@ def present_code_keys(index: Index) -> frozenset[str]:
                 keys |= code_keys_in_text(page.full_text)
             cached = frozenset(keys)
             _PRESENT_KEYS[index] = cached
+        return cached
+
+
+# (key, size) pairs of the index's article number rows (`registered_sizes`), built once per index on first use.
+_REGISTERED_SIZES: weakref.WeakKeyDictionary[Index, frozenset[tuple[str, str]]] = weakref.WeakKeyDictionary()
+_REGISTERED_SIZES_LOCK = threading.Lock()
+
+
+def registered_sizes(index: Index) -> frozenset[tuple[str, str]]:
+    """Every (product key, size) of an article number row of the index, in the index's spelling ('90B'),
+    also under each alias key of the product, for `entities.find_products` (`registered_sizes`).
+
+    Built on the first call for an index and kept as long as the index lives.
+    """
+    cached = _REGISTERED_SIZES.get(index)
+    if cached is not None:
+        return cached
+    with _REGISTERED_SIZES_LOCK:
+        cached = _REGISTERED_SIZES.get(index)
+        if cached is None:
+            sizes: dict[str, set[str]] = {}
+            for number in index.article_numbers:
+                for item in index.number_info(number):
+                    if item.variant:
+                        sizes.setdefault(item.product_key, set()).add(item.variant)
+            pairs: set[tuple[str, str]] = set()
+            for key in index.product_keys:
+                product = index.resolve_key(key) or key
+                pairs.update((key, size) for size in sizes.get(product, ()))
+            cached = frozenset(pairs)
+            _REGISTERED_SIZES[index] = cached
         return cached
 
 

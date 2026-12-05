@@ -616,6 +616,64 @@ def test_cli_eval_without_pipeline_says_so(tmp_path: Path, fake_env: None, monke
     assert "pipeline cannot be loaded" in outcome.output
 
 
+
+def test_cli_probe_seed_only_with_probe_sets(fake_env: None) -> None:
+    from sfs_assistant import cli
+
+    outcome = CliRunner().invoke(cli.app, ["eval", "--set", "train", "--probe-seed", "3"])
+    assert outcome.exit_code == 2
+    assert "--probe-seed is only used with --set probes or probes-held" in outcome.output
+
+
+@pytest.mark.parametrize(("given", "expected"), [([], None), (["--probe-seed", "3"], 3)])
+def test_cli_probe_seed_reaches_the_run(fake_env: None, monkeypatch: pytest.MonkeyPatch, given: list[str],
+                                        expected: int | None) -> None:  # fmt: skip
+    from sfs_assistant import cli
+    from sfs_assistant.eval import probes
+
+    class Pipeline:
+        index = object()
+
+        def __init__(self, settings: Any) -> None:
+            pass
+
+        def warm_up(self) -> None:
+            pass
+
+        def answer(self, question: str) -> AnswerResult:
+            raise AssertionError("no question is answered here")
+
+    module = types.ModuleType("sfs_assistant.pipeline")
+    module.Pipeline = Pipeline  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sfs_assistant.pipeline", module)
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(probes, "run_probes", lambda **kwargs: calls.append(kwargs))
+    outcome = CliRunner().invoke(cli.app, ["eval", "--set", "probes", *given])
+    assert outcome.exit_code == 0, outcome.output
+    assert calls[0]["seed"] == (probes.SEED if expected is None else expected) and calls[0]["half"] == "dev"
+
+
+def test_cli_checks_reaches_the_invariants(fake_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sfs_assistant import cli
+    from sfs_assistant.eval import invariants
+
+    calls: list[list[str]] = []
+
+    def fake_main(argv: list[str]) -> int:
+        calls.append(argv)
+        print("the checks table")
+        return 0
+
+    monkeypatch.setattr(invariants, "main", fake_main)
+    outcome = CliRunner().invoke(cli.app, ["eval", "--checks", "RUN-A", "RUN-B"])
+    assert outcome.exit_code == 0, outcome.output
+    assert calls == [["RUN-A", "RUN-B"]] and "the checks table" in outcome.output
+    monkeypatch.setattr(invariants, "main", lambda argv: 1)
+    assert CliRunner().invoke(cli.app, ["eval", "--checks", "RUN-A"]).exit_code == 1
+    missing = CliRunner().invoke(cli.app, ["eval", "--checks"])
+    assert missing.exit_code == 2 and "Give the runs to check" in missing.output
+
+
 # --------------------------------------------------------------------------- document names (label title or file name)
 
 from sfs_assistant.eval.run_eval import (  # noqa: E402

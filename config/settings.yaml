@@ -94,6 +94,9 @@ retrieval:
   product_guarantee: 3              # top pages of each product pool always kept (PRD 9.3)
   number_guarantee: 2               # top pages of each number pool always kept
   max_products: 4                   # product codes taken from one question (PRD 9.1)
+  # true (before 5 Dec): a single letter after a size, even across a space ('AB-1×120 e'), stays in the size
+  # as a generation letter when only the code without it is known. false: only a letter glued to the size.
+  size_letter_across_space: true
   article_number_min_digits: 6      # article numbers are 6 to 8 digits (PRD 9.1)
   article_number_max_digits: 8
   context_max_tokens: 12000         # context cap; lowest ranked pages are dropped first
@@ -185,6 +188,7 @@ answer:
   closing_reminder: false           # true: a short reminder of the main rules right before the question
   synthesis_rule: false             # true: one more rule, for comparisons and "which product suits this use" questions
   unknown_code_note: false          # true: the model is told when a product code of the question stands in no document
+  sizes_apart_max: 1                # sizes given apart from a product name read as sized products, per product; more: none (1 = before 5 Dec)
 
 # Feature flags (PRD section 11). Override per eval run: sfs eval --flags use_bm25=false,context_pages=6
 features:

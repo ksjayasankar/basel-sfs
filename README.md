@@ -177,6 +177,8 @@ uv run sfs eval --set extra                  # 10 more
 uv run sfs eval --set lookup                 # 80 table lookups made from the index, exact match, no judge
 uv run sfs eval --set train --flags reranker=Qwen/Qwen3-Reranker-0.6B,context_pages=6
 uv run sfs eval --compare RUN_A RUN_B        # two saved runs side by side, question by question
+uv run sfs eval --set probes --probe-seed 3  # probe questions from another seed: a new slice, seed saved in the run
+uv run sfs eval --checks RUN_A RUN_B         # the nine code checks over saved runs, no model call
 uv run pytest -q                             # unit tests; they need no gateway, no server and no documents
 ```
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from sfs_assistant.answer.evidence import (
     FILLED_MARK,
     code_keys,
@@ -309,3 +311,88 @@ def test_setting_on_adds_the_line_to_the_user_message() -> None:
     assert on.replace(UNKNOWN_LINE + "\n", "").replace(
         "Code check: the question also names ZQ-7,2×80, which the registry knows.\n", ""
     ) == _user_message(load_settings(load_env_file=False), None)
+
+
+# ---------------------------------------------------------------- several sizes given apart (answer.sizes_apart_max)
+
+REGISTRY_FOUR = {
+    **REGISTRY,
+    ("ZQ7.2", "40"): RegistryEntry("ZQ7.2", "40", "9900011", "ZQ-7,2×40", doc_id=1, page=2, citation="Sheet ZQ | EN | V1, p. 2"),
+    ("ZQ7.2", "60"): RegistryEntry("ZQ7.2", "60", "9900012", "ZQ-7,2×60", doc_id=1, page=2, citation="Sheet ZQ | EN | V1, p. 2"),
+}
+ZQ = [("ZQ7.2", None, "ZQ-7,2")]
+
+
+def test_sizes_apart_default_is_one_size() -> None:
+    settings = load_settings(load_env_file=False)
+    assert settings.answer.sizes_apart_max == 1
+    assert sizes_apart("ZQ-7,2 in 80 or 100 mm?", ZQ, REGISTRY) == []
+    assert sizes_apart("ZQ-7,2 in 80 or 100 mm?", ZQ, REGISTRY, max_sizes=1) == []
+
+
+def test_sizes_apart_two_sizes_in_question_order() -> None:
+    assert sizes_apart("ZQ-7,2 in the sizes 100 and 80?", ZQ, REGISTRY, max_sizes=2) == [
+        ("ZQ7.2", "100", ""),
+        ("ZQ7.2", "80", ""),
+    ]
+    # One size still works with the higher limit.
+    assert sizes_apart("ZQ-7,2 with 80 mm?", ZQ, REGISTRY, max_sizes=3) == [("ZQ7.2", "80", "")]
+
+
+def test_sizes_apart_more_sizes_than_the_limit_gives_none() -> None:
+    question = "ZQ-7,2 in 40, 80 and 100 mm?"
+    assert sizes_apart(question, ZQ, REGISTRY_FOUR, max_sizes=2) == []
+    assert [size for _, size, _ in sizes_apart(question, ZQ, REGISTRY_FOUR, max_sizes=3)] == ["40", "80", "100"]
+
+
+def test_sizes_apart_same_size_twice_counts_once() -> None:
+    assert sizes_apart("ZQ-7,2 80 mm, really 80 mm and 100?", ZQ, REGISTRY, max_sizes=2) == [
+        ("ZQ7.2", "80", ""),
+        ("ZQ7.2", "100", ""),
+    ]
+    assert sizes_apart("ZQ-7,2 80 mm or 80?", ZQ, REGISTRY, max_sizes=2) == [("ZQ7.2", "80", "")]
+
+
+def test_sizes_apart_other_units_and_unregistered_sizes_do_not_count() -> None:
+    # '100 Stück' is a count, '120' is not registered: only 80 is left.
+    assert sizes_apart("ZQ-7,2 in 80 and 120 mm, 100 Stück?", ZQ, REGISTRY, max_sizes=2) == [("ZQ7.2", "80", "")]
+    assert sizes_apart("ZQ-7,2 in 80 cm and 100 kg?", ZQ, REGISTRY, max_sizes=2) == []
+
+
+def test_sizes_apart_digits_of_the_name_do_not_count() -> None:
+    registry = {**REGISTRY, ("ZQ7.2", "7.2"): REGISTRY[("ZQ7.2", "80")]}
+    assert sizes_apart("ZQ-7,2 in 80 and 100?", ZQ, registry, max_sizes=3) == [("ZQ7.2", "80", ""), ("ZQ7.2", "100", "")]
+
+
+def test_sizes_apart_limit_must_be_positive() -> None:
+    with pytest.raises(ValueError):
+        sizes_apart("ZQ-7,2 in 80?", ZQ, REGISTRY, max_sizes=0)
+
+
+def test_two_sizes_apart_give_both_registry_lines_and_rows() -> None:
+    documents = [doc(1, SHEET)]
+    question = "Which article numbers have the ZQ-7,2 in the sizes 100 and 80?"
+    off = evidence(documents, question, products=ZQ)
+    assert off.notes == [] and off.rows == []  # the default: two sizes are ambiguous
+    ev = build_evidence(
+        documents, question=question, numbers=[], products=ZQ, registry=REGISTRY,
+        code_headers=CODE_HEADERS, number_headers=NUMBER_HEADERS, fill_headers=FILL_HEADERS, max_rows=6,
+        sizes_apart_max=2,
+    )
+    out = lines(ev, documents)
+    # One registry line per size, in question order; each table row once, in table order.
+    assert out[1] == "Registry: ZQ-7,2×100 has the article number 9900014 (D1, page 2)."
+    assert out[2] == "Registry: ZQ-7,2×80 has the article number 9900013 (D1, page 2)."
+    assert [row.cells[-1] for row in ev.rows] == ["9900013", "9900014"]
+
+
+def test_sizes_apart_max_setting_reaches_the_evidence() -> None:
+    documents = [doc(1, SHEET)]
+    question = "ZQ-7,2 in 80 and 100 mm?"
+    settings = load_settings(load_env_file=False)
+    assert evidence_for(question, documents, settings, products=ZQ, registry=REGISTRY).rows == []
+    on = settings.with_overrides("answer.sizes_apart_max=2")
+    assert [row.cells[-1] for row in evidence_for(question, documents, on, products=ZQ, registry=REGISTRY).rows] == [
+        "9900013",
+        "9900014",
+    ]

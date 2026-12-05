@@ -223,7 +223,23 @@ def eval_command(
         list[str] | None,
         typer.Option("--probe-family", help="Probe sets only: run just this family (repeatable). Default: all families."),
     ] = None,
-    runs: Annotated[list[str] | None, typer.Argument(help="Runs for --compare: names, unique name prefixes or paths.")] = None,
+    probe_seed: Annotated[
+        int | None,
+        typer.Option(
+            "--probe-seed",
+            help="Probe sets only: make the halves and the sample with this seed instead of the fixed one "
+            "(a new slice of questions; saved in the run's sample).",
+        ),
+    ] = None,
+    checks: Annotated[
+        bool,
+        typer.Option(
+            "--checks", help="Run the nine code checks over saved runs (no model call): sfs eval --checks RUN [RUN ...]."
+        ),
+    ] = False,
+    runs: Annotated[
+        list[str] | None, typer.Argument(help="Runs for --compare or --checks: names, unique name prefixes or paths.")
+    ] = None,
 ) -> None:
     """Evaluate on a practice set and save the run, or list and compare saved runs (PRD section 11)."""
     from sfs_assistant.eval.judge import Judge
@@ -251,6 +267,16 @@ def eval_command(
             return
         typer.echo(compare_runs(paths))
         return
+    if checks:
+        from sfs_assistant.eval.invariants import main as run_checks
+
+        if not runs:
+            typer.echo("Give the runs to check: sfs eval --checks RUN [RUN ...].", err=True)
+            raise typer.Exit(code=2)
+        code = run_checks(list(runs))
+        if code:
+            raise typer.Exit(code=code)
+        return
     if rescore is not None:
         from sfs_assistant.eval.run_eval import AnsweredQuestion
         from sfs_assistant.store import Index, IndexStoreError
@@ -276,10 +302,13 @@ def eval_command(
             raise typer.Exit(code=1) from None
         return
     if runs:
-        typer.echo("Run names are only used with --compare.", err=True)
+        typer.echo("Run names are only used with --compare or --checks.", err=True)
         raise typer.Exit(code=2)
     if probe_family and set_ not in (EvalSet.probes, EvalSet.probes_held):
         typer.echo("--probe-family is only used with --set probes or probes-held.", err=True)
+        raise typer.Exit(code=2)
+    if probe_seed is not None and set_ not in (EvalSet.probes, EvalSet.probes_held):
+        typer.echo("--probe-seed is only used with --set probes or probes-held.", err=True)
         raise typer.Exit(code=2)
     if set_ is None:
         typer.echo(
@@ -287,7 +316,7 @@ def eval_command(
         )
         raise typer.Exit(code=2)
     if set_ in (EvalSet.probes, EvalSet.probes_held):
-        from sfs_assistant.eval.probes import ProbeBuildError, run_probes
+        from sfs_assistant.eval.probes import SEED, ProbeBuildError, run_probes
 
         try:
             settings = settings.with_overrides(flags)
@@ -300,7 +329,7 @@ def eval_command(
             run_probes(
                 half="held" if set_ is EvalSet.probes_held else "dev", index=pipeline.index,
                 answer_fn=pipeline.answer, settings=settings, flags=flags, out_root=eval_root, echo=typer.echo,
-                families=probe_family or None,
+                families=probe_family or None, seed=SEED if probe_seed is None else probe_seed,
             )  # fmt: skip
         except ProbeBuildError as error:
             typer.echo(str(error), err=True)
