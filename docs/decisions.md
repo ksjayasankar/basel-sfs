@@ -6,6 +6,13 @@
 
 Each line is one decision and its reason. Newest group first. Five lines per group at most.
 
+## New GPU Space answers; the rest of the round moves to it (5 Dec, 06:48)
+
+1. Runs after the pick go to the GPU Space, not the laptop. Reason: the Space answers since 06:46 and passed its check; it is about four times as fast; the final system runs on the GPU.
+2. The development pair stays on the laptop, where it began. Reason: both runs of a pair must be on one server.
+3. Nothing in the judging changes: rules D, H and R, thresholds, margins, totals only for the held-out half. Reason: only the place of the runs changes, and it is written down before any of those runs starts.
+4. The laptop's partial held-out run (begun between the pick and my stop) is not read. Reason: its pair is run on the GPU; reading it would be a second look at the held-out half.
+
 ## New Space: smaller image; what to show at submission (5 Dec, 06:42)
 
 1. The Space image holds only the small re-ranker (`c515c32`). Reason: the first build under the new account was killed for memory while it downloaded the 4B; the default pipeline no longer uses the 4B; 2.5 GB instead of 10.7 GB builds and wakes faster.
