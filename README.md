@@ -109,7 +109,29 @@ You need Python 3.11 or newer (uv installs 3.12 from `.python-version`), [uv](ht
 
 ### Quick start: everything on one machine
 
-Checked on 5 December 2026 on a fresh clone of this repository (Apple M2 Pro, 16 GB, no GPU): the commands below, in this order, gave a cited answer. The only call that leaves the machine is the one to Apertus. Steps 1 to 6 further down explain each command and the GPU variant.
+**What you need first**
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`). uv installs Python 3.12 by itself; you do not need to install Python.
+- macOS or Linux. On Windows use WSL; Windows was not checked.
+- About 10 GB of free disk: 1.6 GB for the Python environment, 2.5 GB for the two helper models, about 1 GB for the work files and page images of the full document set, and the documents themselves (1.2 GB). `sfs ingest` stops taking new files when less than 1.5 GB is free.
+- 16 GB of memory is enough (checked). Less was not checked.
+- The Apertus endpoint from the event: the values for `LLM_NAME`, `LLM_BASE_URL` and `LLM_API_KEY`.
+- No Hugging Face account. Both helper models (`google/embeddinggemma-2` and `Qwen/Qwen3-Reranker-0.6B`) are public and not gated (checked on the Hugging Face API on 5 December 2026); the first start downloads them without a login.
+- The SFS document set (the zip from the event), unpacked into `data/raw/` with its folders as delivered.
+
+**One command (macOS and Linux)**
+
+```bash
+scripts/run_local.sh
+```
+
+The first run creates `.env` from `.env.example` and stops with the list of values to fill in. Fill them in (`MODEL_SERVER_TOKEN` is any long random text, for example the output of `openssl rand -hex 32`) and run it again. It then installs the packages (`uv sync --extra server`), starts the helper model server in the background (log in `data/work/model_server.log`; the first start downloads the models), waits until it is ready, runs `uv run sfs doctor`, offers to build the index when there is none (it asks first, because the full build takes long and calls Apertus about 1,300 times; `--yes` skips the question), and starts the browser UI. It prints the address. Ctrl+C stops the UI and the model server it started; a model server that was already running is used and left alone, so the script is safe to run twice. Options: `--port N` for the UI (default 8000), `--no-serve` to stop after the checks and the index build.
+
+`uv run sfs doctor` can be run on its own at any time. It prints one line per check (Python, `.env`, the Apertus endpoint with `GET /models`, the model server and its token, documents, index, the last ingest, page images, browser UI, free disk) with OK, WARN or FAIL and the command that fixes a FAIL. Its exit code is 0 only when a question can be answered. `--offline` skips the two network checks. It never prints secret values.
+
+**The same by hand**
+
+Steps 1 to 6 further down explain each command and the GPU variant. The only call that leaves the machine is the one to Apertus.
 
 ```bash
 uv sync --extra server       # the assistant, plus the libraries for the two helper models
@@ -125,7 +147,29 @@ uv run sfs serve             # the browser UI: http://127.0.0.1:8000
 uv run sfs batch questions.xlsx --out answers.xlsx    # a list of questions in, answers with sources and times out
 ```
 
-What to expect, as measured: the helper models are ready about 20 seconds after the start; one answer takes about 15 seconds on this laptop (about 6 seconds when the helper models run on a GPU, step 2); `uv run pytest -q` passes without documents, gateway or model server. The index build is the long step (step 3). Who already has an index can copy `data/index/` into place and skip `sfs ingest`.
+Who already has an index can copy `data/index/` into place and skip `sfs ingest`. When `sfs ingest` stops early because the disk is nearly full, it says so at the end and exits with code 3; `sfs doctor` then shows a WARN line for the last ingest. Free some space and run `uv run sfs ingest` again: it continues where it stopped.
+
+**What takes how long** (Apple M2 Pro, 16 GB, no GPU)
+
+| Step | Time | Measured or estimated |
+|---|---|---|
+| `uv sync --extra server`, packages already in uv's cache | 4 s | measured on a fresh clone, 5 Dec 2026 |
+| `uv sync --extra server`, empty cache (about 1.5 GB download) | depends on the network | not measured |
+| Model server start, models already downloaded | 15 to 20 s | measured |
+| Model server first start (2.5 GB download) | depends on the network | not measured |
+| `sfs ingest` of 20 documents (89 pages) | about 100 s: parse 70 s, Apertus 9 s, embedding 22 s | measured on a fresh clone |
+| `sfs ingest` of the full set: parsing 819 files | 11 min | measured |
+| full set: Apertus for 648 pages without text and 651 document labels | depends on the gateway | not timed in one piece |
+| full set: embedding 5,780 pages on this laptop | about 25 min | estimate, from 89 pages in 22 s |
+| full set: embedding on the A10G GPU | about 4 min | measured |
+| One answer (`sfs ask`) | 12 to 15 s (about 6 s with the helper models on a GPU) | measured |
+| `uv run pytest -q` | 30 s, needs no documents, gateway or model server | measured |
+
+**Checked and not checked**
+
+Checked on 5 December 2026 on a fresh clone (Apple M2 Pro, 16 GB, macOS, packages and the two helper models already in the local caches): `scripts/run_local.sh --yes` installed, started the model server, passed `sfs doctor`, built an index from 20 documents and started the browser UI, in about 2 minutes; `uv run sfs ask` then gave a cited answer; a second run of the script while the first was running reused the running model server and left it alone; stopping the script with a TERM signal stopped the UI and the model server it had started (Ctrl+C sends INT, which the script handles the same way, but was not tried in a terminal); `uv run pytest -q` passed. The script's stops for a missing `uv` and a missing `.env` were tried too.
+
+Not checked: an empty uv or Hugging Face cache (the first download of the packages, of the two helper models and of Docling's layout models); Linux; Windows (use WSL); a machine with less than 16 GB of memory; a full `sfs ingest` of all documents from zero in one run on a fresh clone.
 
 ### 1. Install
 
