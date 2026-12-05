@@ -13,7 +13,14 @@ from openai._constants import DEFAULT_CONNECTION_LIMITS
 
 from sfs_assistant import llm as llm_module
 from sfs_assistant import model_client as model_client_module
-from sfs_assistant.config import DEFAULT_KEEPALIVE_S, ConfigError, Settings, load_settings
+from sfs_assistant.config import (
+    DEFAULT_KEEPALIVE_S,
+    DEFAULT_LLM_KEEPALIVE_S,
+    DEFAULT_MODEL_SERVER_KEEPALIVE_S,
+    ConfigError,
+    Settings,
+    load_settings,
+)
 from sfs_assistant.llm import ApertusClient, sdk_http_client
 from sfs_assistant.model_client import ModelServerClient
 from sfs_assistant.pipeline import Pipeline
@@ -21,6 +28,7 @@ from tests.test_pipeline import HANDOFFS, FakeApertus, env, synthetic  # noqa: F
 from tests.test_search import FakeModelClient, SyntheticIndex, make_settings
 
 LONG = "model_server.keepalive_s=300,llm.keepalive_s=300"
+OLD = "model_server.keepalive_s=5.0,llm.keepalive_s=5.0"  # the behaviour before 5 December 2026
 
 
 @pytest.fixture
@@ -39,23 +47,31 @@ def pool_limits(http_client: Any) -> tuple[Any, Any, Any]:
 # --------------------------------------------------------------------------- settings
 
 
-def test_default_is_the_http_library_default(settings: Settings) -> None:
+def test_constant_is_the_http_library_default() -> None:
     assert DEFAULT_KEEPALIVE_S == httpx.Limits().keepalive_expiry == 5.0
-    assert settings.llm.keepalive_s == DEFAULT_KEEPALIVE_S
-    assert settings.model_server.keepalive_s == DEFAULT_KEEPALIVE_S
+
+
+def test_shipped_defaults_since_5_december(settings: Settings) -> None:
+    # The settings file and the Python-side defaults agree: 25 s for the gateway, 300 s for the model server.
+    assert settings.llm.keepalive_s == DEFAULT_LLM_KEEPALIVE_S == 25.0
+    assert settings.model_server.keepalive_s == DEFAULT_MODEL_SERVER_KEEPALIVE_S == 300.0
+    assert settings.llm.keepalive_s > DEFAULT_KEEPALIVE_S  # so the warm-up opens the gateway connection
 
 
 def test_missing_key_falls_back_to_the_default(settings: Settings) -> None:
-    data = settings.model_dump(mode="json")
+    data = settings.with_overrides(OLD).model_dump(mode="json")
     del data["llm"]["keepalive_s"], data["model_server"]["keepalive_s"]
     rebuilt = Settings.model_validate({**data, "env": settings.env})
-    assert rebuilt.llm.keepalive_s == rebuilt.model_server.keepalive_s == DEFAULT_KEEPALIVE_S
+    assert rebuilt.llm.keepalive_s == DEFAULT_LLM_KEEPALIVE_S == 25.0
+    assert rebuilt.model_server.keepalive_s == DEFAULT_MODEL_SERVER_KEEPALIVE_S == 300.0
 
 
 def test_overrides_switch_both_per_run(settings: Settings) -> None:
     changed = settings.with_overrides(LONG)
     assert changed.llm.keepalive_s == 300.0 and changed.model_server.keepalive_s == 300.0
-    assert settings.llm.keepalive_s == DEFAULT_KEEPALIVE_S  # the original is unchanged
+    old = settings.with_overrides(OLD)
+    assert old.llm.keepalive_s == old.model_server.keepalive_s == DEFAULT_KEEPALIVE_S
+    assert (settings.llm.keepalive_s, settings.model_server.keepalive_s) == (25.0, 300.0)  # the original is unchanged
     with pytest.raises(ConfigError):
         settings.with_overrides("llm.keepalive_s=0")
 
@@ -71,7 +87,9 @@ class SpyHttpxClient(httpx.Client):
         super().__init__(**kwargs)
 
 
-@pytest.mark.parametrize("overrides, expected", [("", 5.0), (LONG, 300.0)])
+@pytest.mark.parametrize(
+    "overrides, expected", [("", 300.0), (OLD, 5.0), ("model_server.keepalive_s=5.0", 5.0), (LONG, 300.0)]
+)
 def test_model_server_client_passes_the_idle_time_to_httpx(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, overrides: str, expected: float
 ) -> None:
@@ -105,7 +123,8 @@ def test_sdk_http_client_keeps_the_sdk_defaults_except_the_idle_time() -> None:
     client.close()
 
 
-def test_default_setting_builds_the_same_http_client_as_the_sdk(settings: Settings) -> None:
+def test_old_setting_builds_the_same_http_client_as_the_sdk(settings: Settings) -> None:
+    settings = settings.with_overrides("llm.keepalive_s=5.0")  # the behaviour before 5 December 2026
     ours = ApertusClient(settings)._sdk
     theirs = openai.OpenAI(base_url="http://gateway.invalid/v1", api_key="k", timeout=settings.llm.timeout_s, max_retries=0)
     assert pool_limits(ours._client) == pool_limits(theirs._client)
@@ -113,6 +132,13 @@ def test_default_setting_builds_the_same_http_client_as_the_sdk(settings: Settin
     assert ours._client.follow_redirects == theirs._client.follow_redirects
     assert ours._client.base_url == theirs._client.base_url
     assert (ours.timeout, ours.max_retries) == (theirs.timeout, theirs.max_retries) == (settings.llm.timeout_s, 0)
+
+
+def test_shipped_default_builds_the_sdk_client_with_25_s_idle_time(settings: Settings) -> None:
+    ours = ApertusClient(settings)._sdk
+    theirs = openai.OpenAI(base_url="http://gateway.invalid/v1", api_key="k", timeout=settings.llm.timeout_s, max_retries=0)
+    assert pool_limits(ours._client)[:2] == pool_limits(theirs._client)[:2]
+    assert pool_limits(ours._client)[2] == 25.0
 
 
 def test_apertus_client_passes_the_idle_time_and_keeps_timeout_and_retries(
@@ -190,10 +216,19 @@ def warm_pipeline(synthetic: SyntheticIndex, overrides: str, llm: WarmApertus, m
 
 def test_warm_up_opens_the_gateway_connection_only_with_a_longer_idle_time(synthetic: SyntheticIndex) -> None:
     llm = WarmApertus()
-    warm_pipeline(synthetic, "", llm, FakeModelClient(synthetic.index, {})).warm_up()
-    assert llm.opened == 0
+    warm_pipeline(synthetic, "llm.keepalive_s=5.0", llm, FakeModelClient(synthetic.index, {})).warm_up()
+    assert llm.opened == 0  # the behaviour before 5 December 2026
     llm = WarmApertus()
     warm_pipeline(synthetic, "llm.keepalive_s=300", llm, FakeModelClient(synthetic.index, {})).warm_up()
+    assert llm.opened == 1
+    assert llm.json_calls == [] and llm.chat_calls == []  # no model call
+
+
+def test_warm_up_opens_the_gateway_connection_with_the_shipped_defaults(synthetic: SyntheticIndex) -> None:
+    llm = WarmApertus()
+    pipeline = warm_pipeline(synthetic, "", llm, FakeModelClient(synthetic.index, {}))
+    assert pipeline.settings.llm.keepalive_s == 25.0
+    pipeline.warm_up()
     assert llm.opened == 1
     assert llm.json_calls == [] and llm.chat_calls == []  # no model call
 

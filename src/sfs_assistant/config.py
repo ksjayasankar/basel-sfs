@@ -28,9 +28,13 @@ JsonMode = Literal["json_schema", "json_object", "prompt"]
 ParseProfile = Literal["tables", "fast", "skip"]
 
 # httpx's own idle time for a pooled connection (`httpx.Limits.keepalive_expiry`), in seconds.
-# `llm.keepalive_s` and `model_server.keepalive_s` default to it, which keeps the behaviour from
-# before these settings existed.
+# Setting `llm.keepalive_s` and `model_server.keepalive_s` to it gives the behaviour from before
+# these settings existed; the warm-up opens a gateway connection only above it.
 DEFAULT_KEEPALIVE_S = 5.0
+# The defaults since 5 December 2026 (config/settings.yaml holds the same values). The gateway closes
+# idle connections somewhere between 30 and 75 s, so 25 stays below that.
+DEFAULT_LLM_KEEPALIVE_S = 25.0
+DEFAULT_MODEL_SERVER_KEEPALIVE_S = 300.0
 
 
 class ConfigError(Exception):
@@ -238,7 +242,7 @@ class LLMSettings(_Strict):
     retry_attempts: int = Field(ge=0)
     retry_base_delay_s: float = Field(ge=0)
     retry_max_delay_s: float = Field(ge=0)
-    keepalive_s: float = Field(default=DEFAULT_KEEPALIVE_S, gt=0)  # idle time of a pooled gateway connection
+    keepalive_s: float = Field(default=DEFAULT_LLM_KEEPALIVE_S, gt=0)  # idle time of a pooled gateway connection
 
 
 class ModelSettings(_Strict):
@@ -334,9 +338,10 @@ class AnswerSettings(_Strict):
     # Sizes given apart from a product name ('the AB-1 in 80 and 120') read as sized products, at most this
     # many per product (answer/evidence.py `sizes_apart`); more are ambiguous and none is used. 1 = before 5 Dec.
     sizes_apart_max: int = Field(default=1, ge=1)
-    # Table reading of the evidence block (answer/evidence.py docstring); each default is the behaviour before.
+    # Table reading of the evidence block (answer/evidence.py docstring). evidence_conflict_rows=one_per_doc is the
+    # default since 5 December 2026 ("all" gives the behaviour before); the other two defaults are the behaviour before.
     evidence_fill_strict: bool = False  # fill only clean pack unit columns; a merged or shifted one gets a table check line
-    evidence_conflict_rows: Literal["all", "one_per_doc"] = "all"  # rows of a document with another article number
+    evidence_conflict_rows: Literal["all", "one_per_doc"] = "one_per_doc"  # "all" before 5 Dec
     single_size_as_sized: bool = False  # a product named without a size whose registry knows one size is that size
 
 
@@ -448,7 +453,7 @@ class ModelServerClientSettings(_Strict):
     retry_attempts: int = Field(ge=0)
     retry_base_delay_s: float = Field(ge=0)
     retry_max_delay_s: float = Field(ge=0)
-    keepalive_s: float = Field(default=DEFAULT_KEEPALIVE_S, gt=0)  # idle time of a pooled connection
+    keepalive_s: float = Field(default=DEFAULT_MODEL_SERVER_KEEPALIVE_S, gt=0)  # idle time of a pooled connection
 
 
 class ServeSettings(_Strict):
