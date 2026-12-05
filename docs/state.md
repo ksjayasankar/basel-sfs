@@ -456,7 +456,7 @@ What follows from the rule as written: (a) only the two-facts family is run, 20 
 
 **Rule W3, point 8, added 04:36, before any wave 3 run, because the GPU Space is paused:** the four runs (two-facts family; baseline and both fixes; frozen seed and seed 3) are made now against the local model server, with the small re-ranker at 512 tokens on both sides (`reranker=Qwen/Qwen3-Reranker-0.6B,retrieval.rerank_max_tokens=512`). If the Space is back before 10:00, the same four runs are repeated on the default configuration and those decide alone; if not, the local runs decide. Written before either exists, so that a second set of runs is not a second try.
 
-### Owner's answers (06:2x) and the round re-based on them (rules written 06:26, before any of these runs)
+### Owner's answers (about 06:24) and the round re-based on them (rules written 06:26, before any of these runs)
 
 The owner's words: "1. im out of credits, i will restart once i get a new coupon from a teammate. 2. b)". So: the GPU Space stays paused until there is a coupon (cause: no credits), and the re-ranker is the small one everywhere.
 
