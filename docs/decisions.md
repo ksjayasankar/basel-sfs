@@ -12,7 +12,7 @@ Each line is one decision and its reason. Newest group first. Five lines per gro
 2. One run at 15:28 on commit `b9e2000`, in file order, 2 minutes 24 seconds. 25 answers, no error: 8 answers with sources, 12 "not in the documentation", 4 questions back, 1 out of scope. Median 5.4 s, longest 12.4 s (the first question). Languages: 16 German, 7 English, 1 French, 1 Italian; each answered in its language.
 3. Handed in as it came out: `results/SFS_final_answers_Saarlanders.json` and `.xlsx` with a note on the fields, commit `c1eb78d`, checked on the public repository (same checksum as the local file). Nothing edited, nothing asked a second time.
 4. Rejected: asking weak answers again or changing anything after reading them. Weak ones seen and left: FS-037 answers a sleeve question with a diameter only; FS-002 appends a pointer to the wind load service to a refusal; FS-011 is right in form but rated low. They are the system's honest output, and a change now would be tuning on the final test.
-5. The golden answers are not known to us; how many of the 12 refusals are right cannot be said. By their wording, eight ask for price, stock, weight, order quantity, a foreign product or an unconfirmed claim, which the documents do not hold.
+5. The golden answers are not known to us; how many of the 12 refusals are right cannot be said. By their wording, seven of the twelve ask for price, stock, regional availability, carton weight or order quantity (five) or ask us to confirm a claim (two); the other five are technical questions where a wrong refusal is possible. 1,359 Python tests pass after the runner and its two tests were added.
 
 ## Submission pieces, and a slow endpoint at the deadline (5 Dec, 14:30)
 
